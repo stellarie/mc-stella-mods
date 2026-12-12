@@ -15,6 +15,7 @@ public final class StellaLearn implements ModInitializer {
 		LearnConfigStore.load();
 		Profiles.register();
 		Policies.register();
+		AdaptiveDeltaAdvisor.register();
 		HabitRecorder.register();
 		RetreatRecorder.register();
 		MovementRecorder.register();

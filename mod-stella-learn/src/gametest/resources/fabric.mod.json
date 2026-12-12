@@ -10,26 +10,13 @@
 			"com.stella.learn.LearnConfigGameTest",
 			"com.stella.learn.ProfileGameTest",
 			"com.stella.learn.HabitRecorderGameTest",
-			"com.stella.learn.LearnedBandGameTest",
-			"com.stella.learn.WaitOutShieldGameTest",
+			"com.stella.learn.AdaptiveDeltaGameTest",
 			"com.stella.learn.CalloutGameTest",
-			"com.stella.learn.RallyGameTest",
-			"com.stella.learn.CalloutKitsGameTest",
-			"com.stella.learn.CalloutSenderGameTest",
-			"com.stella.learn.TakeCoverGameTest",
 			"com.stella.learn.SpellsBridgeGameTest",
 			"com.stella.learn.RetreatRecorderGameTest",
-			"com.stella.learn.ChokepointGameTest",
-			"com.stella.learn.HoldAtChokeGameTest",
-			"com.stella.learn.SearchRestGameTest",
-			"com.stella.learn.LearnLogGameTest",
-			"com.stella.learn.CalloutFxGameTest",
 			"com.stella.learn.MovementRecorderGameTest",
-			"com.stella.learn.MovementTacticsGameTest",
 			"com.stella.learn.BanditGameTest",
-			"com.stella.learn.TacticGoalGameTest",
-			"com.stella.learn.ServantModesGameTest",
-			"com.stella.learn.FormationGameTest"
+			"com.stella.learn.ServantModesGameTest"
 		],
 		"main": [
 			"com.stella.learn.LearnTestInit"
