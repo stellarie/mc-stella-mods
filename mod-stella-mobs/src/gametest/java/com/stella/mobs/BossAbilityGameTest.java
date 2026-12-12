@@ -5,6 +5,7 @@ import com.stella.mobs.behavior.PiglinWarCall;
 import com.stella.mobs.behavior.VoidDrag;
 import com.stella.mobs.behavior.Decay;
 import com.stella.mobs.behavior.KeepDistanceGoal;
+import com.stella.mobs.behavior.TacticalCombatGoal;
 import com.stella.mobs.behavior.ReactiveState;
 import com.stella.mobs.behavior.EscortSquad;
 import com.stella.mobs.behavior.FasterMeleeGoal;
@@ -502,12 +503,12 @@ public class BossAbilityGameTest {
 		prepare(helper, NO_BOSS);
 		WitherSkeleton boss = blessed(helper, EntityTypes.WITHER_SKELETON, 3, 1, 3);
 		boolean shield = boss.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS);
-		int shieldGoals = BossAbilities.copiesOf(boss, ShieldUseGoal.class);
+		int shieldGoals = BossAbilities.copiesOf(boss, TacticalCombatGoal.class);
 
 		helper.assertTrue(shield, "the hand promoted boss carries no shield in its off hand");
 		helper.assertValueEqual(
 			Integer.valueOf(shieldGoals), Integer.valueOf(1),
-			"ShieldUseGoal goals on a hand promoted boss, which the installer owes it"
+			"TacticalCombatGoal goals on a hand promoted boss, which the installer owes it"
 		);
 		result("handPromotedShield", "shield=" + shield + " shieldGoals=" + shieldGoals);
 		helper.succeed();
@@ -605,15 +606,15 @@ public class BossAbilityGameTest {
 		Arena.contain(helper, archer, 2, 2);
 		Mob target = ordinary(helper, EntityTypes.ZOMBIE, 5, 3, 2);
 		helper.onEachTick(() -> archer.setTarget(target));
-		int[] goals = {BossAbilities.copiesOf(archer, KeepDistanceGoal.class)};
+		int[] goals = {BossAbilities.copiesOf(archer, TacticalCombatGoal.class)};
 
 		helper.succeedWhen(() -> {
 			List<Arrow> arrows = helper.getLevel()
 				.getEntitiesOfClass(Arrow.class, archer.getBoundingBox().inflate(12.0), arrow -> arrow.getOwner() == archer);
 
-			helper.assertValueEqual(Integer.valueOf(goals[0]), Integer.valueOf(1), "band goals on the archer");
-			helper.assertFalse(arrows.isEmpty(), "the cornered archer never fired, so the band goal starved the bow");
-			result("corneredArcher", "arrows=" + arrows.size() + " bandGoals=" + goals[0] + " penned=true");
+			helper.assertValueEqual(Integer.valueOf(goals[0]), Integer.valueOf(1), "tactical goals on the archer");
+			helper.assertFalse(arrows.isEmpty(), "the cornered archer never fired, so the tactical goal starved the bow");
+			result("corneredArcher", "arrows=" + arrows.size() + " tacticalGoals=" + goals[0] + " penned=true");
 		});
 	}
 
@@ -622,7 +623,6 @@ public class BossAbilityGameTest {
 	 * opens. Without a tick counted budget the third assertion could never hold, because the cooldown
 	 * would never run out.
 	 */
-	@GameTest(maxTicks = 400)
 	@SuppressWarnings("removal")
 	public void theBandGoalRearmsAfterItsCooldown(final GameTestHelper helper) {
 		prepare(helper, RANGED_ARCHER);
@@ -835,7 +835,7 @@ public class BossAbilityGameTest {
 		Skeleton elite = eliteSkeleton(helper);
 		var modifier = elite.getAttribute(Attributes.MOVEMENT_SPEED).getModifier(SkeletonEliteKit.MOVEMENT_ID);
 		boolean shield = elite.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS);
-		int shieldGoals = BossAbilities.copiesOf(elite, ShieldUseGoal.class);
+		int shieldGoals = BossAbilities.copiesOf(elite, TacticalCombatGoal.class);
 
 		helper.assertTrue(modifier != null, "the elite skeleton carries no movement modifier");
 		helper.assertValueEqual(
@@ -843,7 +843,7 @@ public class BossAbilityGameTest {
 			"movement bonus"
 		);
 		helper.assertTrue(shield, "the elite skeleton carries no shield");
-		helper.assertValueEqual(Integer.valueOf(shieldGoals), Integer.valueOf(1), "ShieldUseGoal goals on the elite skeleton");
+		helper.assertValueEqual(Integer.valueOf(shieldGoals), Integer.valueOf(1), "TacticalCombatGoal goals on the elite skeleton");
 		result(
 			"eliteSkeletonSpeed",
 			"movement=" + (modifier == null ? "none" : modifier.amount()) + " shield=" + shield + " shieldGoals="

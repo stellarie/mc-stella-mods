@@ -4,7 +4,7 @@ import com.stella.mobs.behavior.BehaviorInstaller;
 import com.stella.mobs.behavior.CrossbowCadenceGoal;
 import com.stella.mobs.behavior.Elite;
 import com.stella.mobs.behavior.HoldStandoffGoal;
-import com.stella.mobs.behavior.KeepDistanceGoal;
+import com.stella.mobs.behavior.TacticalCombatGoal;
 import com.stella.mobs.behavior.ReactiveState;
 import com.stella.mobs.config.CombatRole;
 import com.stella.mobs.config.GearConfigParser;
@@ -74,30 +74,30 @@ public class CrossbowCadenceGameTest {
 		prepare(helper);
 		Mob pillager = elitePillager(helper, 3);
 		Mob stray = eliteSkeleton(helper, 6, EntityTypes.STRAY);
-		int band = countGoals(pillager, KeepDistanceGoal.class);
+		int tactical = countGoals(pillager, TacticalCombatGoal.class);
 		int standoff = countGoals(pillager, HoldStandoffGoal.class);
 		int vanillaCrossbow = countGoals(pillager, RangedCrossbowAttackGoal.class);
 		int cadence = countGoals(pillager, CrossbowCadenceGoal.class);
-		int controlBand = countGoals(stray, KeepDistanceGoal.class);
+		int controlTactical = countGoals(stray, TacticalCombatGoal.class);
 
 		result(
 			"crossbowExempt",
 			"role=" + ReactiveState.get(pillager).getRole() + " crossbow=" + CrossbowCadenceGoal.holdsCrossbow(pillager)
-				+ " distanceGoals=" + band + " standoffGoals=" + standoff + " vanillaCrossbowGoals=" + vanillaCrossbow
-				+ " cadenceGoals=" + cadence + " bowControlDistanceGoals=" + controlBand + " bowControlRole="
+				+ " tacticalGoals=" + tactical + " standoffGoals=" + standoff + " vanillaCrossbowGoals=" + vanillaCrossbow
+				+ " cadenceGoals=" + cadence + " bowControlTacticalGoals=" + controlTactical + " bowControlRole="
 				+ ReactiveState.get(stray).getRole()
 		);
 		helper.assertValueEqual(
 			ReactiveState.get(pillager).getRole(), CombatRole.RANGED, "the crossbow mob's resolved role"
 		);
 		helper.assertTrue(CrossbowCadenceGoal.holdsCrossbow(pillager), "the fixture's mob holds no crossbow");
-		helper.assertValueEqual(Integer.valueOf(band), Integer.valueOf(1), "distance goals on the crossbow mob");
+		helper.assertValueEqual(Integer.valueOf(tactical), Integer.valueOf(1), "tactical goals on the crossbow mob");
 		helper.assertValueEqual(Integer.valueOf(standoff), Integer.valueOf(0), "standoff goals on the crossbow mob");
 		helper.assertValueEqual(
 			Integer.valueOf(vanillaCrossbow), Integer.valueOf(0), "vanilla crossbow goals on the crossbow mob"
 		);
 		helper.assertValueEqual(Integer.valueOf(cadence), Integer.valueOf(1), "cadence goals on the crossbow mob");
-		helper.assertTrue(controlBand > 0, "the bow control received no distance goal either");
+		helper.assertTrue(controlTactical > 0, "the bow control received no tactical goal either");
 		helper.succeed();
 	}
 
