@@ -54,13 +54,38 @@ public final class NemesisHead {
 		return head;
 	}
 
-	static boolean isTradeableHead(final ItemStack stack) {
+	public static boolean isTradeableHead(final ItemStack stack) {
+		if (stack.isEmpty()) {
+			return false;
+		}
 		if (TRADEABLE_VANILLA_HEADS.contains(stack.getItem())) {
 			return true;
 		}
 		CustomData data = stack.get(DataComponents.CUSTOM_DATA);
 		return stack.is(Items.PLAYER_HEAD) && data != null
 			&& data.copyTag().getString(TYPE_KEY).isPresent();
+	}
+
+	/** Consumes one valid tradeable mob head from the player's hands or inventory and grants three enchanted books. */
+	public static boolean tradeFromInventory(final ServerLevel level, final ServerPlayer player) {
+		ItemStack main = player.getMainHandItem();
+		if (isTradeableHead(main)) {
+			trade(level, player, main);
+			return true;
+		}
+		ItemStack off = player.getOffhandItem();
+		if (isTradeableHead(off)) {
+			trade(level, player, off);
+			return true;
+		}
+		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+			ItemStack candidate = player.getInventory().getItem(slot);
+			if (isTradeableHead(candidate)) {
+				trade(level, player, candidate);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	static void trade(final ServerLevel level, final ServerPlayer player, final ItemStack held) {

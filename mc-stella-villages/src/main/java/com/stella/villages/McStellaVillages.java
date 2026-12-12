@@ -1,5 +1,6 @@
 package com.stella.villages;
 
+import com.stella.villages.civic.CivicCenter;
 import com.stella.villages.mission.MissionService;
 import com.stella.villages.mission.NemesisState;
 import com.stella.villages.patrol.BellRally;
@@ -35,6 +36,7 @@ public final class McStellaVillages implements ModInitializer {
 		VillageRaids.register();
 		SmithHardening.register();
 		com.stella.villages.dummy.DummyService.register();
+		CivicCenter.register();
 		LOGGER.info("{} initialized", MOD_ID);
 	}
 }

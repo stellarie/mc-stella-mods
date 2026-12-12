@@ -1,20 +1,27 @@
 package com.stella.villages;
 
+import com.stella.villages.data.VillageProgression;
 import com.stella.villages.data.VillageWorldData;
 import com.stella.villages.data.VillageWorldData.ShopOffer;
 import com.stella.villages.data.VillageWorldData.VillageRecord;
 import com.stella.villages.patrol.Conversation;
 import com.stella.villages.patrol.PatrolState;
+import com.stella.villages.patrol.Purse;
 import com.stella.villages.patrol.VillageWitchKit;
 import com.stella.villages.patrol.WitchShop;
 import com.stella.villages.patrol.WitchShopMenu;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ObjectShare;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -346,6 +353,162 @@ public final class VillageWitchShopGameTest {
 		helper.assertTrue(legacy != null && legacy.shopOffers().isEmpty() && legacy.shopMidnight() == VillageWorldData.NO_MIDNIGHT,
 			"a save without shop data did not load empty");
 		PatrolTestSupport.result(test, "offers=" + offers.size());
+		helper.succeed();
+	}
+
+	@GameTest
+	public void mageShopPricesIncreaseWithRarityAndLevel(final GameTestHelper helper) {
+		String test = "mageShopPricesIncreaseWithRarityAndLevel";
+		var registry = helper.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+		Enchantment sharpness = registry.get(Identifier.parse("minecraft:sharpness")).orElseThrow().value();
+		Enchantment unbreaking = registry.get(Identifier.parse("minecraft:unbreaking")).orElseThrow().value();
+		Enchantment fortune = registry.get(Identifier.parse("minecraft:fortune")).orElseThrow().value();
+
+		int sharp1 = WitchShop.priceFor(sharpness, 1);
+		int sharp3 = WitchShop.priceFor(sharpness, 3);
+		int sharp5 = WitchShop.priceFor(sharpness, 5);
+		int unbreaking1 = WitchShop.priceFor(unbreaking, 1);
+		int fortune1 = WitchShop.priceFor(fortune, 1);
+		int fortune3 = WitchShop.priceFor(fortune, 3);
+
+		helper.assertTrue(sharp1 >= WitchShop.MIN_PRICE && fortune3 <= WitchShop.MAX_PRICE,
+			"prices left bounds: sharp1=" + sharp1 + " fortune3=" + fortune3);
+		helper.assertTrue(sharp1 < sharp3 && sharp3 < sharp5,
+			"higher level did not increase price: " + sharp1 + ", " + sharp3 + ", " + sharp5);
+		helper.assertTrue(sharp1 < unbreaking1 && unbreaking1 < fortune1,
+			"rarer enchantment did not increase price: " + sharp1 + ", " + unbreaking1 + ", " + fortune1);
+		helper.assertTrue(fortune1 < fortune3,
+			"higher level of rare enchantment did not increase price: " + fortune1 + ", " + fortune3);
+		PatrolTestSupport.result(test, "sharp=" + sharp1 + "/" + sharp3 + "/" + sharp5
+			+ " unbreaking1=" + unbreaking1 + " fortune=" + fortune1 + "/" + fortune3);
+		helper.succeed();
+	}
+
+	@GameTest(environment = "mc-stella-villages-test:witch", maxTicks = 100, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void tierThreeToFiveRefreshReservesPackEnchantAndFallsBackWhenMissing(final GameTestHelper helper) {
+		String test = "tierThreeToFiveRefreshReservesPackEnchantAndFallsBackWhenMissing";
+		Fixture fixture = fixture(helper, test);
+		if (fixture == null) {
+			return;
+		}
+		ServerLevel level = helper.getLevel();
+		VillageWorldData data = VillageWorldData.get(level);
+		Set<Identifier> syntheticPack = Set.of(
+			Identifier.parse("minecraft:mending"),
+			Identifier.parse("minecraft:silk_touch")
+		);
+		try {
+			WitchShop.setPackEnchantMatcher(syntheticPack::contains);
+			for (VillageProgression.Rank rank : List.of(
+				VillageProgression.Rank.STRONGHOLD,
+				VillageProgression.Rank.BASTION,
+				VillageProgression.Rank.CITADEL
+			)) {
+				data.setStanding(fixture.village(), rank.minStanding());
+				data.setShopOffers(fixture.village(), List.of());
+				List<ShopOffer> initial = WitchShop.offersOf(level, fixture.village());
+				helper.assertTrue(initial.size() == WitchShop.OFFER_COUNT,
+					"tier " + rank.tier() + " initial offers size=" + initial.size());
+				helper.assertTrue(initial.stream().anyMatch(o -> syntheticPack.contains(o.enchantment())),
+					"tier " + rank.tier() + " initial offers missed reserved pack enchant: " + initial);
+
+				spread(fixture.player().getInventory(), WitchShop.REROLL_PRICE);
+				helper.assertTrue(WitchShop.reroll(fixture.player(), fixture.witch()),
+					"tier " + rank.tier() + " player reroll failed");
+				List<ShopOffer> rerolled = fixture.village().shopOffers();
+				helper.assertTrue(rerolled.size() == WitchShop.OFFER_COUNT
+					&& rerolled.stream().anyMatch(o -> syntheticPack.contains(o.enchantment())),
+					"tier " + rank.tier() + " player reroll missed reserved pack enchant: " + rerolled);
+
+				long baseClock = WitchShop.MIDNIGHT_TICK + (rank.tier() * 2L) * WitchShop.TICKS_PER_DAY;
+				WitchShop.tickVillage(level, fixture.village(), baseClock - 100L);
+				WitchShop.tickVillage(level, fixture.village(), baseClock + 100L);
+				List<ShopOffer> midnight = fixture.village().shopOffers();
+				helper.assertTrue(midnight.size() == WitchShop.OFFER_COUNT
+					&& midnight.stream().anyMatch(o -> syntheticPack.contains(o.enchantment())),
+					"tier " + rank.tier() + " midnight reroll missed reserved pack enchant: " + midnight);
+			}
+
+			WitchShop.setPackEnchantMatcher(id -> false);
+			data.setStanding(fixture.village(), VillageProgression.Rank.STRONGHOLD.minStanding());
+			data.setShopOffers(fixture.village(), List.of());
+			List<ShopOffer> fallbackInitial = WitchShop.offersOf(level, fixture.village());
+			helper.assertTrue(fallbackInitial.size() == WitchShop.OFFER_COUNT,
+				"fallback initial offers size=" + fallbackInitial.size());
+			spread(fixture.player().getInventory(), WitchShop.REROLL_PRICE);
+			helper.assertTrue(WitchShop.reroll(fixture.player(), fixture.witch()), "fallback reroll failed");
+			helper.assertTrue(fixture.village().shopOffers().size() == WitchShop.OFFER_COUNT,
+				"fallback reroll offers size=" + fixture.village().shopOffers().size());
+		} finally {
+			WitchShop.setPackEnchantMatcher(null);
+		}
+		PatrolTestSupport.result(test, "tiers=3..5 fallback=ok");
+		helper.succeed();
+	}
+
+	@GameTest(environment = "mc-stella-villages-test:witch", maxTicks = 100, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void purseUsesEmeraldBagShareWhenPresentAndLooseEmeraldsWhenAbsent(final GameTestHelper helper) {
+		String test = "purseUsesEmeraldBagShareWhenPresentAndLooseEmeraldsWhenAbsent";
+		Fixture fixture = fixture(helper, test);
+		if (fixture == null) {
+			return;
+		}
+		open(helper, fixture);
+		ShopOffer offer = fixture.village().shopOffers().get(0);
+		ObjectShare share = FabricLoader.getInstance().getObjectShare();
+		Object prevCount = share.remove(Purse.COUNT_SHARE);
+		Object prevSpend = share.remove(Purse.SPEND_SHARE);
+		try {
+			// Sibling absent: loose emeralds only, failed payment changes nothing.
+			spread(fixture.player().getInventory(), offer.price() - 1);
+			helper.assertTrue(Purse.count(fixture.player()) == offer.price() - 1, "loose Purse.count mismatch");
+			helper.assertFalse(WitchShop.buy(fixture.player(), fixture.witch(), 0), "short loose purse bought book");
+			helper.assertTrue(WitchShop.emeralds(fixture.player().getInventory()) == offer.price() - 1
+				&& countOf(fixture.player().getInventory(), Items.ENCHANTED_BOOK) == 0,
+				"failed loose payment changed inventory");
+
+			spread(fixture.player().getInventory(), offer.price() + 5);
+			helper.assertTrue(WitchShop.buy(fixture.player(), fixture.witch(), 0), "loose purse purchase failed");
+			helper.assertTrue(WitchShop.emeralds(fixture.player().getInventory()) == 5
+				&& countOf(fixture.player().getInventory(), Items.ENCHANTED_BOOK) == 1,
+				"loose purse purchase left wrong state");
+
+			// Sibling present: emerald bag share pays even with zero loose emeralds; short bag changes nothing.
+			spread(fixture.player().getInventory(), 0);
+			int[] bagBalance = {offer.price() - 1};
+			Function<Object, Integer> countFn = player -> bagBalance[0];
+			BiFunction<Object, Integer, Boolean> spendFn = (player, amount) -> {
+				if (bagBalance[0] < amount) {
+					return false;
+				}
+				bagBalance[0] -= amount;
+				return true;
+			};
+			share.put(Purse.COUNT_SHARE, countFn);
+			share.put(Purse.SPEND_SHARE, spendFn);
+
+			helper.assertTrue(Purse.count(fixture.player()) == offer.price() - 1, "bag Purse.count mismatch");
+			helper.assertFalse(WitchShop.buy(fixture.player(), fixture.witch(), 0), "short bag bought book");
+			helper.assertTrue(bagBalance[0] == offer.price() - 1
+				&& countOf(fixture.player().getInventory(), Items.ENCHANTED_BOOK) == 1,
+				"failed bag payment changed state");
+
+			bagBalance[0] = offer.price() + 13;
+			helper.assertTrue(WitchShop.buy(fixture.player(), fixture.witch(), 0), "bag purchase failed");
+			helper.assertTrue(bagBalance[0] == 13
+				&& countOf(fixture.player().getInventory(), Items.ENCHANTED_BOOK) == 2,
+				"bag purchase left wrong balance=" + bagBalance[0]);
+		} finally {
+			share.remove(Purse.COUNT_SHARE);
+			share.remove(Purse.SPEND_SHARE);
+			if (prevCount != null) {
+				share.put(Purse.COUNT_SHARE, prevCount);
+			}
+			if (prevSpend != null) {
+				share.put(Purse.SPEND_SHARE, prevSpend);
+			}
+		}
+		PatrolTestSupport.result(test, "price=" + offer.price() + " looseAndBag=ok");
 		helper.succeed();
 	}
 

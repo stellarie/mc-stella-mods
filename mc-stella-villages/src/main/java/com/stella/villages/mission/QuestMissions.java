@@ -5,11 +5,14 @@ import com.stella.mobs.behavior.EliteState;
 import com.stella.mobs.behavior.ReactiveState;
 import com.stella.mobs.scaling.ThreatState;
 import com.stella.villages.McStellaVillages;
+import com.stella.villages.data.VillageProgression;
 import com.stella.villages.data.VillageWorldData;
 import com.stella.villages.data.VillageWorldData.MissionKind;
 import com.stella.villages.data.VillageWorldData.MissionRecord;
+import com.stella.villages.data.VillageWorldData.VillageRecord;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -47,6 +50,10 @@ public final class QuestMissions {
 	public static final int GUARD_REWARD_EMERALDS = 32;
 	public static final int GUARD_MIN_COUNT = 3;
 	public static final int GUARD_MAX_COUNT = 6;
+	public static final int KILL_STANDING_REWARD = 15;
+	public static final int GUARD_STANDING_REWARD = 20;
+	public static final int ELITE_STANDING_REWARD = 35;
+	public static final int SLAYER_STANDING_REWARD = 25;
 	private static final int SPOT_ATTEMPTS = 12;
 	private static final int SPOT_HEIGHT_TOLERANCE = 4;
 
@@ -226,12 +233,74 @@ public final class QuestMissions {
 		}
 	}
 
+	public static int standingRewardFor(final MissionKind kind) {
+		if (kind == null) {
+			return 0;
+		}
+		return switch (kind) {
+			case ELITE -> ELITE_STANDING_REWARD;
+			case GUARD -> GUARD_STANDING_REWARD;
+			case KILL -> KILL_STANDING_REWARD;
+			case SLAYER -> SLAYER_STANDING_REWARD;
+			default -> 0;
+		};
+	}
+
+	/** Awards village standing once per mission id and notifies the online owner of specialty, rank, and next-tier progress. */
+	public static boolean awardCompletionStanding(
+		final VillageWorldData data,
+		final VillageRecord village,
+		final MissionRecord mission,
+		final ServerPlayer owner
+	) {
+		int reward = standingRewardFor(mission.kind());
+		if (data == null || village == null || reward <= 0) {
+			return false;
+		}
+		if (village.contract(mission.id()).isEmpty()) {
+			data.putContract(village, VillageProgression.ContractRecord.open(
+				mission.id(),
+				"mission:" + mission.kind().name().toLowerCase(Locale.ROOT),
+				1,
+				reward
+			));
+		}
+		boolean awarded = data.completeContract(village, mission.id());
+		if (awarded) {
+			if (owner != null) {
+				owner.sendSystemMessage(Component.literal(PREFIX + "+" + reward + " standing | " + village.progressSummary()), false);
+			}
+			McStellaVillages.LOGGER.info(
+				"[BEHAVIOR] mod={} event=quest_standing_awarded mission={} village={} delta={} standing={} rank={}",
+				McStellaVillages.MOD_ID, mission.id(), village.id(), reward, village.standing(), village.rank().displayName()
+			);
+		}
+		return awarded;
+	}
+
+	private static Optional<VillageRecord> resolveVillage(
+		final VillageWorldData data,
+		final MissionRecord mission,
+		final ServerPlayer owner
+	) {
+		Optional<VillageRecord> nearest = data.findNearest(mission.dimension(), mission.targetPosition());
+		if (nearest.isPresent()) {
+			return nearest;
+		}
+		if (owner != null) {
+			return data.findNearest(owner.level().dimension(), owner.blockPosition());
+		}
+		return Optional.empty();
+	}
+
 	private static void slayerDeath(final ServerLevel level, final VillageWorldData data, final MissionRecord mission, final Mob slime) {
 		data.removeMission(mission.id());
 		if (!MissionService.paysFor(slime)) {
 			McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=slayer_quest_lost mission={} entity={}", McStellaVillages.MOD_ID, mission.id(), slime.getUUID());
 			return;
 		}
+		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(mission.ownerId());
+		resolveVillage(data, mission, owner).ifPresent(village -> awardCompletionStanding(data, village, mission, owner));
 		level.addFreshEntity(new ItemEntity(level, slime.getX(), slime.getY(), slime.getZ(),
 			new ItemStack(com.stella.villages.item.ApprenticeChestplate.ITEM)));
 		recorder.paid(mission.ownerId(), MissionKind.SLAYER, "dropped");
@@ -251,13 +320,18 @@ public final class QuestMissions {
 			McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=elite_quest_lost mission={} entity={}", McStellaVillages.MOD_ID, mission.id(), elite.getUUID());
 			return;
 		}
+		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(mission.ownerId());
+		Optional<VillageRecord> village = resolveVillage(data, mission, owner);
+		village.ifPresent(v -> awardCompletionStanding(data, v, mission, owner));
+		VillageProgression.Rank rank = village.map(VillageRecord::rank).orElse(VillageProgression.Rank.OUTPOST);
+		VillageProgression.Specialty specialty = village.map(VillageRecord::specialty).orElse(null);
 		List<ItemStack> reward = new ArrayList<>();
 		reward.add(new ItemStack(Items.EMERALD, ELITE_REWARD_EMERALDS));
-		reward.addAll(QuestRewards.roll(level, elite.getType(), true, ThreatState.level(elite), elite.getRandom()));
+		reward.addAll(QuestRewards.roll(level, elite.getType(), true, ThreatState.level(elite), rank, specialty, elite.getRandom()));
 		reward.forEach(stack -> level.addFreshEntity(new ItemEntity(level, elite.getX(), elite.getY(), elite.getZ(), stack)));
 		recorder.paid(mission.ownerId(), MissionKind.ELITE, "dropped");
-		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=elite_quest_reward mission={} owner={} tier={} items={}",
-			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), QuestRewards.tierOf(elite.getType()), reward.size());
+		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=elite_quest_reward mission={} owner={} tier={} rank={} items={}",
+			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), QuestRewards.tierOf(elite.getType()), rank.displayName(), reward.size());
 	}
 
 	private static void killDeath(final ServerLevel level, final VillageWorldData data, final MissionRecord mission, final Mob mob) {
@@ -279,32 +353,68 @@ public final class QuestMissions {
 		data.removeMission(mission.id());
 		boolean guard = mission.kind() == MissionKind.GUARD;
 		int threat = ThreatState.level(mob);
+		Optional<VillageRecord> village = resolveVillage(data, mission, owner);
+		village.ifPresent(v -> awardCompletionStanding(data, v, mission, owner));
+		VillageProgression.Rank rank = village.map(VillageRecord::rank).orElse(VillageProgression.Rank.OUTPOST);
+		VillageProgression.Specialty specialty = village.map(VillageRecord::specialty).orElse(null);
 		if (owner != null) {
 			if (guard) {
-				payGuardReward(level, owner, mob.getType(), threat, mob.getRandom());
+				payGuardReward(level, owner, mob.getType(), threat, rank, specialty, mob.getRandom());
 			} else {
-				payKillReward(level, owner, mob.getType(), threat, mob.getRandom());
+				payKillReward(level, owner, mob.getType(), threat, rank, specialty, mob.getRandom());
 			}
 			recorder.paid(mission.ownerId(), mission.kind(), "inventory");
 		} else {
-			PendingQuestRewards.get(level).add(mission.ownerId(),
-				new PendingQuestRewards.Entry(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()), false, threat, guard));
+			PendingQuestRewards.get(level).add(mission.ownerId(), new PendingQuestRewards.Entry(
+				mission.id(),
+				BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()),
+				false,
+				threat,
+				guard,
+				village.map(VillageRecord::id),
+				rank,
+				Optional.ofNullable(specialty)
+			));
 			recorder.paid(mission.ownerId(), mission.kind(), "pending");
 		}
-		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=kill_quest_complete mission={} owner={} online={}",
-			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), owner != null);
+		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=kill_quest_complete mission={} owner={} online={} rank={}",
+			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), owner != null, rank.displayName());
 	}
 
 	/** The roll of the pack mob, into the inventory, and at the feet of a player whose inventory is full. */
 	static void payKillReward(final ServerLevel level, final ServerPlayer owner, final EntityType<?> type, final int threat, final RandomSource random) {
-		give(level, owner, QuestRewards.roll(level, type, false, threat, random));
+		payKillReward(level, owner, type, threat, VillageProgression.Rank.OUTPOST, null, random);
+	}
+
+	static void payKillReward(
+		final ServerLevel level,
+		final ServerPlayer owner,
+		final EntityType<?> type,
+		final int threat,
+		final VillageProgression.Rank rank,
+		final VillageProgression.Specialty specialty,
+		final RandomSource random
+	) {
+		give(level, owner, QuestRewards.roll(level, type, false, threat, rank, specialty, random));
 	}
 
 	/** Half a stack of emeralds, and the roll of the pack mob. */
 	static void payGuardReward(final ServerLevel level, final ServerPlayer owner, final EntityType<?> type, final int threat, final RandomSource random) {
+		payGuardReward(level, owner, type, threat, VillageProgression.Rank.OUTPOST, null, random);
+	}
+
+	static void payGuardReward(
+		final ServerLevel level,
+		final ServerPlayer owner,
+		final EntityType<?> type,
+		final int threat,
+		final VillageProgression.Rank rank,
+		final VillageProgression.Specialty specialty,
+		final RandomSource random
+	) {
 		List<ItemStack> reward = new ArrayList<>();
 		reward.add(new ItemStack(Items.EMERALD, GUARD_REWARD_EMERALDS));
-		reward.addAll(QuestRewards.roll(level, type, false, threat, random));
+		reward.addAll(QuestRewards.roll(level, type, false, threat, rank, specialty, random));
 		give(level, owner, reward);
 	}
 
@@ -325,10 +435,11 @@ public final class QuestMissions {
 		int paid = 0;
 		for (PendingQuestRewards.Entry entry : PendingQuestRewards.get(level).take(player.getUUID())) {
 			EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(entry.type()).orElse(EntityTypes.ZOMBIE);
+			VillageProgression.Specialty specialty = entry.specialty().orElse(null);
 			if (entry.guard()) {
-				payGuardReward(level, player, type, entry.threat(), player.getRandom());
+				payGuardReward(level, player, type, entry.threat(), entry.rank(), specialty, player.getRandom());
 			} else {
-				payKillReward(level, player, type, entry.threat(), player.getRandom());
+				payKillReward(level, player, type, entry.threat(), entry.rank(), specialty, player.getRandom());
 			}
 			recorder.paid(player.getUUID(), entry.guard() ? MissionKind.GUARD : MissionKind.KILL, "login");
 			paid++;

@@ -1,11 +1,13 @@
 package com.stella.villages;
 
 import com.stella.villages.data.VillageWorldData;
+import com.stella.villages.mission.VillageContracts;
 import com.stella.villages.mixin.RaidAccessor;
 import com.stella.villages.mixin.RaidsInvoker;
 import com.stella.villages.patrol.PatrolService;
 import com.stella.villages.patrol.PatrolState;
 import com.stella.villages.patrol.RaidAlert;
+import com.stella.villages.raid.SiegeWaves;
 import com.stella.villages.raid.VillageRaids;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -25,6 +27,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
@@ -32,6 +36,9 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.entity.raid.Raids;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -470,6 +477,192 @@ public final class VillageRaidGameTest {
 				"attendance did not follow the player's distance: near=" + attendsNear + " far=" + attendsFar);
 			helper.getLevel().getServer().getPlayerList().remove(player);
 		});
+	}
+
+	@GameTest(maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void warHornTriggersSiegeWithBossbarAndBlocksDuplicates(final GameTestHelper helper) {
+		String test = "warHornTriggersSiegeWithBossbarAndBlocksDuplicates";
+		ServerLevel level = helper.getLevel();
+		level.getServer().setDifficulty(Difficulty.NORMAL, true);
+		if (!PatrolTestSupport.loadVillage(helper, test, false)) {
+			return;
+		}
+		SiegeWaves.shutdownAll(level.getServer());
+
+		VillageWorldData.VillageRecord village = village(helper);
+		BlockPos bell = PatrolTestSupport.anchor(helper);
+		level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+
+		ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		Vec3 nearBell = Vec3.atBottomCenterOf(bell).add(2.0, 0.0, 0.0);
+		player.setPos(nearBell.x, nearBell.y, nearBell.z);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOAT_HORN));
+
+		try {
+			SiegeWaves.TriggerResult first = SiegeWaves.tryTriggerWithWarHorn(player, InteractionHand.MAIN_HAND, bell, 2, 200);
+			SiegeWaves.TriggerResult duplicate = SiegeWaves.tryTriggerWithWarHorn(player, InteractionHand.MAIN_HAND, bell, 2, 200);
+			SiegeWaves.SiegeState siege = first.siege();
+
+			String bossTitle = siege == null ? "" : siege.bossEvent().getName().getString();
+			boolean bossVisible = siege != null && siege.bossEvent().isVisible();
+			int spawned = siege == null ? 0 : siege.spawnedRaiders().size();
+			boolean participantTracked = siege != null && siege.participants().contains(player.getUUID());
+			int activeCount = SiegeWaves.activeCount();
+
+			PatrolTestSupport.result(test, "first=" + first.status() + " duplicate=" + duplicate.status()
+				+ " activeCount=" + activeCount + " bossVisible=" + bossVisible + " spawned=" + spawned
+				+ " participant=" + participantTracked + " title=" + bossTitle);
+
+			helper.assertTrue(first.started() && siege != null, "war horn near bell did not start a siege: " + first.status());
+			helper.assertValueEqual(duplicate.status(), SiegeWaves.TriggerStatus.ALREADY_ACTIVE, "duplicate trigger status");
+			helper.assertValueEqual(Integer.valueOf(activeCount), Integer.valueOf(1), "active siege count");
+			helper.assertTrue(bossVisible && bossTitle.contains("Wave 1/2"), "bossbar did not report wave 1/2: " + bossTitle);
+			helper.assertTrue(spawned > 0, "siege did not record spawned raider identities");
+			helper.assertTrue(participantTracked, "siege did not track initiating player as participant");
+			helper.succeed();
+		} finally {
+			SiegeWaves.shutdownAll(level.getServer());
+			level.getServer().getPlayerList().remove(player);
+		}
+	}
+
+	@GameTest(maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void siegeVictoryRewardsOnceAndCreditsDefenseContract(final GameTestHelper helper) {
+		String test = "siegeVictoryRewardsOnceAndCreditsDefenseContract";
+		ServerLevel level = helper.getLevel();
+		level.getServer().setDifficulty(Difficulty.NORMAL, true);
+		if (!PatrolTestSupport.loadVillage(helper, test, false)) {
+			return;
+		}
+		SiegeWaves.shutdownAll(level.getServer());
+
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageWorldData.VillageRecord village = village(helper);
+		int standingBefore = village.standing();
+		BlockPos bell = PatrolTestSupport.anchor(helper);
+		level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+
+		ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		Vec3 nearBell = Vec3.atBottomCenterOf(bell).add(2.0, 0.0, 0.0);
+		player.setPos(nearBell.x, nearBell.y, nearBell.z);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOAT_HORN));
+
+		try {
+			VillageContracts.ContractSpec defense = VillageContracts.createDefenseContract(data, village, player.getUUID());
+			SiegeWaves.TriggerResult trigger = SiegeWaves.tryTriggerWithWarHorn(player, InteractionHand.MAIN_HAND, bell, 2, 200);
+			SiegeWaves.SiegeState siege = trigger.siege();
+			helper.assertTrue(trigger.started() && siege != null, "siege did not start");
+
+			// Clear wave 1 raiders and advance to wave 2.
+			for (UUID id : siege.waveRaiders()) {
+				Entity raider = level.getEntity(id);
+				if (raider != null) {
+					raider.discard();
+				}
+			}
+			SiegeWaves.tickSiege(level, siege);
+			int waveAfterFirstClear = siege.currentWave();
+			String waveTwoTitle = siege.bossEvent().getName().getString();
+
+			// Clear wave 2 raiders and complete siege with victory.
+			for (UUID id : siege.waveRaiders()) {
+				Entity raider = level.getEntity(id);
+				if (raider != null) {
+					raider.discard();
+				}
+			}
+			SiegeWaves.tickSiege(level, siege);
+			int standingAfterVictory = village.standing();
+			int emeraldsAfterVictory = VillageContracts.countItem(player.getInventory(), Items.EMERALD);
+
+			// Repeated end call must not double-reward.
+			SiegeWaves.endSiege(level, siege, SiegeWaves.Outcome.VICTORY);
+			int standingAfterRepeat = village.standing();
+			int emeraldsAfterRepeat = VillageContracts.countItem(player.getInventory(), Items.EMERALD);
+
+			VillageContracts.ContractSpec credited = SiegeWaves.applyDefenseCredit(data, village, defense, siege);
+			VillageContracts.ClaimResult claim = VillageContracts.claim(data, village, credited, player.getUUID(), player.getInventory());
+
+			PatrolTestSupport.result(test, "wave2=" + waveAfterFirstClear + " outcome=" + siege.outcome()
+				+ " standingDelta=" + (standingAfterVictory - standingBefore)
+				+ " emeralds=" + emeraldsAfterVictory + " claim=" + claim.status());
+
+			helper.assertValueEqual(Integer.valueOf(waveAfterFirstClear), Integer.valueOf(2), "wave after clearing wave 1");
+			helper.assertTrue(waveTwoTitle.contains("Wave 2/2"), "bossbar did not advance to wave 2/2: " + waveTwoTitle);
+			helper.assertValueEqual(siege.outcome(), SiegeWaves.Outcome.VICTORY, "siege outcome");
+			helper.assertFalse(siege.isActive(), "siege still active after victory");
+			helper.assertFalse(siege.bossEvent().isVisible(), "bossbar still visible after victory");
+			helper.assertValueEqual(Integer.valueOf(standingAfterVictory), Integer.valueOf(standingBefore + SiegeWaves.VICTORY_STANDING_REWARD), "standing after victory");
+			helper.assertValueEqual(Integer.valueOf(standingAfterRepeat), Integer.valueOf(standingAfterVictory), "standing after repeated victory");
+			helper.assertTrue(emeraldsAfterVictory >= SiegeWaves.VICTORY_EMERALDS, "victory emeralds not granted");
+			helper.assertValueEqual(Integer.valueOf(emeraldsAfterRepeat), Integer.valueOf(emeraldsAfterVictory), "emeralds after repeated victory");
+			helper.assertValueEqual(claim.status(), VillageContracts.ClaimStatus.CLAIMED, "defense contract claim after siege victory");
+			helper.succeed();
+		} finally {
+			SiegeWaves.shutdownAll(level.getServer());
+			level.getServer().getPlayerList().remove(player);
+		}
+	}
+
+	@GameTest(maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void siegeDefeatTimeoutAndShutdownClearStateAndBossbars(final GameTestHelper helper) {
+		String test = "siegeDefeatTimeoutAndShutdownClearStateAndBossbars";
+		ServerLevel level = helper.getLevel();
+		level.getServer().setDifficulty(Difficulty.NORMAL, true);
+		if (!PatrolTestSupport.loadVillage(helper, test, false)) {
+			return;
+		}
+		SiegeWaves.shutdownAll(level.getServer());
+
+		VillageWorldData.VillageRecord village = village(helper);
+		BlockPos bell = PatrolTestSupport.anchor(helper);
+		level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+
+		ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		Vec3 nearBell = Vec3.atBottomCenterOf(bell).add(2.0, 0.0, 0.0);
+		player.setPos(nearBell.x, nearBell.y, nearBell.z);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOAT_HORN));
+
+		try {
+			// Timeout clears siege state, raiders, and bossbar.
+			SiegeWaves.SiegeState timeoutSiege = SiegeWaves.tryTriggerWithWarHorn(player, InteractionHand.MAIN_HAND, bell, 2, 2).siege();
+			helper.assertTrue(timeoutSiege != null, "timeout siege did not start");
+			SiegeWaves.tickSiege(level, timeoutSiege);
+			SiegeWaves.tickSiege(level, timeoutSiege);
+			helper.assertValueEqual(timeoutSiege.outcome(), SiegeWaves.Outcome.TIMEOUT, "timeout outcome");
+			helper.assertFalse(timeoutSiege.bossEvent().isVisible(), "timeout bossbar still visible");
+			helper.assertTrue(SiegeWaves.activeSiege(village.id()).isEmpty(), "timeout siege still active");
+
+			// Defeat clears siege state, raiders, and bossbar.
+			SiegeWaves.SiegeState defeatSiege = SiegeWaves.tryTriggerWithWarHorn(player, InteractionHand.MAIN_HAND, bell, 2, 200).siege();
+			helper.assertTrue(defeatSiege != null, "defeat siege did not start");
+			SiegeWaves.endSiege(level, defeatSiege, SiegeWaves.Outcome.DEFEAT);
+			helper.assertValueEqual(defeatSiege.outcome(), SiegeWaves.Outcome.DEFEAT, "defeat outcome");
+			helper.assertFalse(defeatSiege.bossEvent().isVisible(), "defeat bossbar still visible");
+			helper.assertTrue(SiegeWaves.activeSiege(village.id()).isEmpty(), "defeat siege still active");
+
+			// Shutdown clears siege state, raiders, and bossbar.
+			SiegeWaves.SiegeState shutdownSiege = SiegeWaves.tryTriggerWithWarHorn(player, InteractionHand.MAIN_HAND, bell, 2, 200).siege();
+			helper.assertTrue(shutdownSiege != null, "shutdown siege did not start");
+			SiegeWaves.shutdownAll(level.getServer());
+			helper.assertValueEqual(shutdownSiege.outcome(), SiegeWaves.Outcome.SHUTDOWN, "shutdown outcome");
+			helper.assertFalse(shutdownSiege.bossEvent().isVisible(), "shutdown bossbar still visible");
+			helper.assertValueEqual(Integer.valueOf(SiegeWaves.activeCount()), Integer.valueOf(0), "active count after shutdown");
+
+			// Automatic mini-raids remain functional after siege cleanup.
+			Raid miniRaid = VillageRaids.start(level, village);
+			int waves = miniRaid == null ? -1 : ((RaidAccessor) miniRaid).mcStellaVillages$numGroups();
+			if (miniRaid != null) {
+				miniRaid.stop();
+			}
+			PatrolTestSupport.result(test, "timeout=" + timeoutSiege.outcome() + " defeat=" + defeatSiege.outcome()
+				+ " shutdown=" + shutdownSiege.outcome() + " miniRaidWaves=" + waves);
+			helper.assertTrue(miniRaid != null && waves == 1, "automatic mini-raid failed after siege cleanup: waves=" + waves);
+			helper.succeed();
+		} finally {
+			SiegeWaves.shutdownAll(level.getServer());
+			level.getServer().getPlayerList().remove(player);
+		}
 	}
 
 	private static VillageWorldData.VillageRecord village(final GameTestHelper helper) {

@@ -117,7 +117,7 @@ public final class QuestBoardGameTest {
 				shown++;
 			}
 		}
-		helper.assertTrue(menu.getContainer().getContainerSize() == 18 && shown == 9 && MissionBoardMenu.OFFER_SLOTS.length == 9,
+		helper.assertTrue(menu.getContainer().getContainerSize() == MissionBoardMenu.SIZE && shown == 9 && MissionBoardMenu.OFFER_SLOTS.length == 9,
 			"the menu shows " + shown + " offers in " + menu.getContainer().getContainerSize() + " slots");
 		PatrolTestSupport.result("nineOffersThreeKinds", "offers=" + offers.size() + " kinds=" + kinds);
 		helper.succeed();
@@ -661,6 +661,173 @@ public final class QuestBoardGameTest {
 		PatrolTestSupport.result("questPersists", "elite=" + elite.kind() + " kill=" + kill.kind() + "/" + kill.remaining() + " waiting=" + loaded.pendingKillRewards(owner)
 			+ " oldSaveMissions=" + old.missions().size());
 		helper.succeed();
+	}
+
+	@GameTest(dimension = "minecraft:the_nether", maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void unifiedBoardDisplaysProgressionGuardStatusAndServiceHints(final GameTestHelper helper) {
+		Fixture fixture = fixture(helper, "unifiedBoardDisplaysProgressionGuardStatusAndServiceHints");
+		if (fixture == null) {
+			return;
+		}
+		ServerLevel level = helper.getLevel();
+		ServerPlayer owner = fixture.owner();
+		var village = VillageWorldData.get(level).villageForMember(fixture.head().getUUID()).orElseThrow();
+		VillageWorldData.get(level).setStanding(village, 120);
+		openBoard(helper, fixture);
+		helper.assertTrue(owner.containerMenu instanceof MissionBoardMenu, "village head did not open MissionBoardMenu");
+		MissionBoardMenu headMenu = (MissionBoardMenu) owner.containerMenu;
+		String progressionLore = loreText(headMenu.getContainer().getItem(MissionBoardMenu.PROGRESSION_SLOT));
+		String guardLore = loreText(headMenu.getContainer().getItem(MissionBoardMenu.GUARD_STATUS_SLOT));
+		String servicesLore = loreText(headMenu.getContainer().getItem(MissionBoardMenu.SERVICES_HINT_SLOT));
+		String warHornLore = loreText(headMenu.getContainer().getItem(MissionBoardMenu.WAR_HORN_HINT_SLOT));
+
+		owner.closeContainer();
+		BlockPos noticePos = fixture.head().blockPosition().offset(1, 0, 0);
+		boolean noticeOpened = MissionService.openBoardForNoticeBoard(owner, level, noticePos);
+		boolean noticeIsUnified = owner.containerMenu instanceof MissionBoardMenu;
+
+		PatrolTestSupport.result("unifiedBoardDisplaysProgressionGuardStatusAndServiceHints",
+			"noticeOpened=" + noticeOpened + " noticeIsUnified=" + noticeIsUnified);
+		helper.assertTrue(progressionLore.contains(village.specialty().displayName()) && progressionLore.contains("Tier 2") && progressionLore.contains("Settlement"),
+			"progression slot missing specialty/rank/progress: " + progressionLore);
+		helper.assertTrue(guardLore.contains("guard") && guardLore.contains("emeralds"),
+			"guard status slot missing status/reward: " + guardLore);
+		helper.assertTrue(servicesLore.contains("Mage Shop") && servicesLore.contains("Smith"),
+			"services hint slot missing Mage Shop / Smith: " + servicesLore);
+		helper.assertTrue(warHornLore.contains("War Horn"),
+			"war horn hint slot missing War Horn: " + warHornLore);
+		helper.assertTrue(noticeOpened && noticeIsUnified, "Notice Board did not open unified MissionBoardMenu");
+		helper.succeed();
+	}
+
+	@GameTest(dimension = "minecraft:the_nether", maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void unifiedBoardHeadTurnInConsumesOneHeadAndRejectsInvalid(final GameTestHelper helper) {
+		Fixture fixture = fixture(helper, "unifiedBoardHeadTurnInConsumesOneHeadAndRejectsInvalid");
+		if (fixture == null) {
+			return;
+		}
+		ServerPlayer owner = fixture.owner();
+		owner.setGameMode(GameType.SURVIVAL);
+		owner.getInventory().clearContent();
+		owner.getInventory().setItem(9, new ItemStack(Items.ZOMBIE_HEAD, 2));
+		openBoard(helper, fixture);
+		MissionBoardMenu menu = (MissionBoardMenu) owner.containerMenu;
+		menu.clicked(MissionBoardMenu.HEAD_TURN_IN_SLOT, 0, net.minecraft.world.inventory.ContainerInput.PICKUP, owner);
+		int headsLeft = owner.getInventory().countItem(Items.ZOMBIE_HEAD);
+		int booksAfterValid = owner.getInventory().countItem(Items.ENCHANTED_BOOK);
+
+		owner.getInventory().clearContent();
+		owner.getInventory().add(new ItemStack(Items.COBBLESTONE, 4));
+		menu.clicked(MissionBoardMenu.HEAD_TURN_IN_SLOT, 0, net.minecraft.world.inventory.ContainerInput.PICKUP, owner);
+		int booksAfterInvalid = owner.getInventory().countItem(Items.ENCHANTED_BOOK);
+		String staleResult = MissionService.handleBoardHeadTurnIn(owner, UUID.randomUUID());
+
+		PatrolTestSupport.result("unifiedBoardHeadTurnInConsumesOneHeadAndRejectsInvalid",
+			"headsLeft=" + headsLeft + " booksValid=" + booksAfterValid + " booksInvalid=" + booksAfterInvalid + " stale=" + staleResult);
+		helper.assertTrue(headsLeft == 1 && booksAfterValid == 3, "valid head turn-in left " + headsLeft + " heads and gave " + booksAfterValid + " books");
+		helper.assertTrue(booksAfterInvalid == 0 && "stale_or_foreign_head".equals(staleResult),
+			"invalid/stale head turn-in gave " + booksAfterInvalid + " books, stale=" + staleResult);
+		helper.succeed();
+	}
+
+	@GameTest(dimension = "minecraft:the_nether", maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void unifiedBoardExpeditionContractsMatchSiblingAvailability(final GameTestHelper helper) {
+		Fixture fixture = fixture(helper, "unifiedBoardExpeditionContractsMatchSiblingAvailability");
+		if (fixture == null) {
+			return;
+		}
+		ServerPlayer owner = fixture.owner();
+		try {
+			MissionService.setExpeditionProbe((kind, id) -> kind == com.stella.villages.mission.ExpeditionBridge.TargetKind.RUINS);
+			openBoard(helper, fixture);
+			MissionBoardMenu ruinsOnly = (MissionBoardMenu) owner.containerMenu;
+			boolean r1 = nameText(ruinsOnly.getContainer().getItem(MissionBoardMenu.RUINS_CONTRACT_SLOT)).contains("Ruins");
+			boolean t1 = nameText(ruinsOnly.getContainer().getItem(MissionBoardMenu.TOWER_CONTRACT_SLOT)).isBlank();
+
+			MissionService.setExpeditionProbe((kind, id) -> kind == com.stella.villages.mission.ExpeditionBridge.TargetKind.TOWER);
+			openBoard(helper, fixture);
+			MissionBoardMenu towerOnly = (MissionBoardMenu) owner.containerMenu;
+			boolean r2 = nameText(towerOnly.getContainer().getItem(MissionBoardMenu.RUINS_CONTRACT_SLOT)).isBlank();
+			boolean t2 = nameText(towerOnly.getContainer().getItem(MissionBoardMenu.TOWER_CONTRACT_SLOT)).contains("Tower");
+
+			MissionService.setExpeditionProbe((kind, id) -> true);
+			openBoard(helper, fixture);
+			MissionBoardMenu both = (MissionBoardMenu) owner.containerMenu;
+			boolean r3 = nameText(both.getContainer().getItem(MissionBoardMenu.RUINS_CONTRACT_SLOT)).contains("Ruins");
+			boolean t3 = nameText(both.getContainer().getItem(MissionBoardMenu.TOWER_CONTRACT_SLOT)).contains("Tower");
+
+			MissionService.setExpeditionProbe((kind, id) -> false);
+			openBoard(helper, fixture);
+			MissionBoardMenu none = (MissionBoardMenu) owner.containerMenu;
+			boolean r4 = nameText(none.getContainer().getItem(MissionBoardMenu.RUINS_CONTRACT_SLOT)).isBlank();
+			boolean t4 = nameText(none.getContainer().getItem(MissionBoardMenu.TOWER_CONTRACT_SLOT)).isBlank();
+			String unavailable = MissionService.handleBoardContractAction(owner, none.headId(), com.stella.villages.mission.VillageContracts.ContractType.RUINS_EXPEDITION);
+
+			PatrolTestSupport.result("unifiedBoardExpeditionContractsMatchSiblingAvailability",
+				"ruinsOnly=" + (r1 && t1) + " towerOnly=" + (r2 && t2) + " both=" + (r3 && t3) + " none=" + (r4 && t4) + " unavailable=" + unavailable);
+			helper.assertTrue(r1 && t1 && r2 && t2 && r3 && t3 && r4 && t4 && "contract_unavailable".equals(unavailable),
+				"expedition availability mismatch");
+		} finally {
+			MissionService.setExpeditionProbe(null);
+		}
+		helper.succeed();
+	}
+
+	@GameTest(dimension = "minecraft:the_nether", maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void unifiedBoardSupplyAndDefenseContractsValidateOwnershipAndCompletion(final GameTestHelper helper) {
+		Fixture fixture = fixture(helper, "unifiedBoardSupplyAndDefenseContractsValidateOwnershipAndCompletion");
+		if (fixture == null) {
+			return;
+		}
+		ServerLevel level = helper.getLevel();
+		ServerPlayer owner = fixture.owner();
+		owner.setGameMode(GameType.SURVIVAL);
+		owner.getInventory().clearContent();
+		var data = VillageWorldData.get(level);
+		var village = data.villageForMember(fixture.head().getUUID()).orElseThrow();
+		int standingStart = village.standing();
+
+		openBoard(helper, fixture);
+		MissionBoardMenu menu = (MissionBoardMenu) owner.containerMenu;
+		String supplyAccepted = MissionService.handleBoardContractAction(owner, menu.headId(), com.stella.villages.mission.VillageContracts.ContractType.SUPPLY);
+		String supplyMissing = MissionService.handleBoardContractAction(owner, menu.headId(), com.stella.villages.mission.VillageContracts.ContractType.SUPPLY);
+		owner.getInventory().add(new ItemStack(MissionService.DEFAULT_SUPPLY_ITEM, MissionService.DEFAULT_SUPPLY_COUNT + 4));
+		String supplyClaimed = MissionService.handleBoardContractAction(owner, menu.headId(), com.stella.villages.mission.VillageContracts.ContractType.SUPPLY);
+		int ironLeft = owner.getInventory().countItem(MissionService.DEFAULT_SUPPLY_ITEM);
+		int standingAfterSupply = village.standing();
+
+		String defenseAccepted = MissionService.handleBoardContractAction(owner, menu.headId(), com.stella.villages.mission.VillageContracts.ContractType.DEFENSE);
+		String defenseIncomplete = MissionService.handleBoardContractAction(owner, menu.headId(), com.stella.villages.mission.VillageContracts.ContractType.DEFENSE);
+		var defenseSpec = MissionService.activeContract(owner.getUUID(), village.id(), com.stella.villages.mission.VillageContracts.ContractType.DEFENSE).orElseThrow();
+		var updatedDefense = com.stella.villages.mission.VillageContracts.recordDefenseOutcome(data, village, defenseSpec, true, Set.of(owner.getUUID()));
+		MissionService.registerActiveContract(updatedDefense);
+		String defenseClaimed = MissionService.handleBoardContractAction(owner, menu.headId(), com.stella.villages.mission.VillageContracts.ContractType.DEFENSE);
+		int standingAfterDefense = village.standing();
+
+		PatrolTestSupport.result("unifiedBoardSupplyAndDefenseContractsValidateOwnershipAndCompletion",
+			"supply=" + supplyAccepted + "/" + supplyMissing + "/" + supplyClaimed + " ironLeft=" + ironLeft
+				+ " defense=" + defenseAccepted + "/" + defenseIncomplete + "/" + defenseClaimed
+				+ " standing=" + standingStart + "->" + standingAfterSupply + "->" + standingAfterDefense);
+		helper.assertTrue("accepted".equals(supplyAccepted) && "claim_missing_supply_items".equals(supplyMissing) && "claimed".equals(supplyClaimed)
+			&& ironLeft == 4 && standingAfterSupply == standingStart + com.stella.villages.mission.VillageContracts.SUPPLY_STANDING_REWARD,
+			"supply contract flow failed");
+		helper.assertTrue("accepted".equals(defenseAccepted) && "claim_incomplete_objective".equals(defenseIncomplete) && "claimed".equals(defenseClaimed)
+			&& standingAfterDefense == standingAfterSupply + com.stella.villages.mission.VillageContracts.DEFENSE_STANDING_REWARD,
+			"defense contract flow failed");
+		helper.succeed();
+	}
+
+	private static String nameText(final ItemStack stack) {
+		var name = stack.get(net.minecraft.core.component.DataComponents.ITEM_NAME);
+		return name == null ? "" : name.getString();
+	}
+
+	private static String loreText(final ItemStack stack) {
+		var lore = stack.get(net.minecraft.core.component.DataComponents.LORE);
+		if (lore == null) {
+			return "";
+		}
+		return lore.lines().stream().map(net.minecraft.network.chat.Component::getString).collect(java.util.stream.Collectors.joining(" | "));
 	}
 
 	// ---- helpers ----

@@ -2,18 +2,23 @@ package com.stella.villages.data;
 
 import com.mojang.serialization.Codec;
 import com.stella.villages.McStellaVillages;
+import com.stella.villages.mission.VillageContracts;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -28,7 +33,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.level.saveddata.maps.MapId;
 
 public final class VillageWorldData extends SavedData {
-	private static final int DATA_VERSION = 1;
+	private static final int DATA_VERSION = 2;
 	/** Version 4 adds the two ranged guards. Version 5 adds the trainer. */
 	public static final int ROSTER_VERSION = 5;
 	private static final int LEGACY_ROSTER_VERSION = 1;
@@ -38,6 +43,7 @@ public final class VillageWorldData extends SavedData {
 	private static final String MISSIONS_TAG = "missions";
 	private static final String PENDING_KILL_REWARDS_TAG = "pending_kill_rewards";
 	private static final String PENDING_GUARD_REWARDS_TAG = "pending_guard_rewards";
+	private static final String ACTIVE_CONTRACTS_TAG = "active_contracts";
 	private static final ResourceKey<Level> DEFAULT_MISSION_DIMENSION = ResourceKey.create(
 		Registries.DIMENSION, Identifier.parse("minecraft:overworld")
 	);
@@ -56,6 +62,7 @@ public final class VillageWorldData extends SavedData {
 	private final Map<UUID, MissionRecord> missionRecords = new LinkedHashMap<>();
 	private final Map<UUID, Integer> pendingKillRewards = new LinkedHashMap<>();
 	private final Map<UUID, Integer> pendingGuardRewards = new LinkedHashMap<>();
+	private final Map<UUID, VillageContracts.ContractSpec> activeContracts = new LinkedHashMap<>();
 	private long lastAttemptedDay = -1L;
 
 	public VillageWorldData() {
@@ -120,6 +127,88 @@ public final class VillageWorldData extends SavedData {
 			village.shopMidnight = midnight;
 			setDirty();
 		}
+	}
+
+	/** Sets a village's specialty explicitly. */
+	public void setSpecialty(final VillageRecord village, final VillageProgression.Specialty specialty) {
+		if (specialty != null && village.specialty != specialty) {
+			village.specialty = specialty;
+			setDirty();
+		}
+	}
+
+	/** Sets a village's standing directly (clamped to >= 0). */
+	public void setStanding(final VillageRecord village, final int standing) {
+		int clamped = Math.max(0, standing);
+		if (village.standing != clamped) {
+			village.standing = clamped;
+			setDirty();
+		}
+	}
+
+	/** Adjusts a village's standing by delta (clamped to >= 0) and returns the new standing. */
+	public int addStanding(final VillageRecord village, final int delta) {
+		int updated = Math.max(0, village.standing + delta);
+		if (village.standing != updated) {
+			village.standing = updated;
+			setDirty();
+		}
+		return village.standing;
+	}
+
+	/** Stores or updates a contract objective on the given village. */
+	public void putContract(final VillageRecord village, final VillageProgression.ContractRecord contract) {
+		village.contracts.put(contract.id(), contract);
+		if (contract.completed() && contract.standingAwarded()) {
+			village.completedContracts.add(contract.id());
+		}
+		setDirty();
+	}
+
+	/** Advances a contract's objective progress without completing it. */
+	public Optional<VillageProgression.ContractRecord> advanceContractProgress(
+		final VillageRecord village,
+		final UUID contractId,
+		final int delta
+	) {
+		VillageProgression.ContractRecord existing = village.contracts.get(contractId);
+		if (existing == null || existing.completed() || delta <= 0) {
+			return Optional.ofNullable(existing);
+		}
+		VillageProgression.ContractRecord updated = existing.withProgress(existing.progressCount() + delta);
+		village.contracts.put(contractId, updated);
+		setDirty();
+		return Optional.of(updated);
+	}
+
+	/**
+	 * Marks a village contract completed and awards its standing reward exactly once.
+	 * Returns true only on the first completion that increases standing.
+	 */
+	public boolean completeContract(final VillageRecord village, final UUID contractId) {
+		VillageProgression.ContractRecord existing = village.contracts.get(contractId);
+		if (existing == null) {
+			return false;
+		}
+		boolean alreadyAwarded = existing.standingAwarded() || village.completedContracts.contains(contractId);
+		if (alreadyAwarded) {
+			if (!existing.completed()) {
+				village.contracts.put(contractId, existing.markCompleted(false));
+				setDirty();
+			}
+			return false;
+		}
+		village.completedContracts.add(contractId);
+		village.contracts.put(contractId, existing.markCompleted(true));
+		village.standing = Math.max(0, village.standing + existing.standingReward());
+		setDirty();
+		return true;
+	}
+
+	/** Records a civic placement on the given village. */
+	public void recordCivicPlacement(final VillageRecord village, final VillageProgression.CivicRecord civic) {
+		village.civicRecords.put(civic.civicKey(), civic);
+		setDirty();
 	}
 
 	public void markRosterStarted(final VillageRecord village) {
@@ -309,7 +398,57 @@ public final class VillageWorldData extends SavedData {
 			guardPending.add(entry);
 		});
 		root.put(PENDING_GUARD_REWARDS_TAG, guardPending);
+		ListTag contractTags = new ListTag();
+		this.activeContracts.values().stream()
+			.sorted(Comparator.comparing(contract -> contract.id().toString()))
+			.map(VillageWorldData::encodeActiveContract)
+			.forEach(contractTags::add);
+		root.put(ACTIVE_CONTRACTS_TAG, contractTags);
 		return root;
+	}
+
+	/** Persists or updates an active village contract spec so restarts preserve ownership and claim state. */
+	public void putActiveContract(final VillageContracts.ContractSpec contract) {
+		if (contract == null) {
+			return;
+		}
+		this.activeContracts.put(contract.id(), contract);
+		setDirty();
+	}
+
+	/** Returns the player's latest unclaimed active contract of the given type in the given village. */
+	public Optional<VillageContracts.ContractSpec> activeContract(
+		final UUID ownerId,
+		final UUID villageId,
+		final VillageContracts.ContractType type
+	) {
+		if (ownerId == null || villageId == null || type == null) {
+			return Optional.empty();
+		}
+		VillageContracts.ContractSpec matched = null;
+		for (VillageContracts.ContractSpec contract : this.activeContracts.values()) {
+			if (!contract.claimed()
+				&& contract.ownerId().equals(ownerId)
+				&& contract.villageId().equals(villageId)
+				&& contract.type() == type) {
+				matched = contract;
+			}
+		}
+		return Optional.ofNullable(matched);
+	}
+
+	/** Returns all unclaimed active contracts owned by {@code ownerId}. */
+	public List<VillageContracts.ContractSpec> activeContractsFor(final UUID ownerId) {
+		if (ownerId == null) {
+			return List.of();
+		}
+		List<VillageContracts.ContractSpec> result = new ArrayList<>();
+		for (VillageContracts.ContractSpec contract : this.activeContracts.values()) {
+			if (!contract.claimed() && contract.ownerId().equals(ownerId)) {
+				result.add(contract);
+			}
+		}
+		return List.copyOf(result);
 	}
 
 	public static VillageWorldData loadState(final CompoundTag root) {
@@ -359,8 +498,72 @@ public final class VillageWorldData extends SavedData {
 				}
 			}
 		}
+		for (Tag value : root.getListOrEmpty(ACTIVE_CONTRACTS_TAG)) {
+			if (value instanceof CompoundTag contractTag) {
+				try {
+					VillageContracts.ContractSpec contract = decodeActiveContract(contractTag);
+					data.activeContracts.put(contract.id(), contract);
+				} catch (IllegalArgumentException error) {
+					McStellaVillages.LOGGER.warn("[BEHAVIOR] mod={} event=saved_active_contract_skipped detail={}", McStellaVillages.MOD_ID, error.toString());
+				}
+			}
+		}
 
 		return data;
+	}
+
+	private static CompoundTag encodeActiveContract(final VillageContracts.ContractSpec contract) {
+		CompoundTag tag = new CompoundTag();
+		tag.putString("id", contract.id().toString());
+		tag.putString("village_id", contract.villageId().toString());
+		tag.putString("owner_id", contract.ownerId().toString());
+		tag.putString("type", contract.type().name());
+		tag.putString("objective_key", contract.objectiveKey());
+		contract.supplyItem().ifPresent(item -> tag.putString("supply_item", BuiltInRegistries.ITEM.getKey(item).toString()));
+		tag.putInt("required_count", contract.requiredCount());
+		contract.expeditionStructureId().ifPresent(id -> tag.putString("expedition_structure_id", id.toString()));
+		tag.putInt("standing_reward", contract.standingReward());
+		tag.putInt("emerald_reward", contract.emeraldReward());
+		tag.putBoolean("defense_succeeded", contract.defenseSucceeded());
+		ListTag defenders = new ListTag();
+		for (UUID defender : contract.verifiedDefenders()) {
+			defenders.add(StringTag.valueOf(defender.toString()));
+		}
+		tag.put("verified_defenders", defenders);
+		tag.putBoolean("expedition_cleared", contract.expeditionCleared());
+		tag.putBoolean("claimed", contract.claimed());
+		return tag;
+	}
+
+	private static VillageContracts.ContractSpec decodeActiveContract(final CompoundTag tag) {
+		UUID id = UUID.fromString(tag.getStringOr("id", ""));
+		UUID villageId = UUID.fromString(tag.getStringOr("village_id", ""));
+		UUID ownerId = UUID.fromString(tag.getStringOr("owner_id", ""));
+		VillageContracts.ContractType type = VillageContracts.ContractType.valueOf(tag.getStringOr("type", ""));
+		String objectiveKey = tag.getStringOr("objective_key", "");
+		Optional<net.minecraft.world.item.Item> supplyItem = tag.getString("supply_item")
+			.filter(s -> !s.isEmpty())
+			.map(Identifier::parse)
+			.map(BuiltInRegistries.ITEM::getValue);
+		int requiredCount = tag.getIntOr("required_count", 1);
+		Optional<Identifier> expeditionStructureId = tag.getString("expedition_structure_id")
+			.filter(s -> !s.isEmpty())
+			.map(Identifier::parse);
+		int standingReward = tag.getIntOr("standing_reward", 0);
+		int emeraldReward = tag.getIntOr("emerald_reward", 0);
+		boolean defenseSucceeded = tag.getBooleanOr("defense_succeeded", false);
+		Set<UUID> verifiedDefenders = new LinkedHashSet<>();
+		for (Tag value : tag.getListOrEmpty("verified_defenders")) {
+			value.asString().filter(s -> !s.isEmpty()).ifPresent(s -> verifiedDefenders.add(UUID.fromString(s)));
+		}
+		boolean expeditionCleared = tag.getBooleanOr("expedition_cleared", false);
+		boolean claimed = tag.getBooleanOr("claimed", false);
+		return new VillageContracts.ContractSpec(
+			id, villageId, ownerId, type, objectiveKey,
+			supplyItem, requiredCount, expeditionStructureId,
+			standingReward, emeraldReward, defenseSucceeded,
+			verifiedDefenders, expeditionCleared, claimed
+		);
 	}
 
 	private static long sectionDistance(final BlockPos first, final BlockPos second) {
@@ -397,6 +600,29 @@ public final class VillageWorldData extends SavedData {
 		if (village.shopMidnight != NO_MIDNIGHT) {
 			tag.putLong("shop_midnight", village.shopMidnight);
 		}
+		tag.putString("specialty", village.specialty.key());
+		tag.putInt("standing", village.standing);
+
+		ListTag contracts = new ListTag();
+		village.contracts.values().stream()
+			.sorted(Comparator.comparing(contract -> contract.id().toString()))
+			.map(VillageWorldData::encodeContract)
+			.forEach(contracts::add);
+		tag.put("contracts", contracts);
+
+		ListTag completedContracts = new ListTag();
+		village.completedContracts.stream()
+			.map(UUID::toString)
+			.sorted()
+			.forEach(id -> completedContracts.add(net.minecraft.nbt.StringTag.valueOf(id)));
+		tag.put("completed_contracts", completedContracts);
+
+		ListTag civicRecords = new ListTag();
+		village.civicRecords.values().stream()
+			.sorted(Comparator.comparing(VillageProgression.CivicRecord::civicKey))
+			.map(VillageWorldData::encodeCivicRecord)
+			.forEach(civicRecords::add);
+		tag.put("civic_records", civicRecords);
 		return tag;
 	}
 
@@ -441,7 +667,99 @@ public final class VillageWorldData extends SavedData {
 		}
 		village.shopOffers = List.copyOf(offers);
 		village.shopMidnight = tag.getLongOr("shop_midnight", NO_MIDNIGHT);
+		village.specialty = VillageProgression.Specialty.fromKey(tag.getStringOr("specialty", ""))
+			.orElseGet(() -> VillageProgression.Specialty.deterministicFor(dimension, anchor));
+		village.standing = Math.max(0, tag.getIntOr("standing", 0));
+
+		for (Tag completedTag : tag.getListOrEmpty("completed_contracts")) {
+			completedTag.asString().ifPresent(text -> {
+				try {
+					village.completedContracts.add(UUID.fromString(text));
+				} catch (IllegalArgumentException error) {
+					McStellaVillages.LOGGER.warn(
+						"[BEHAVIOR] mod={} event=saved_completed_contract_skipped detail={}",
+						McStellaVillages.MOD_ID, error.toString()
+					);
+				}
+			});
+		}
+
+		for (Tag contractTag : tag.getListOrEmpty("contracts")) {
+			if (contractTag instanceof CompoundTag contract) {
+				decodeContract(contract).ifPresent(decoded -> {
+					village.contracts.put(decoded.id(), decoded);
+					if (decoded.standingAwarded()) {
+						village.completedContracts.add(decoded.id());
+					}
+				});
+			}
+		}
+
+		for (Tag civicTag : tag.getListOrEmpty("civic_records")) {
+			if (civicTag instanceof CompoundTag civic) {
+				decodeCivicRecord(civic).ifPresent(decoded -> village.civicRecords.put(decoded.civicKey(), decoded));
+			}
+		}
 		return village;
+	}
+
+	private static CompoundTag encodeContract(final VillageProgression.ContractRecord contract) {
+		CompoundTag tag = new CompoundTag();
+		tag.putString("id", contract.id().toString());
+		tag.putString("objective_key", contract.objectiveKey());
+		tag.putInt("target_count", contract.targetCount());
+		tag.putInt("progress_count", contract.progressCount());
+		tag.putInt("standing_reward", contract.standingReward());
+		tag.putBoolean("completed", contract.completed());
+		tag.putBoolean("standing_awarded", contract.standingAwarded());
+		return tag;
+	}
+
+	private static Optional<VillageProgression.ContractRecord> decodeContract(final CompoundTag tag) {
+		try {
+			UUID id = UUID.fromString(tag.getStringOr("id", ""));
+			String objectiveKey = tag.getStringOr("objective_key", "");
+			if (objectiveKey.isBlank()) {
+				return Optional.empty();
+			}
+			int targetCount = Math.max(1, tag.getIntOr("target_count", 1));
+			int progressCount = Math.max(0, tag.getIntOr("progress_count", 0));
+			int standingReward = Math.max(0, tag.getIntOr("standing_reward", 0));
+			boolean completed = tag.getBooleanOr("completed", false);
+			boolean standingAwarded = tag.getBooleanOr("standing_awarded", completed);
+			return Optional.of(new VillageProgression.ContractRecord(
+				id, objectiveKey, targetCount, progressCount, standingReward, completed, standingAwarded
+			));
+		} catch (IllegalArgumentException error) {
+			McStellaVillages.LOGGER.warn(
+				"[BEHAVIOR] mod={} event=saved_contract_skipped detail={}",
+				McStellaVillages.MOD_ID, error.toString()
+			);
+			return Optional.empty();
+		}
+	}
+
+	private static CompoundTag encodeCivicRecord(final VillageProgression.CivicRecord civic) {
+		CompoundTag tag = new CompoundTag();
+		tag.putString("civic_key", civic.civicKey());
+		tag.put("position", BlockPos.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, civic.position()).getOrThrow());
+		tag.putInt("unlocked_tier", civic.unlockedTier());
+		tag.putLong("placed_tick", civic.placedTick());
+		return tag;
+	}
+
+	private static Optional<VillageProgression.CivicRecord> decodeCivicRecord(final CompoundTag tag) {
+		String civicKey = tag.getStringOr("civic_key", "");
+		if (civicKey.isBlank()) {
+			return Optional.empty();
+		}
+		Optional<BlockPos> position = tag.read("position", BlockPos.CODEC);
+		if (position.isEmpty()) {
+			return Optional.empty();
+		}
+		int unlockedTier = tag.getIntOr("unlocked_tier", 1);
+		long placedTick = tag.getLongOr("placed_tick", 0L);
+		return Optional.of(new VillageProgression.CivicRecord(civicKey, position.get(), unlockedTier, placedTick));
 	}
 
 	private static CompoundTag encodeShopOffer(final ShopOffer offer) {
@@ -553,15 +871,21 @@ public final class VillageWorldData extends SavedData {
 		private final BlockPos anchor;
 		private final Map<UUID, MemberRecord> members = new LinkedHashMap<>();
 		private final Map<UUID, ThreatRecord> threats = new LinkedHashMap<>();
+		private final Map<UUID, VillageProgression.ContractRecord> contracts = new LinkedHashMap<>();
+		private final Set<UUID> completedContracts = new LinkedHashSet<>();
+		private final Map<String, VillageProgression.CivicRecord> civicRecords = new LinkedHashMap<>();
 		private boolean rosterStarted;
 		private int rosterVersion = ROSTER_VERSION;
 		private List<ShopOffer> shopOffers = List.of();
 		private long shopMidnight = NO_MIDNIGHT;
+		private VillageProgression.Specialty specialty;
+		private int standing;
 
 		private VillageRecord(final UUID id, final ResourceKey<Level> dimension, final BlockPos anchor) {
 			this.id = id;
 			this.dimension = dimension;
 			this.anchor = anchor.immutable();
+			this.specialty = VillageProgression.Specialty.deterministicFor(dimension, this.anchor);
 		}
 
 		public UUID id() {
@@ -600,6 +924,50 @@ public final class VillageWorldData extends SavedData {
 
 		public List<ThreatRecord> threats() {
 			return List.copyOf(this.threats.values());
+		}
+
+		public VillageProgression.Specialty specialty() {
+			return this.specialty;
+		}
+
+		public int standing() {
+			return this.standing;
+		}
+
+		public VillageProgression.Rank rank() {
+			return VillageProgression.Rank.forStanding(this.standing);
+		}
+
+		public Optional<VillageProgression.Rank> nextRank() {
+			return rank().next();
+		}
+
+		public int standingToNextRank() {
+			return rank().standingToNext(this.standing);
+		}
+
+		public String progressSummary() {
+			return VillageProgression.progressSummary(this.specialty, this.standing);
+		}
+
+		public List<VillageProgression.ContractRecord> contracts() {
+			return List.copyOf(this.contracts.values());
+		}
+
+		public Optional<VillageProgression.ContractRecord> contract(final UUID contractId) {
+			return Optional.ofNullable(this.contracts.get(contractId));
+		}
+
+		public Set<UUID> completedContractIds() {
+			return Set.copyOf(this.completedContracts);
+		}
+
+		public List<VillageProgression.CivicRecord> civicRecords() {
+			return List.copyOf(this.civicRecords.values());
+		}
+
+		public Optional<VillageProgression.CivicRecord> civicRecord(final String civicKey) {
+			return Optional.ofNullable(this.civicRecords.get(civicKey));
 		}
 	}
 

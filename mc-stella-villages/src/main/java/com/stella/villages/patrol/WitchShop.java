@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.Holder;
@@ -48,6 +49,11 @@ public final class WitchShop {
 	public static final int MAX_PRICE = 960;
 	public static final int REROLL_PRICE = 32;
 	public static final int SHOP_RANGE = 8;
+	public static final int PACK_ENCHANT_MIN_TIER = 3;
+	private static final int MIN_ENCHANT_WEIGHT = 1;
+	private static final int MAX_ENCHANT_WEIGHT = 10;
+	private static final int RARITY_PRICE_SPAN = 384;
+	private static final int LEVEL_PRICE_SPAN = MAX_PRICE - MIN_PRICE - RARITY_PRICE_SPAN;
 	/** Day time at which the shops reroll, counted from the start of a day. */
 	public static final long MIDNIGHT_TICK = 18_000L;
 	public static final long TICKS_PER_DAY = 24_000L;
@@ -62,6 +68,7 @@ public final class WitchShop {
 	private static final Recorder SILENT = new Recorder() {
 	};
 	private static volatile Recorder recorder = SILENT;
+	private static volatile Predicate<Identifier> packEnchantMatcher = WitchShop::isPackEnchant;
 
 	private WitchShop() {
 	}
@@ -74,6 +81,31 @@ public final class WitchShop {
 
 	public static void setRecorder(final @Nullable Recorder newRecorder) {
 		recorder = newRecorder == null ? SILENT : newRecorder;
+	}
+
+	/** Test seam: overrides which enchantment ids count as pack enchants for Tier 3-5 reservation. */
+	public static void setPackEnchantMatcher(final @Nullable Predicate<Identifier> matcher) {
+		packEnchantMatcher = matcher == null ? WitchShop::isPackEnchant : matcher;
+	}
+
+	/** Pack enchants are non-vanilla enchantments registered by sibling mods or datapacks. */
+	public static boolean isPackEnchant(final Identifier id) {
+		return id != null && !Identifier.DEFAULT_NAMESPACE.equals(id.getNamespace());
+	}
+
+	/** Prices a book by enchantment rarity (lower weight = rarer = higher price) and level. */
+	public static int priceFor(final Enchantment enchantment, final int level) {
+		int weight = Mth.clamp(enchantment.getWeight(), MIN_ENCHANT_WEIGHT, MAX_ENCHANT_WEIGHT);
+		double rarityFactor = (double) (MAX_ENCHANT_WEIGHT - weight) / (double) (MAX_ENCHANT_WEIGHT - MIN_ENCHANT_WEIGHT);
+		int rarityBonus = (int) Math.round(rarityFactor * RARITY_PRICE_SPAN);
+
+		int minLevel = enchantment.getMinLevel();
+		int maxLevel = enchantment.getMaxLevel();
+		int clampedLevel = Mth.clamp(level, minLevel, maxLevel);
+		int levelBonus = maxLevel > minLevel
+			? (int) Math.round(((double) (clampedLevel - minLevel) / (double) (maxLevel - minLevel)) * LEVEL_PRICE_SPAN)
+			: 0;
+		return Mth.clamp(MIN_PRICE + rarityBonus + levelBonus, MIN_PRICE, MAX_PRICE);
 	}
 
 	private static InteractionResult onUseEntity(
@@ -123,7 +155,7 @@ public final class WitchShop {
 		if (kept.size() == OFFER_COUNT && kept.size() == village.shopOffers().size()) {
 			return kept;
 		}
-		List<ShopOffer> filled = fill(level, kept, level.getRandom());
+		List<ShopOffer> filled = fill(level, kept, level.getRandom(), village.rank().tier());
 		VillageWorldData data = VillageWorldData.get(level);
 		data.setShopOffers(village, filled);
 		// A shop stocked after the last midnight check has seen no midnight yet, so it starts counting now.
@@ -133,27 +165,51 @@ public final class WitchShop {
 		return filled;
 	}
 
-	/** Five offers of different enchantments, each at a level the enchantment allows, each at its own price. */
+	/** Five offers of different enchantments, each at a level the enchantment allows, each priced by rarity and level. */
 	public static List<ShopOffer> rollOffers(final ServerLevel level, final RandomSource random) {
-		return fill(level, List.of(), random);
+		return rollOffers(level, random, 1);
 	}
 
-	private static List<ShopOffer> fill(final ServerLevel level, final List<ShopOffer> kept, final RandomSource random) {
+	/** Five offers for the given village tier; Tier 3-5 reserves one eligible pack enchant when available. */
+	public static List<ShopOffer> rollOffers(final ServerLevel level, final RandomSource random, final int villageTier) {
+		return fill(level, List.of(), random, villageTier);
+	}
+
+	private static List<ShopOffer> fill(
+		final ServerLevel level,
+		final List<ShopOffer> kept,
+		final RandomSource random,
+		final int villageTier
+	) {
 		List<Holder.Reference<Enchantment>> pool = new ArrayList<>(
 			level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).listElements().toList()
 		);
 		pool.removeIf(holder -> kept.stream().anyMatch(offer -> holder.key().identifier().equals(offer.enchantment())));
 		List<ShopOffer> offers = new ArrayList<>(kept);
+		Predicate<Identifier> matcher = packEnchantMatcher;
+		boolean needsPackEnchant = villageTier >= PACK_ENCHANT_MIN_TIER
+			&& offers.stream().noneMatch(offer -> matcher.test(offer.enchantment()));
+		if (needsPackEnchant && offers.size() < OFFER_COUNT) {
+			List<Holder.Reference<Enchantment>> packPool = pool.stream()
+				.filter(holder -> matcher.test(holder.key().identifier()))
+				.toList();
+			if (!packPool.isEmpty()) {
+				Holder.Reference<Enchantment> picked = packPool.get(random.nextInt(packPool.size()));
+				pool.remove(picked);
+				offers.add(offerFor(picked, random));
+			}
+		}
 		while (offers.size() < OFFER_COUNT && !pool.isEmpty()) {
 			Holder.Reference<Enchantment> holder = pool.remove(random.nextInt(pool.size()));
-			Enchantment enchantment = holder.value();
-			offers.add(new ShopOffer(
-				holder.key().identifier(),
-				Mth.nextInt(random, enchantment.getMinLevel(), enchantment.getMaxLevel()),
-				Mth.nextInt(random, MIN_PRICE, MAX_PRICE)
-			));
+			offers.add(offerFor(holder, random));
 		}
 		return List.copyOf(offers);
+	}
+
+	private static ShopOffer offerFor(final Holder.Reference<Enchantment> holder, final RandomSource random) {
+		Enchantment enchantment = holder.value();
+		int level = Mth.nextInt(random, enchantment.getMinLevel(), enchantment.getMaxLevel());
+		return new ShopOffer(holder.key().identifier(), level, priceFor(enchantment, level));
 	}
 
 	private static Optional<Holder.Reference<Enchantment>> enchantment(final ServerLevel level, final Identifier id) {
@@ -227,7 +283,7 @@ public final class WitchShop {
 	}
 
 	static void reroll(final ServerLevel level, final VillageRecord village, final String cause) {
-		VillageWorldData.get(level).setShopOffers(village, rollOffers(level, level.getRandom()));
+		VillageWorldData.get(level).setShopOffers(village, rollOffers(level, level.getRandom(), village.rank().tier()));
 		recorder.rerolled(village.id(), cause);
 		McStellaVillages.LOGGER.info(
 			"[BEHAVIOR] mod={} event=witch_shop_rerolled village={} cause={}",

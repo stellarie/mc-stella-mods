@@ -1,9 +1,12 @@
 package com.stella.villages;
 
 import com.mojang.serialization.Codec;
+import com.stella.villages.data.VillageProgression;
 import com.stella.villages.data.VillageWorldData;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -507,5 +510,194 @@ public final class VillagePersistenceGameTest {
 			PatrolTestSupport.result(test, "nemesisState=MISSING detail=" + error);
 			helper.fail("missing_nemesis_state: " + error);
 		}
+	}
+
+	@GameTest(padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void villageSpecialtyIsDeterministicAndDemonstratesAllFour(final GameTestHelper helper) {
+		String test = "villageSpecialtyIsDeterministicAndDemonstratesAllFour";
+		Set<VillageProgression.Specialty> seen = EnumSet.noneOf(VillageProgression.Specialty.class);
+		for (long seed = 0L; seed < 64L; seed++) {
+			seen.add(VillageProgression.Specialty.deterministicFor(seed));
+		}
+		boolean allFourSeen = seen.size() == VillageProgression.Specialty.values().length;
+
+		VillageWorldData original = VillageWorldData.empty();
+		BlockPos anchor = helper.absolutePos(new BlockPos(5, 1, 5));
+		VillageWorldData.VillageRecord village = original.findOrCreate(helper.getLevel().dimension(), anchor);
+		VillageProgression.Specialty initialSpecialty = village.specialty();
+		VillageProgression.Specialty expectedDeterministic = VillageProgression.Specialty.deterministicFor(
+			helper.getLevel().dimension(), anchor
+		);
+
+		RegistryOps<Tag> ops = RegistryOps.create(NbtOps.INSTANCE, helper.getLevel().registryAccess());
+		VillageWorldData reloaded = VillageWorldData.CODEC.parse(
+			ops, VillageWorldData.CODEC.encodeStart(ops, original).getOrThrow()
+		).getOrThrow();
+		VillageProgression.Specialty restoredSpecialty = reloaded.village(village.id())
+			.map(VillageWorldData.VillageRecord::specialty)
+			.orElse(null);
+
+		PatrolTestSupport.result(test, "seenCount=" + seen.size() + " initial=" + initialSpecialty
+			+ " restored=" + restoredSpecialty);
+		helper.assertTrue(allFourSeen, "seeded generation did not demonstrate all four specialties");
+		helper.assertTrue(initialSpecialty == expectedDeterministic, "village specialty did not match deterministic seed");
+		helper.assertTrue(initialSpecialty == restoredSpecialty, "village specialty did not persist across reload");
+		helper.succeed();
+	}
+
+	@GameTest(padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void villageStandingThresholdsAndSingleCompletion(final GameTestHelper helper) {
+		String test = "villageStandingThresholdsAndSingleCompletion";
+		VillageWorldData data = VillageWorldData.empty();
+		VillageWorldData.VillageRecord village = data.findOrCreate(
+			helper.getLevel().dimension(), helper.absolutePos(new BlockPos(3, 1, 3))
+		);
+		data.setSpecialty(village, VillageProgression.Specialty.FRONTIER_GARRISON);
+
+		for (VillageProgression.Rank expected : VillageProgression.Rank.values()) {
+			data.setStanding(village, expected.minStanding());
+			helper.assertTrue(village.rank() == expected, "standing " + expected.minStanding() + " did not map to " + expected);
+		}
+
+		data.setStanding(village, VillageProgression.Rank.SETTLEMENT.minStanding() + 20);
+		String summary = village.progressSummary();
+		boolean summaryHasFields = summary.contains(VillageProgression.Specialty.FRONTIER_GARRISON.displayName())
+			&& summary.contains(VillageProgression.Rank.SETTLEMENT.displayName())
+			&& summary.contains(VillageProgression.Rank.STRONGHOLD.displayName());
+
+		UUID contractId = UUID.randomUUID();
+		int reward = 45;
+		int standingBefore = village.standing();
+		data.putContract(village, VillageProgression.ContractRecord.open(contractId, "slay_raiders", 3, reward));
+		boolean firstComplete = data.completeContract(village, contractId);
+		int standingAfterFirst = village.standing();
+		boolean secondComplete = data.completeContract(village, contractId);
+		int standingAfterSecond = village.standing();
+
+		RegistryOps<Tag> ops = RegistryOps.create(NbtOps.INSTANCE, helper.getLevel().registryAccess());
+		VillageWorldData reloaded = VillageWorldData.CODEC.parse(
+			ops, VillageWorldData.CODEC.encodeStart(ops, data).getOrThrow()
+		).getOrThrow();
+		VillageWorldData.VillageRecord restoredVillage = reloaded.village(village.id()).orElseThrow();
+		boolean thirdCompleteAfterReload = reloaded.completeContract(restoredVillage, contractId);
+		int standingAfterReloadComplete = restoredVillage.standing();
+
+		PatrolTestSupport.result(test, "summaryHasFields=" + summaryHasFields
+			+ " firstComplete=" + firstComplete + " secondComplete=" + secondComplete
+			+ " thirdCompleteAfterReload=" + thirdCompleteAfterReload
+			+ " standingDelta=" + (standingAfterReloadComplete - standingBefore));
+		helper.assertTrue(summaryHasFields, "progress summary missing specialty, rank, or next-tier progress: " + summary);
+		helper.assertTrue(firstComplete, "first contract completion should award standing");
+		helper.assertFalse(secondComplete, "second contract completion must not award standing again");
+		helper.assertFalse(thirdCompleteAfterReload, "post-reload contract completion must not award standing again");
+		helper.assertValueEqual(standingAfterFirst, standingBefore + reward, "standing after first completion");
+		helper.assertValueEqual(standingAfterSecond, standingBefore + reward, "standing after duplicate completion");
+		helper.assertValueEqual(standingAfterReloadComplete, standingBefore + reward, "standing after reload completion");
+		helper.succeed();
+	}
+
+	@GameTest(padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void legacySaveLoadsWithValidProgressionDefaults(final GameTestHelper helper) {
+		String test = "legacySaveLoadsWithValidProgressionDefaults";
+		VillageWorldData original = VillageWorldData.empty();
+		BlockPos anchor = helper.absolutePos(new BlockPos(4, 1, 4));
+		VillageWorldData.VillageRecord village = original.findOrCreate(helper.getLevel().dimension(), anchor);
+		UUID memberId = UUID.randomUUID();
+		original.addMember(village, memberId, "WITCH", helper.absolutePos(new BlockPos(6, 1, 6)));
+		original.setShopOffers(village, List.of(new VillageWorldData.ShopOffer(Identifier.parse("minecraft:sharpness"), 3, 18)));
+		UUID missionId = UUID.randomUUID();
+		original.addMission(new VillageWorldData.MissionRecord(
+			missionId, UUID.randomUUID(), Identifier.parse("minecraft:zombie"),
+			helper.absolutePos(new BlockPos(10, 1, 10)), Optional.empty(), VillageWorldData.MissionStatus.TARGET_PENDING
+		));
+
+		CompoundTag legacyTag = original.serializeState();
+		legacyTag.putInt("data_version", 1);
+		for (Tag entry : legacyTag.getListOrEmpty("villages")) {
+			if (entry instanceof CompoundTag villageTag) {
+				villageTag.remove("specialty");
+				villageTag.remove("standing");
+				villageTag.remove("contracts");
+				villageTag.remove("completed_contracts");
+				villageTag.remove("civic_records");
+			}
+		}
+
+		VillageWorldData restored = VillageWorldData.loadState(legacyTag);
+		VillageWorldData.VillageRecord restoredVillage = restored.village(village.id()).orElseThrow();
+		VillageProgression.Specialty expectedDefault = VillageProgression.Specialty.deterministicFor(
+			helper.getLevel().dimension(), anchor
+		);
+
+		boolean legacyPreserved = restoredVillage.members().size() == 1
+			&& memberId.equals(restoredVillage.members().getFirst().id())
+			&& restoredVillage.shopOffers().size() == 1
+			&& restored.mission(missionId).isPresent();
+		boolean defaultsValid = restoredVillage.specialty() == expectedDefault
+			&& restoredVillage.standing() == 0
+			&& restoredVillage.rank() == VillageProgression.Rank.OUTPOST
+			&& restoredVillage.contracts().isEmpty()
+			&& restoredVillage.civicRecords().isEmpty();
+
+		PatrolTestSupport.result(test, "legacyPreserved=" + legacyPreserved + " defaultsValid=" + defaultsValid
+			+ " defaultSpecialty=" + restoredVillage.specialty());
+		helper.assertTrue(legacyPreserved, "legacy members, shop offers, or missions were lost on migration");
+		helper.assertTrue(defaultsValid, "legacy save did not load with valid progression defaults");
+		helper.succeed();
+	}
+
+	@GameTest(padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void progressionContractsAndCivicRoundTripWithoutCrossVillageLeakage(final GameTestHelper helper) {
+		String test = "progressionContractsAndCivicRoundTripWithoutCrossVillageLeakage";
+		VillageWorldData original = VillageWorldData.empty();
+		BlockPos anchorA = helper.absolutePos(new BlockPos(2, 1, 2));
+		BlockPos anchorB = helper.absolutePos(new BlockPos(512, 1, 512));
+		VillageWorldData.VillageRecord villageA = original.findOrCreate(helper.getLevel().dimension(), anchorA);
+		VillageWorldData.VillageRecord villageB = original.findOrCreate(helper.getLevel().dimension(), anchorB);
+		helper.assertFalse(villageA.id().equals(villageB.id()), "test villages must have distinct ids");
+
+		original.setSpecialty(villageA, VillageProgression.Specialty.ARCANE_ENCLAVE);
+		original.setStanding(villageA, VillageProgression.Rank.STRONGHOLD.minStanding());
+		UUID contractA = UUID.randomUUID();
+		original.putContract(villageA, VillageProgression.ContractRecord.open(contractA, "gather_amethyst", 4, 60));
+		original.advanceContractProgress(villageA, contractA, 2);
+		original.recordCivicPlacement(villageA, new VillageProgression.CivicRecord(
+			"arcane_beacon", anchorA.offset(2, 0, 1), VillageProgression.Rank.STRONGHOLD.tier(), 1200L
+		));
+
+		original.setSpecialty(villageB, VillageProgression.Specialty.HUNTERS_LODGE);
+		original.setStanding(villageB, VillageProgression.Rank.SETTLEMENT.minStanding());
+		UUID contractB = UUID.randomUUID();
+		original.putContract(villageB, VillageProgression.ContractRecord.open(contractB, "hunt_ravager", 1, 75));
+		original.completeContract(villageB, contractB);
+		original.recordCivicPlacement(villageB, new VillageProgression.CivicRecord(
+			"hunter_lodge_banner", anchorB.offset(-2, 0, 3), VillageProgression.Rank.SETTLEMENT.tier(), 2400L
+		));
+
+		RegistryOps<Tag> ops = RegistryOps.create(NbtOps.INSTANCE, helper.getLevel().registryAccess());
+		VillageWorldData restored = VillageWorldData.CODEC.parse(
+			ops, VillageWorldData.CODEC.encodeStart(ops, original).getOrThrow()
+		).getOrThrow();
+		VillageWorldData.VillageRecord restoredA = restored.village(villageA.id()).orElseThrow();
+		VillageWorldData.VillageRecord restoredB = restored.village(villageB.id()).orElseThrow();
+
+		boolean aMatches = restoredA.specialty() == VillageProgression.Specialty.ARCANE_ENCLAVE
+			&& restoredA.standing() == VillageProgression.Rank.STRONGHOLD.minStanding()
+			&& restoredA.contract(contractA).map(c -> c.progressCount() == 2 && !c.completed()).orElse(false)
+			&& restoredA.contract(contractB).isEmpty()
+			&& restoredA.civicRecord("arcane_beacon").map(c -> c.placedTick() == 1200L).orElse(false)
+			&& restoredA.civicRecord("hunter_lodge_banner").isEmpty();
+
+		boolean bMatches = restoredB.specialty() == VillageProgression.Specialty.HUNTERS_LODGE
+			&& restoredB.standing() == VillageProgression.Rank.SETTLEMENT.minStanding() + 75
+			&& restoredB.contract(contractB).map(c -> c.completed() && c.standingAwarded()).orElse(false)
+			&& restoredB.contract(contractA).isEmpty()
+			&& restoredB.civicRecord("hunter_lodge_banner").map(c -> c.placedTick() == 2400L).orElse(false)
+			&& restoredB.civicRecord("arcane_beacon").isEmpty();
+
+		PatrolTestSupport.result(test, "aMatches=" + aMatches + " bMatches=" + bMatches);
+		helper.assertTrue(aMatches, "village A progression, contracts, or civic records leaked or failed round-trip");
+		helper.assertTrue(bMatches, "village B progression, contracts, or civic records leaked or failed round-trip");
+		helper.succeed();
 	}
 }

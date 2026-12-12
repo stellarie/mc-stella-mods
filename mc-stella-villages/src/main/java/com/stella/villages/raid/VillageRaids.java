@@ -46,6 +46,7 @@ public final class VillageRaids {
 
 	public static void register() {
 		ServerTickEvents.END_LEVEL_TICK.register(VillageRaids::onLevelTick);
+		SiegeWaves.register();
 	}
 
 	public static boolean oneWave() {
@@ -105,9 +106,9 @@ public final class VillageRaids {
 			.orElse(null);
 	}
 
-	/** Registers a one-wave raid at the village, unless a raid already holds that spot. */
+	/** Registers a one-wave raid at the village, unless a raid or siege already holds that spot. */
 	public static @Nullable Raid start(final ServerLevel level, final VillageRecord village) {
-		if (level.getRaidAt(village.anchor()) != null) {
+		if (level.getRaidAt(village.anchor()) != null || SiegeWaves.activeSiege(village.id()).isPresent()) {
 			return null;
 		}
 

@@ -1,6 +1,9 @@
 package com.stella.villages;
 
+import com.stella.villages.civic.CivicBuilders;
 import com.stella.villages.patrol.OutdoorSpot;
+import com.stella.villages.patrol.PatrolService;
+import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -47,6 +50,68 @@ public final class OutdoorSpotGameTest {
 		PatrolTestSupport.result("mageOutdoors", "bell=" + bell + " spot=" + spot + " outdoor=" + outdoor + " onStreet=" + onStreet);
 		clear(level, base);
 		helper.assertTrue(outdoor && onStreet && clearOfRoof, "the mage spot " + spot + " is not on the street next to the roof");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void civicFootprintRespectsOutdoorAndBellBounds(final GameTestHelper helper) {
+		BlockPos base = build(helper, 64);
+		ServerLevel level = helper.getLevel();
+		BlockPos bell = base.offset(4, STREET, 4);
+		level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+
+		BlockPos clearSpot = base.offset(1, STREET, 1);
+		BlockPos bellAdjacent = base.offset(4 + CivicBuilders.BELL_CLEARANCE_RADIUS, STREET, 4);
+		BlockPos roofedSpot = base.offset(4, STREET, 4);
+		BlockPos outOfRadius = bell.offset(PatrolService.HEAD_BELL_RADIUS + 1, 0, 0);
+		BlockPos pathSpot = base.offset(7, STREET, 1);
+		level.setBlockAndUpdate(pathSpot.below(), Blocks.DIRT_PATH.defaultBlockState());
+
+		boolean clearSafe = CivicBuilders.isFootprintSafe(level, clearSpot, 1, 1, 2, bell);
+		boolean adjacentSafe = CivicBuilders.isFootprintSafe(level, bellAdjacent, 1, 1, 2, bell);
+		boolean roofedSafe = CivicBuilders.isFootprintSafe(level, roofedSpot, 1, 1, 2, bell);
+		boolean farSafe = CivicBuilders.isFootprintSafe(level, outOfRadius, 1, 1, 2, bell);
+		boolean pathSafe = CivicBuilders.isFootprintSafe(level, pathSpot, 1, 1, 2, bell);
+
+		PatrolTestSupport.result(
+			"civicFootprintRespectsOutdoorAndBellBounds",
+			"clear=" + clearSafe + " adjacent=" + adjacentSafe + " roofed=" + roofedSafe + " far=" + farSafe + " path=" + pathSafe
+		);
+		level.setBlockAndUpdate(bell, Blocks.AIR.defaultBlockState());
+		clear(level, base);
+		helper.assertTrue(
+			clearSafe && !adjacentSafe && !roofedSafe && !farSafe && !pathSafe,
+			"footprint safety check failed: clear=" + clearSafe + " adjacent=" + adjacentSafe + " roofed=" + roofedSafe
+				+ " far=" + farSafe + " path=" + pathSafe
+		);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void civicBuilderSkipsUnsafeSite(final GameTestHelper helper) {
+		BlockPos base = build(helper, 96);
+		ServerLevel level = helper.getLevel();
+		BlockPos bell = base.offset(4, STREET, 4);
+		level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+		// Cover the entire search radius around the bell with preserved dirt paths so no 3x3 buildable site exists.
+		int r = CivicBuilders.SEARCH_RADIUS;
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dz = -r; dz <= r; dz++) {
+				level.setBlockAndUpdate(bell.offset(dx, -1, dz), Blocks.DIRT_PATH.defaultBlockState());
+			}
+		}
+
+		Optional<BlockPos> placed = CivicBuilders.byKey(CivicBuilders.BELL_PAVILION_KEY).orElseThrow().tryPlace(level, bell);
+		boolean bellIntact = level.getBlockState(bell).is(Blocks.BELL);
+		PatrolTestSupport.result("civicBuilderSkipsUnsafeSite", "placed=" + placed.isPresent() + " bellIntact=" + bellIntact);
+		level.setBlockAndUpdate(bell, Blocks.AIR.defaultBlockState());
+		for (int dx = -r; dx <= r; dx++) {
+			for (int dz = -r; dz <= r; dz++) {
+				level.setBlockAndUpdate(bell.offset(dx, -1, dz), Blocks.AIR.defaultBlockState());
+			}
+		}
+		clear(level, base);
+		helper.assertTrue(placed.isEmpty() && bellIntact, "unsafe site should skip placement and preserve bell");
 		helper.succeed();
 	}
 

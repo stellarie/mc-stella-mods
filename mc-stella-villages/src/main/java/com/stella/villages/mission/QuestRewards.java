@@ -1,5 +1,6 @@
 package com.stella.villages.mission;
 
+import com.stella.villages.data.VillageProgression;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,6 +56,8 @@ public final class QuestRewards {
 	/** A threat level past this adds nothing, so a far quest cannot flood the reward. */
 	public static final int THREAT_CAP = 150;
 	public static final int THREAT_DIVISOR = 50;
+	/** Budget multiplier by village rank tier (1-5); index 0 is unused. */
+	private static final double[] RANK_MULTIPLIERS = {1.0, 1.0, 1.15, 1.35, 1.60, 1.90};
 
 	private static final int MAX_PICKS = 6;
 	private static final double MIN_SPEND = 10.0;
@@ -138,20 +141,46 @@ public final class QuestRewards {
 		return health + DAMAGE_WEIGHT * attack;
 	}
 
+	/** Budget multiplier for a village rank (Tier 1-5); null defaults to Tier 1 (1.0). */
+	public static double rankMultiplier(final VillageProgression.Rank rank) {
+		if (rank == null) {
+			return RANK_MULTIPLIERS[1];
+		}
+		int tier = Math.max(1, Math.min(RANK_MULTIPLIERS.length - 1, rank.tier()));
+		return RANK_MULTIPLIERS[tier];
+	}
+
 	/** Value points: the tier's base, doubled for an elite, scaled by the threat level up to its cap. */
 	public static int budget(final int tier, final boolean elite, final int threatLevel) {
+		return budget(tier, elite, threatLevel, VillageProgression.Rank.OUTPOST);
+	}
+
+	/** Value points scaled by mob tier, elite status, threat level, and village rank. */
+	public static int budget(final int tier, final boolean elite, final int threatLevel, final VillageProgression.Rank rank) {
 		double threat = 1.0 + Math.min(Math.max(threatLevel, 0), THREAT_CAP) / (double) THREAT_DIVISOR;
 		int clamped = Math.max(MIN_TIER, Math.min(MAX_TIER, tier));
-		return (int) Math.round(TIER_BUDGET[clamped] * (elite ? ELITE_FACTOR : 1.0) * threat);
+		return (int) Math.round(TIER_BUDGET[clamped] * (elite ? ELITE_FACTOR : 1.0) * threat * rankMultiplier(rank));
 	}
 
 	public static List<ItemStack> roll(final ServerLevel level, final EntityType<?> type, final boolean elite, final int threatLevel, final RandomSource random) {
+		return roll(level, type, elite, threatLevel, VillageProgression.Rank.OUTPOST, null, random);
+	}
+
+	public static List<ItemStack> roll(
+		final ServerLevel level,
+		final EntityType<?> type,
+		final boolean elite,
+		final int threatLevel,
+		final VillageProgression.Rank rank,
+		final VillageProgression.Specialty specialty,
+		final RandomSource random
+	) {
 		int tier = tierOf(type);
-		double remaining = budget(tier, elite, threatLevel);
+		double remaining = budget(tier, elite, threatLevel, rank);
 		List<ItemStack> reward = new ArrayList<>();
 		for (int pick = 0; pick < MAX_PICKS && remaining >= MIN_SPEND; pick++) {
 			double share = pick == MAX_PICKS - 1 ? remaining : remaining * (MIN_SHARE + SHARE_SPAN * random.nextDouble());
-			List<ItemStack> bought = switch (pickCategory(remaining, random)) {
+			List<ItemStack> bought = switch (pickCategory(remaining, specialty, random)) {
 				case ORE -> ore(share, random);
 				case GEAR -> gear(level, share, random);
 				case BOOK -> book(level, share, random);
@@ -170,7 +199,7 @@ public final class QuestRewards {
 		return reward;
 	}
 
-	private static Category pickCategory(final double remaining, final RandomSource random) {
+	private static Category pickCategory(final double remaining, final VillageProgression.Specialty specialty, final RandomSource random) {
 		List<Weighted<Category>> open = new ArrayList<>();
 		for (Category category : Category.values()) {
 			double minimum = switch (category) {
@@ -180,10 +209,42 @@ public final class QuestRewards {
 				case ORE -> 0.0;
 			};
 			if (remaining >= minimum) {
-				open.add(new Weighted<>(category, category.weight));
+				open.add(new Weighted<>(category, categoryWeight(specialty, category)));
 			}
 		}
 		return choose(open, random);
+	}
+
+	private static int categoryWeight(final VillageProgression.Specialty specialty, final Category category) {
+		if (specialty == null) {
+			return category.weight;
+		}
+		return switch (specialty) {
+			case FRONTIER_GARRISON -> switch (category) {
+				case GEAR -> 50;
+				case ORE -> 20;
+				case BOOK -> 15;
+				case FOOD -> 15;
+			};
+			case ARCANE_ENCLAVE -> switch (category) {
+				case BOOK -> 50;
+				case ORE -> 20;
+				case GEAR -> 15;
+				case FOOD -> 15;
+			};
+			case MASTER_FORGE -> switch (category) {
+				case ORE -> 60;
+				case GEAR -> 20;
+				case BOOK -> 10;
+				case FOOD -> 10;
+			};
+			case HUNTERS_LODGE -> switch (category) {
+				case FOOD -> 50;
+				case ORE -> 20;
+				case GEAR -> 20;
+				case BOOK -> 10;
+			};
+		};
 	}
 
 	private static <T> T choose(final List<Weighted<T>> options, final RandomSource random) {

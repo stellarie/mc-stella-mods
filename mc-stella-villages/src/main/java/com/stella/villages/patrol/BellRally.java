@@ -36,12 +36,23 @@ public final class BellRally {
 	/** How far from its village's anchor a bell still belongs to that village. */
 	public static final double RALLY_RANGE = 48.0;
 
-	/** Test seam: each rally and each refusal, keyed by the bell that was rung. */
+	/** Test seam: each rally, refusal, progression feedback, and aura pulse keyed by the bell that was rung. */
 	public interface Recorder {
 		default void rallied(final BlockPos bell, final UUID villageId, final List<UUID> members) {
 		}
 
 		default void refused(final BlockPos bell, final UUID villageId, final String reason) {
+		}
+
+		default void feedback(final BlockPos bell, final UUID villageId, final String summary) {
+		}
+
+		default void auraApplied(
+			final BlockPos bell,
+			final UUID villageId,
+			final VillageAura.AuraSpec spec,
+			final List<UUID> recipients
+		) {
 		}
 	}
 
@@ -73,14 +84,27 @@ public final class BellRally {
 		// Vanilla's village distance reaches about ninety blocks, so a bell must also sit near the village's own anchor.
 		VillageWorldData.get(level).findNearest(level.dimension(), bell)
 			.filter(village -> village.anchor().closerThan(bell, RALLY_RANGE))
-			.ifPresent(village -> rally(level, bell, village.id(), player));
+			.ifPresent(village -> rally(level, bell, village, player));
 		// The bell still rings: the rally rides alongside vanilla's own use.
 		return InteractionResult.PASS;
 	}
 
-	static void rally(final ServerLevel level, final BlockPos bell, final UUID villageId, final Player ringer) {
+	static void rally(final ServerLevel level, final BlockPos bell, final VillageWorldData.VillageRecord village, final Player ringer) {
+		UUID villageId = village.id();
+		String summary = village.progressSummary();
+		recorder.feedback(bell, villageId, summary);
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=bell_feedback village={} bell={} specialty={} standing={} rank={} summary={}",
+			McStellaVillages.MOD_ID, villageId, bell, village.specialty().key(), village.standing(), village.rank().displayName(), summary
+		);
+
+		VillageAura.AuraSpec spec = VillageAura.specFor(village.specialty(), village.rank());
+		List<UUID> auraRecipients = VillageAura.apply(level, bell, village);
+		recorder.auraApplied(bell, villageId, spec, auraRecipients);
+
 		List<Mob> members = PatrolService.members(level, villageId);
 		if (members.isEmpty()) {
+			tell(ringer, Component.literal(summary).withStyle(ChatFormatting.AQUA));
 			recorder.refused(bell, villageId, "no_patrol");
 			return;
 		}
@@ -101,7 +125,7 @@ public final class BellRally {
 		}
 
 		recorder.rallied(bell, villageId, moved);
-		tell(ringer, Component.literal("The guards rally to the bell").withStyle(ChatFormatting.GOLD));
+		tell(ringer, Component.literal("The guards rally to the bell | " + summary).withStyle(ChatFormatting.GOLD));
 		McStellaVillages.LOGGER.info(
 			"[BEHAVIOR] mod={} event=bell_rally village={} bell={} members={}",
 			McStellaVillages.MOD_ID, villageId, bell, moved.size()
