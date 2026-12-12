@@ -126,7 +126,7 @@ public final class RaidTravel {
 		return new TeleportTransition(home, entry.position(), Vec3.ZERO, entry.yaw(), 0.0F, TeleportTransition.PLAY_PORTAL_SOUND);
 	}
 
-	/** Carves one mode's arrival hall once: floor, air, a lit portal out, and any lava around it turned to blackstone. */
+	/** Carves one mode's arrival hall once: floor, air, ruined blackstone gateway, a lit portal out, and any lava around it turned to blackstone. */
 	static void buildHall(final ServerLevel raid, final RaidMode mode) {
 		BlockPos arrival = RaidInstance.arrival(raid.getServer(), mode);
 		BlockPos exit = RaidInstance.exitPortal(raid.getServer(), mode);
@@ -150,6 +150,7 @@ public final class RaidTravel {
 				}
 			}
 		}
+		buildRuinedGateway(raid, arrival);
 		BlockState portalBlock = Blocks.NETHER_PORTAL.defaultBlockState().setValue(NetherPortalBlock.AXIS, Direction.Axis.X);
 		// The whole frame stands before any portal block, or the portal finds a gap and goes out.
 		for (boolean inside : new boolean[] {false, true}) {
@@ -164,5 +165,61 @@ public final class RaidTravel {
 			}
 		}
 		BehaviorLog.info("[NETHER] raid hall built mode={} at={}", mode, arrival);
+	}
+
+	/** Places the deterministic ruined blackstone gateway inside the carved hall, keeping arrival, portal, and exit paths clear. */
+	private static void buildRuinedGateway(final ServerLevel raid, final BlockPos arrival) {
+		BlockState bricks = Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
+		BlockState cracked = Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS.defaultBlockState();
+		BlockState chiseled = Blocks.CHISELED_POLISHED_BLACKSTONE.defaultBlockState();
+		BlockState brickWall = Blocks.POLISHED_BLACKSTONE_BRICK_WALL.defaultBlockState();
+		BlockState roughWall = Blocks.BLACKSTONE_WALL.defaultBlockState();
+		BlockState slab = Blocks.POLISHED_BLACKSTONE_BRICK_SLAB.defaultBlockState();
+		BlockState chain = Blocks.IRON_CHAIN.defaultBlockState();
+
+		// Asymmetric broken corner pillars (heights 4, 3, 4, 2)
+		placeColumn(raid, arrival, -3, -4, bricks, cracked, bricks, chiseled);
+		placeColumn(raid, arrival, 3, -4, bricks, bricks, cracked);
+		placeColumn(raid, arrival, -3, 2, bricks, bricks, cracked, bricks);
+		placeColumn(raid, arrival, 3, 2, bricks, cracked);
+
+		// Canopy support pillars (height 5, reaching dy=4)
+		placeColumn(raid, arrival, -2, -1, bricks, cracked, bricks, bricks, bricks);
+		placeColumn(raid, arrival, 2, -1, bricks, bricks, cracked, bricks, bricks);
+
+		// Partial overhead canopy at dy=4 sheltering arrival and its surroundings
+		setGatewayBlock(raid, arrival, -1, 4, -1, bricks);
+		setGatewayBlock(raid, arrival, 0, 4, -1, cracked);
+		setGatewayBlock(raid, arrival, 1, 4, -1, bricks);
+		setGatewayBlock(raid, arrival, -1, 4, 0, cracked);
+		setGatewayBlock(raid, arrival, 0, 4, 0, bricks);
+		setGatewayBlock(raid, arrival, 1, 4, 0, bricks);
+		setGatewayBlock(raid, arrival, -1, 4, 1, slab);
+		setGatewayBlock(raid, arrival, 0, 4, 1, cracked);
+
+		// Supported hanging chains anchored to the overhead canopy
+		setGatewayBlock(raid, arrival, -1, 3, -1, chain);
+		setGatewayBlock(raid, arrival, -1, 2, -1, chain);
+		setGatewayBlock(raid, arrival, 1, 3, -1, chain);
+
+		// Perimeter retaining walls leaving the north portal path and east/west/south exits open
+		setGatewayBlock(raid, arrival, -2, 0, 2, brickWall);
+		setGatewayBlock(raid, arrival, -1, 0, 2, brickWall);
+		setGatewayBlock(raid, arrival, 1, 0, 2, brickWall);
+		setGatewayBlock(raid, arrival, 2, 0, 2, brickWall);
+		setGatewayBlock(raid, arrival, -3, 0, -2, roughWall);
+		setGatewayBlock(raid, arrival, -3, 0, 1, roughWall);
+		setGatewayBlock(raid, arrival, 3, 0, -2, roughWall);
+		setGatewayBlock(raid, arrival, 3, 0, 1, roughWall);
+	}
+
+	private static void placeColumn(final ServerLevel raid, final BlockPos arrival, final int dx, final int dz, final BlockState... states) {
+		for (int dy = 0; dy < states.length; dy++) {
+			setGatewayBlock(raid, arrival, dx, dy, dz, states[dy]);
+		}
+	}
+
+	private static void setGatewayBlock(final ServerLevel raid, final BlockPos arrival, final int dx, final int dy, final int dz, final BlockState state) {
+		raid.setBlock(arrival.offset(dx, dy, dz), state, Block.UPDATE_CLIENTS);
 	}
 }
