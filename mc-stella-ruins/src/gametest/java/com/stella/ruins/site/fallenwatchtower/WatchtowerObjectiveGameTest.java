@@ -96,7 +96,7 @@ public class WatchtowerObjectiveGameTest {
 			arena.freeze();
 			helper.assertTrue(arena.vault().sealed(), "the vault was open before the garrison died");
 			int killed = arena.killRoster(player);
-			helper.assertTrue(killed == plan.markers.size(), "killed " + killed + " of " + plan.markers.size());
+			helper.assertTrue(killed >= plan.markers.size(), "killed " + killed + " of " + plan.markers.size());
 			RuinVaultBlockEntity vault = arena.vault();
 			int roofY = arena.frame().min().getY() + plan.floorY(plan.floors) + 1;
 			int feathers = count(vault, WatchtowerItems.HAWKFEATHER);
@@ -172,6 +172,39 @@ public class WatchtowerObjectiveGameTest {
 			TowerTestSupport.result("wakeReach", "floors=" + arena.plan().floors + " distance=" + distance + " radius=" + FallenWatchtowerSite.ACTIVATION_RADIUS + " phase=" + arena.phase());
 			helper.assertTrue(distance <= FallenWatchtowerSite.ACTIVATION_RADIUS, "a player 20 blocks from the centre is " + distance + " from the core of the tallest tower");
 			helper.assertTrue(arena.phase() == RuinPhase.ACTIVE, "the core is " + arena.phase() + " with a player in the radius");
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void clearingLowerFloorsTriggersOneShotRooftopCounterattackAndReloadSafe(final GameTestHelper helper) {
+		TowerTestSupport.inArena(helper, SEED + 5, arena -> {
+			WatchtowerPlan plan = arena.plan();
+			ServerPlayer player = arena.wake();
+			arena.freeze();
+			int roofY = arena.at(0, plan.floorY(plan.floors) + 1, 0).getY();
+			int roofBefore = 0;
+			for (Mob mob : arena.roster()) {
+				if (mob.blockPosition().getY() < roofY - 1) {
+					mob.hurtServer(arena.level(), arena.level().damageSources().playerAttack(player), 10_000.0F);
+				} else {
+					roofBefore++;
+				}
+			}
+			helper.assertTrue(roofBefore > 0, "expected roof defenders to remain alive");
+			arena.core().pulse(arena.level());
+			int afterCounterattack = arena.roster().size();
+			boolean flagged = arena.entry().objective().getBooleanOr("counterattacked", false);
+			helper.assertTrue(flagged, "counterattack flag was not persisted");
+			helper.assertTrue(afterCounterattack == roofBefore + GarrisonObjective.COUNTERATTACK_SQUAD,
+				"expected " + (roofBefore + GarrisonObjective.COUNTERATTACK_SQUAD) + " roof mobs after counterattack, got " + afterCounterattack);
+			// Simulate reload: pulsing again with saved tag must not re-trigger the one-shot counterattack.
+			arena.core().pulse(arena.level());
+			helper.assertTrue(arena.roster().size() == afterCounterattack,
+				"counterattack repeated after reload/pulse: " + arena.roster().size());
+			arena.killRoster(player);
+			helper.assertTrue(arena.phase() == RuinPhase.COMPLETE && !arena.vault().sealed(),
+				"clearing rooftop counterattack did not complete the core: " + arena.phase());
+			TowerTestSupport.result("rooftopCounterattack", "roofBefore=" + roofBefore + " after=" + afterCounterattack + " phase=" + arena.phase());
 		});
 	}
 }

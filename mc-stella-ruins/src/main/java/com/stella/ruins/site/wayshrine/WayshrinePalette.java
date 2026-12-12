@@ -66,5 +66,34 @@ record WayshrinePalette(
 		Blocks.COBBLED_DEEPSLATE.defaultBlockState()
 	);
 
-	static final List<WayshrinePalette> ALL = List.of(STONE_BRICK, CALCITE, DEEPSLATE);
+	static final WayshrinePalette SANDSTONE = new WayshrinePalette(
+		"sandstone",
+		Blocks.SMOOTH_SANDSTONE.defaultBlockState(),
+		Blocks.SANDSTONE.defaultBlockState(),
+		Blocks.CUT_SANDSTONE.defaultBlockState(),
+		Blocks.SANDSTONE.defaultBlockState(),
+		Blocks.CUT_SANDSTONE.defaultBlockState(),
+		Blocks.SANDSTONE.defaultBlockState(),
+		Blocks.SMOOTH_SANDSTONE.defaultBlockState(),
+		Blocks.CHISELED_SANDSTONE.defaultBlockState(),
+		Blocks.SANDSTONE_SLAB.defaultBlockState(),
+		Blocks.SANDSTONE_STAIRS.defaultBlockState(),
+		Blocks.SANDSTONE.defaultBlockState()
+	);
+	static final WayshrinePalette MOSSY_TUFF = new WayshrinePalette(
+		"tuff",
+		Blocks.TUFF_BRICKS.defaultBlockState(),
+		Blocks.POLISHED_TUFF.defaultBlockState(),
+		Blocks.MOSS_BLOCK.defaultBlockState(),
+		Blocks.TUFF_BRICKS.defaultBlockState(),
+		Blocks.POLISHED_TUFF.defaultBlockState(),
+		Blocks.TUFF.defaultBlockState(),
+		Blocks.MOSS_BLOCK.defaultBlockState(),
+		Blocks.CHISELED_TUFF_BRICKS.defaultBlockState(),
+		Blocks.TUFF_BRICK_SLAB.defaultBlockState(),
+		Blocks.TUFF_BRICK_STAIRS.defaultBlockState(),
+		Blocks.TUFF.defaultBlockState()
+	);
+
+	static final List<WayshrinePalette> ALL = List.of(STONE_BRICK, CALCITE, DEEPSLATE, SANDSTONE, MOSSY_TUFF);
 }

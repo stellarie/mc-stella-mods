@@ -54,6 +54,11 @@ public final class WatchtowerLayout {
 			case WatchtowerPlan.TABLE -> Blocks.CRAFTING_TABLE.defaultBlockState();
 			case WatchtowerPlan.WATCH_FIRE -> Blocks.CAMPFIRE.defaultBlockState();
 			case WatchtowerPlan.DAIS -> Blocks.SMOOTH_STONE.defaultBlockState();
+			case WatchtowerPlan.TIMBER_BEAM -> Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState();
+			case WatchtowerPlan.TIMBER_SLAB -> Blocks.SPRUCE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM);
+			case WatchtowerPlan.TIMBER_FENCE -> Blocks.SPRUCE_FENCE.defaultBlockState();
+			case WatchtowerPlan.CURTAIN_TRIM -> Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+			case WatchtowerPlan.LANTERN -> Blocks.LANTERN.defaultBlockState();
 			default -> AIR;
 		};
 	}
@@ -61,8 +66,9 @@ public final class WatchtowerLayout {
 	public static void draw(final LayoutContext ctx) {
 		WatchtowerPlan plan = WatchtowerPlan.derive(ctx.frame().seed());
 		int below = Math.min(ctx.foundation(), 4);
-		// Clear the footprint and the door strip, then lay the foundation down to the ground.
+		// Clear the footprint, the offset barracks and the door strip, then lay the foundation down to the ground.
 		ctx.fill(WatchtowerPlan.OUTER_LOW, 0, WatchtowerPlan.OUTER_LOW, WatchtowerPlan.OUTER_HIGH, WatchtowerPlan.SIZE_Y - 1, WatchtowerPlan.OUTER_HIGH, AIR);
+		ctx.fill(WatchtowerPlan.BARRACKS_LOW_X, 0, WatchtowerPlan.BARRACKS_LOW_Z, WatchtowerPlan.BARRACKS_HIGH_X, 5, WatchtowerPlan.BARRACKS_HIGH_Z, AIR);
 		ctx.fill(9, 0, 0, 11, 3, 4, AIR);
 		if (below > 0) {
 			ctx.fill(WatchtowerPlan.OUTER_LOW, -below, WatchtowerPlan.OUTER_LOW, WatchtowerPlan.OUTER_HIGH, -1, WatchtowerPlan.OUTER_HIGH, Blocks.STONE_BRICKS.defaultBlockState());
@@ -92,7 +98,7 @@ public final class WatchtowerLayout {
 						continue;
 					}
 					ctx.set(x, y, z, stateOf(id, plan.dir(x, y, z)));
-					if (y == 0 && WatchtowerPlan.isRubble(id) && below > 0 && !inFootprint(x, z)) {
+					if (y == 0 && below > 0 && !inFootprint(x, z)) {
 						ctx.fill(x, -below, z, x, -1, z, Blocks.COBBLESTONE.defaultBlockState());
 					}
 				}

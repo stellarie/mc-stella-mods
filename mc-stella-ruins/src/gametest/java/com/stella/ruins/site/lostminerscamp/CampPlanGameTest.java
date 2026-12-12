@@ -108,4 +108,26 @@ public class CampPlanGameTest {
 		helper.assertTrue(days.size() >= 20, "the day count barely varied: " + days.size());
 		helper.succeed();
 	}
+
+	@GameTest
+	public void thePlanIncludesBranchingRailTunnelsSpruceSupportsAndCollapsedBunkhouse(final GameTestHelper helper) {
+		int checked = 0;
+		for (int seed = 0; seed < SEEDS; seed++) {
+			CampPlan plan = plan(seed);
+			helper.assertTrue(!plan.branches().isEmpty(), "seed " + seed + " carved no branching rail tunnels");
+			helper.assertTrue(!plan.ambushes().isEmpty(), "seed " + seed + " placed no tunnel ambush markers");
+			CampPlan.Spot bunkhouse = plan.bunkhouse();
+			helper.assertTrue(bunkhouse != null && bunkhouse.z() >= CampPlan.CAMP_Z, "seed " + seed + " placed the collapsed bunkhouse outside the camp");
+			boolean hasSpruceLog = plan.blocks().values().stream().anyMatch(state -> state.is(Blocks.SPRUCE_LOG));
+			boolean hasSprucePlanks = plan.blocks().values().stream().anyMatch(state -> state.is(Blocks.SPRUCE_PLANKS));
+			helper.assertTrue(hasSpruceLog && hasSprucePlanks, "seed " + seed + " is missing spruce supports");
+			for (CampPlan.Spot spot : plan.ambushes()) {
+				helper.assertTrue(spot.x() >= 0 && spot.x() < CampPlan.SIZE_X && spot.y() >= 0 && spot.y() < CampPlan.SIZE_Y && spot.z() >= 0 && spot.z() < CampPlan.SIZE_Z,
+					"seed " + seed + " put an ambush marker outside the footprint: " + spot);
+			}
+			checked++;
+		}
+		MinerTestSupport.result("campExtensions", "seeds=" + checked + " branches=yes spruce=yes bunkhouse=yes");
+		helper.succeed();
+	}
 }

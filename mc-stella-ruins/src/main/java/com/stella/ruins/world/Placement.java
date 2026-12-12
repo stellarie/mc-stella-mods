@@ -17,7 +17,7 @@ public sealed interface Placement permits Placement.Surface, Placement.Cave {
 	/** How far apart the footprint is read; its edges are always read. */
 	int SAMPLE_STEP = 4;
 	/** The tries a cave site makes before it gives up. */
-	int CAVE_TRIES = 8;
+	int CAVE_TRIES = 12;
 
 	/** The ground as a placement rule sees it. */
 	interface Probe {
@@ -102,9 +102,12 @@ public sealed interface Placement permits Placement.Surface, Placement.Cave {
 				}
 				highest = Math.max(highest, ground);
 				lowest = Math.min(lowest, ground);
+				if (highest - lowest > this.maxSlope) {
+					return Optional.empty();
+				}
 			}
 			int floor = highest + 1;
-			if (highest - lowest > this.maxSlope || floor + sizeY > probe.maxY()) {
+			if (floor + sizeY > probe.maxY()) {
 				return Optional.empty();
 			}
 			return Optional.of(new BlockPos(west, floor, north));
@@ -135,26 +138,25 @@ public sealed interface Placement permits Placement.Surface, Placement.Cave {
 				return Optional.empty();
 			}
 			int[][] columns = columns(west, north, worldSizeX, worldSizeZ);
-			int[] surface = new int[columns.length];
-			for (int i = 0; i < columns.length; i++) {
-				surface[i] = probe.surfaceY(columns[i][0], columns[i][1]);
+			int minSurface = Integer.MAX_VALUE;
+			for (int[] column : columns) {
+				minSurface = Math.min(minSurface, probe.surfaceY(column[0], column[1]));
 			}
-			for (int attempt = 0; attempt < CAVE_TRIES; attempt++) {
-				int floor = lowestFloor + random.nextInt(highestFloor - lowestFloor + 1);
-				if (covered(surface, floor + sizeY - 1) && dry(probe, columns, floor, sizeY)) {
+			int boundedHigh = Math.min(highestFloor, minSurface - this.minCover - sizeY + 1);
+			if (boundedHigh < lowestFloor) {
+				return Optional.empty();
+			}
+			int span = boundedHigh - lowestFloor + 1;
+			int tries = Math.min(CAVE_TRIES, span);
+			int start = random.nextInt(span);
+			for (int attempt = 0; attempt < tries; attempt++) {
+				int offset = tries == span ? (start + attempt) % span : random.nextInt(span);
+				int floor = lowestFloor + offset;
+				if (dry(probe, columns, floor, sizeY)) {
 					return Optional.of(new BlockPos(west, floor, north));
 				}
 			}
 			return Optional.empty();
-		}
-
-		private boolean covered(final int[] surface, final int roof) {
-			for (int top : surface) {
-				if (top - roof < this.minCover) {
-					return false;
-				}
-			}
-			return true;
 		}
 
 		private static boolean dry(final Probe probe, final int[][] columns, final int floor, final int sizeY) {

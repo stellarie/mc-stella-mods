@@ -215,8 +215,16 @@ final class ProvingTestSupport {
 		}
 
 		int killRoster(final ServerPlayer player) {
-			freeze();
-			return kill(player, roster());
+			int killed = 0;
+			for (int pass = 0; pass < 4; pass++) {
+				List<Mob> alive = roster();
+				if (alive.isEmpty()) {
+					break;
+				}
+				freeze();
+				killed += kill(player, alive);
+			}
+			return killed;
 		}
 
 		/** The iron bars of the main portcullis now: how many of the marked cells hold bars. */

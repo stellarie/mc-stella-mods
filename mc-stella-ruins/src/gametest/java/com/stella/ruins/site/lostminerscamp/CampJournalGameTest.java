@@ -58,6 +58,10 @@ public class CampJournalGameTest {
 			ServerPlayer player = joined.player();
 			BlockPos lectern = arena.lecternPos();
 			killAllButOneMiner(arena);
+			if (arena.entry().roster().size() > 1) {
+				arena.freeze();
+				killAllButOneMiner(arena);
+			}
 			helper.assertTrue(arena.entry().roster().size() == 1, "the camp holds " + arena.entry().roster().size() + " roster mobs");
 			JournalObjective.Outcome outcome = JournalObjective.read(arena.level(), lectern, player);
 			MinerTestSupport.result("journalGuarded", "outcome=" + outcome + " phase=" + arena.phase() + " live=" + arena.entry().roster().size());
@@ -134,6 +138,59 @@ public class CampJournalGameTest {
 			InteractionResult result = UseBlockCallback.EVENT.invoker().interact(player, arena.level(), InteractionHand.MAIN_HAND, hit);
 			helper.assertTrue(result == InteractionResult.PASS, "the callback consumed an ordinary lectern with " + result);
 			helper.assertTrue(arena.phase() == RuinPhase.ACTIVE && arena.vault().sealed(), "a loose lectern changed the core");
+		});
+	}
+
+	@GameTest(maxTicks = MinerTestSupport.ARENA_TICKS)
+	public void theTunnelAmbushTriggersOnceBeforeCampIsQuietAndDoesNotRepeatAfterReload(final GameTestHelper helper) {
+		MinerTestSupport.inArena(helper, SEED, arena -> {
+			arena.wake();
+			arena.freeze();
+			helper.assertTrue(!arena.objective().ambushTriggered(), "ambush should not trigger before thinning");
+			killAllButOneMiner(arena);
+			arena.core().pulse(arena.level());
+			int afterAmbush = arena.entry().roster().size();
+			helper.assertTrue(arena.objective().ambushTriggered(), "tunnel ambush did not trigger when thinned below threshold");
+			helper.assertTrue(afterAmbush == 1 + JournalObjective.AMBUSH_COUNT,
+				"expected " + (1 + JournalObjective.AMBUSH_COUNT) + " mobs after ambush, got " + afterAmbush);
+			// Reload objective from saved NBT and thin again: one-shot ambush must not repeat.
+			JournalObjective reloaded = (JournalObjective) arena.site().newObjective();
+			reloaded.load(arena.entry().objective());
+			helper.assertTrue(reloaded.ambushTriggered(), "ambush_triggered flag did not survive save/load");
+			arena.entry().setObjective(reloaded.save());
+			arena.freeze();
+			killAllButOneMiner(arena);
+			arena.core().pulse(arena.level());
+			int afterReloadPulse = arena.entry().roster().size();
+			MinerTestSupport.result("tunnelAmbush", "afterAmbush=" + afterAmbush + " afterReloadPulse=" + afterReloadPulse + " triggered=" + arena.objective().ambushTriggered());
+			helper.assertTrue(afterReloadPulse == 1, "tunnel ambush repeated after reload: roster=" + afterReloadPulse);
+		});
+	}
+
+	@GameTest(maxTicks = MinerTestSupport.ARENA_TICKS)
+	public void theHudShowsRemainingEnemiesLanternsAndJournalReadiness(final GameTestHelper helper) {
+		MinerTestSupport.inArena(helper, SEED, arena -> {
+			MinerTestSupport.Joined joined = arena.wake();
+			arena.freeze();
+			ServerPlayer player = joined.player();
+			List<BlockPos> lanterns = arena.markers(CampMarkers.LANTERN);
+			int total = arena.site().roster().size();
+			var enemiesHud = arena.objective().hudSnapshot(arena.level(), arena.entry().roster().size(), total, lanterns);
+			helper.assertTrue(enemiesHud.visible() && enemiesHud.hint().getString().contains("remaining enemies"),
+				"expected remaining enemies hint, got: " + enemiesHud.hint().getString());
+			arena.killRoster();
+			arena.core().pulse(arena.level());
+			var lanternsHud = arena.objective().hudSnapshot(arena.level(), 0, total, lanterns);
+			helper.assertTrue(lanternsHud.hint().getString().contains("lanterns"),
+				"expected lanterns hint, got: " + lanternsHud.hint().getString());
+			CampLanternGameTest.lightAll(arena);
+			var readyHud = arena.objective().hudSnapshot(arena.level(), 0, total, lanterns);
+			helper.assertTrue(readyHud.hint().getString().contains("journal ready"),
+				"expected journal ready hint, got: " + readyHud.hint().getString());
+			JournalObjective.read(arena.level(), arena.lecternPos(), player);
+			var doneHud = arena.objective().hudSnapshot(arena.level(), 0, total, lanterns);
+			MinerTestSupport.result("campHud", "enemies=" + enemiesHud.hint().getString() + " ready=" + readyHud.hint().getString() + " done=" + doneHud.progress());
+			helper.assertTrue(doneHud.progress() == 1.0F, "expected progress 1.0 after journal read, got " + doneHud.progress());
 		});
 	}
 }

@@ -1,6 +1,7 @@
 package com.stella.ruins.site.ruinedkeep;
 
 import com.stella.ruins.site.ruinedkeep.KeepPlan.Kind;
+import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.RuinClock;
 import com.stella.ruins.world.RuinPhase;
 import java.util.ArrayList;
@@ -168,16 +169,19 @@ public class KeepObjectiveGameTest {
 			int oath = 0;
 			int sigil = 0;
 			int crests = 0;
+			int banners = 0;
 			for (int slot = 0; slot < arena.vault().getContainerSize(); slot++) {
 				ItemStack stack = arena.vault().getItem(slot);
 				oath += stack.is(KeepRewards.castellansOath) ? stack.getCount() : 0;
 				sigil += stack.is(KeepRewards.sigil.template()) ? stack.getCount() : 0;
 				crests += stack.is(KeepRewards.tarnishedCrest) ? stack.getCount() : 0;
+				banners += stack.is(KeepRewards.bannerOfTheKeep) ? stack.getCount() : 0;
 			}
 			helper.assertTrue(oath == 1, "the vault holds " + oath + " castellans_oath");
 			helper.assertTrue(sigil == 1, "the vault holds " + sigil + " keep_sigil_affix");
+			helper.assertTrue(banners == 1, "the vault holds " + banners + " banner_of_the_keep");
 			helper.assertTrue(crests >= 4 && crests <= 8, "the vault holds " + crests + " crests, the table gives 4 to 8");
-			KeepTestSupport.result("castellanDeath", "phase=" + arena.phase() + " oath=" + oath + " sigil=" + sigil + " crests=" + crests + " sealed=" + arena.vault().sealed());
+			KeepTestSupport.result("castellanDeath", "phase=" + arena.phase() + " oath=" + oath + " sigil=" + sigil + " banners=" + banners + " crests=" + crests + " sealed=" + arena.vault().sealed());
 		});
 	}
 
@@ -226,6 +230,53 @@ public class KeepObjectiveGameTest {
 			helper.assertTrue(arena.entry().roster().size() == before, "a pulse after the load spawned a floor again");
 			helper.assertTrue(arena.level().getBlockState(arena.markers(KeepLayout.M_THRONE_DOOR).get(0)).is(KeepBlocks.THRONE_DOOR), "the door changed with two fragments");
 			KeepTestSupport.result("objectiveRoundTrip", "state=" + saved);
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void castellanHalfHealthSummonsHonorGuardOnceAndHudTracksProgress(final GameTestHelper helper) {
+		KeepTestSupport.inArena(helper, arena -> {
+			ServerPlayer player = arena.wake();
+			KeepObjective objective = new KeepObjective();
+			objective.load(arena.entry().objective());
+			Objective.Hud startHud = objective.hudForLevel(arena.level());
+			helper.assertTrue(startHud.visible(), "HUD should be visible when active");
+			helper.assertTrue(startHud.hint().getString().contains("Floor 1/4") && startHud.hint().getString().contains("Fragments 0/3"), "unexpected start HUD: " + startHud.hint().getString());
+
+			arena.moveTo(player, standOn(arena, 1));
+			arena.core().pulse(arena.level());
+			ItemStack fragments = new ItemStack(KeepRewards.keyFragment, 3);
+			useCore(arena, player, fragments);
+			useCore(arena, player, fragments);
+			objective.load(arena.entry().objective());
+			Objective.Hud midHud = objective.hudForLevel(arena.level());
+			helper.assertTrue(midHud.hint().getString().contains("Floor 2/4") && midHud.hint().getString().contains("Fragments 2/3"), "unexpected mid HUD: " + midHud.hint().getString());
+
+			useCore(arena, player, fragments);
+			arena.freeze();
+			Mob castellan = arena.roster(KeepMobs.castellan).get(0);
+			objective.load(arena.entry().objective());
+			Objective.Hud bossHud = objective.hudForLevel(arena.level());
+			helper.assertTrue(bossHud.hint().getString().contains("Castellan 100%"), "unexpected boss HUD: " + bossHud.hint().getString());
+			long guardsBefore = arena.roster(KeepMobs.knight).stream().filter(m -> m.entityTags().contains(KeepObjective.HONOR_GUARD_TAG)).count();
+			helper.assertTrue(guardsBefore == 0, "honor guard spawned before half health");
+
+			castellan.setHealth(castellan.getMaxHealth() * 0.5F);
+			arena.core().pulse(arena.level());
+			long guardsAfter = arena.roster(KeepMobs.knight).stream().filter(m -> m.entityTags().contains(KeepObjective.HONOR_GUARD_TAG)).count();
+			helper.assertTrue(guardsAfter == KeepObjective.HONOR_GUARD_COUNT, "expected " + KeepObjective.HONOR_GUARD_COUNT + " honor guards, got " + guardsAfter);
+
+			net.minecraft.nbt.CompoundTag saved = arena.entry().objective();
+			helper.assertTrue(saved.getBooleanOr("honor_guard_called", false), "honor_guard_called was not persisted");
+			KeepObjective reloaded = new KeepObjective();
+			reloaded.load(saved);
+			Objective.Hud halfHud = reloaded.hudForLevel(arena.level());
+			helper.assertTrue(halfHud.hint().getString().contains("Castellan 50%") && halfHud.hint().getString().contains("Honor Guard"), "unexpected half-health HUD: " + halfHud.hint().getString());
+
+			arena.core().pulse(arena.level());
+			long guardsAfterReload = arena.roster(KeepMobs.knight).stream().filter(m -> m.entityTags().contains(KeepObjective.HONOR_GUARD_TAG)).count();
+			helper.assertTrue(guardsAfterReload == KeepObjective.HONOR_GUARD_COUNT, "honor guard repeated after reload: " + guardsAfterReload);
+			KeepTestSupport.result("honorGuardAndHud", "guards=" + guardsAfter + " halfHud=" + halfHud.hint().getString());
 		});
 	}
 }

@@ -8,6 +8,8 @@ public final class CampMarkers {
 	public static final String LOOKOUT = "spawn.lookout";
 	/** The outer end of the trail, where reinforcements arrive. */
 	public static final String TRAIL = "trail";
+	/** A secondary palisade gap where flank reinforcements arrive when the Chief appears. */
+	public static final String FLANK = "flank";
 	public static final String TENT_PREFIX = "tent.";
 	public static final String DOOR_PREFIX = "door.";
 

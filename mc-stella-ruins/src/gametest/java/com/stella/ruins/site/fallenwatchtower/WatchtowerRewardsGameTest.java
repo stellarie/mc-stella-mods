@@ -60,7 +60,7 @@ public class WatchtowerRewardsGameTest {
 	@GameTest
 	public void theSetHasItsDefenseAndFeathersRepairIt(final GameTestHelper helper) {
 		var spec = WatchtowerItems.HAWKEYE.spec();
-		helper.assertTrue(spec.helmet() == 3 && spec.chestplate() == 7 && spec.leggings() == 5 && spec.boots() == 2 && spec.toughness() == 1.0F, "defense " + spec);
+		helper.assertTrue(spec.helmet() == 3 && spec.chestplate() == 8 && spec.leggings() == 6 && spec.boots() == 3 && spec.toughness() == 2.0F, "defense " + spec);
 		helper.assertTrue(new ItemStack(WatchtowerItems.HAWKFEATHER).is(WatchtowerItems.HAWKFEATHER_REPAIR) && !new ItemStack(Items.FEATHER).is(WatchtowerItems.HAWKFEATHER_REPAIR),
 			"the feather does not repair the set, or a plain feather does");
 		for (Item item : WatchtowerItems.HAWKEYE.pieces().values()) {

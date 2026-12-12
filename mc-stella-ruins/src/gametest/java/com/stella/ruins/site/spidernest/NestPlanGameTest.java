@@ -237,13 +237,13 @@ public class NestPlanGameTest {
 		}
 		NestTestSupport.result("variety", "seeds=" + VARIETY_SEEDS + " chambers=" + chamberCounts + " sacCounts=" + sacCounts + " signatures=" + signatures.size()
 			+ " sacSets=" + sacSets.size() + " webRolls=" + webRolls.size() + " webShare=" + lowest + ".." + highest);
-		helper.assertTrue(chamberCounts.equals(Set.of(3, 4, 5)), "chamber counts seen: " + chamberCounts);
+		helper.assertTrue(chamberCounts.equals(Set.of(4, 5)), "chamber counts seen: " + chamberCounts);
 		helper.assertTrue(sacCounts.equals(Set.of(6, 7, 8, 9, 10)), "sac counts seen: " + sacCounts);
 		helper.assertTrue(signatures.size() >= 190, "only " + signatures.size() + " distinct nests in " + VARIETY_SEEDS);
 		helper.assertTrue(sacSets.size() >= 190, "only " + sacSets.size() + " distinct sac layouts");
 		helper.assertTrue(webRolls.size() >= 18, "only " + webRolls.size() + " distinct web rolls");
 		helper.assertTrue(lowest >= 0.14 && highest <= 0.36, "web share ran " + lowest + " to " + highest + ", outside 15 to 35 percent");
-		helper.assertTrue(floors.equals(Set.of(2, 3)), "heart floors seen: " + floors);
+		helper.assertTrue(floors.equals(Set.of(3, 4)), "heart floors seen: " + floors);
 		helper.succeed();
 	}
 
@@ -292,11 +292,11 @@ public class NestPlanGameTest {
 	public void theSiteKeepsItsCoverBoundsAndTheMouthWithinTheBox(final GameTestHelper helper) {
 		RuinSite site = NestTestSupport.site();
 		helper.assertTrue(site.placement().equals(Placement.cave(-32, 48, 8)), "the placement is " + site.placement());
-		helper.assertTrue(site.sizeX() == 30 && site.sizeY() == 14 && site.sizeZ() == 30 + 16, "the bounds are " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
+		helper.assertTrue(site.sizeX() == NestPlan.SIZE_X && site.sizeY() == NestPlan.SIZE_Y && site.sizeZ() == NestPlan.SIZE_Z, "the bounds are " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
 		int accepted = 0;
 		for (int surface : new int[] {10, 20, 30, 60, 120}) {
 			for (int seed = 0; seed < 40; seed++) {
-				Optional<BlockPos> floor = site.placement().choose(flat(surface), RandomSource.create(seed), 0, 0, 30, 14, 46);
+				Optional<BlockPos> floor = site.placement().choose(flat(surface), RandomSource.create(seed), 0, 0, site.sizeX(), site.sizeY(), site.sizeZ());
 				if (floor.isPresent()) {
 					accepted++;
 					int roof = floor.get().getY() + site.sizeY() - 1;
@@ -305,7 +305,7 @@ public class NestPlanGameTest {
 			}
 		}
 		helper.assertTrue(accepted > 20, "only " + accepted + " tries were accepted");
-		helper.assertTrue(site.placement().choose(flat(-25), RandomSource.create(1), 0, 0, 30, 14, 46).isEmpty(), "a shallow surface took a nest");
+		helper.assertTrue(site.placement().choose(flat(-25), RandomSource.create(1), 0, 0, site.sizeX(), site.sizeY(), site.sizeZ()).isEmpty(), "a shallow surface took a nest");
 		helper.succeed();
 	}
 

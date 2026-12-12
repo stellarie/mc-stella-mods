@@ -32,8 +32,8 @@ public class CampSiteGameTest {
 	public void theSiteRegistersWithItsBoundsClaimRadiusAndClue(final GameTestHelper helper) {
 		RuinSite site = CampTestSupport.site();
 		helper.assertTrue(site.size() == SiteSize.SMALL, "the site is not small");
-		helper.assertTrue(site.sizeX() == 31 && site.sizeY() == 10 && site.sizeZ() == 31, "bounds " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
-		helper.assertTrue(site.activationRadius() == 20 && site.clueWeight() == 3, "radius " + site.activationRadius() + " clue " + site.clueWeight());
+		helper.assertTrue(site.sizeX() == 37 && site.sizeY() == 10 && site.sizeZ() == 37, "bounds " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
+		helper.assertTrue(site.activationRadius() == AmbushCampSite.ACTIVATION_RADIUS && site.clueWeight() == AmbushCampSite.CLUE_WEIGHT, "radius " + site.activationRadius() + " clue " + site.clueWeight());
 		helper.assertTrue(!site.claim().isOnce() && site.claim().days() == 2 && site.claim().resetTicks(site.id()) == 2L * Claim.DAY_TICKS, "the claim is not a two day reset");
 		helper.assertTrue(site.placement().foundation() == 4, "foundation " + site.placement().foundation());
 		helper.assertTrue(site.roster().isEmpty() && site.hasUnique() && site.vaultLoot().equals(CampMobs.VAULT_LOOT), "roster " + site.roster().size());
@@ -52,7 +52,7 @@ public class CampSiteGameTest {
 		RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
 		JsonObject placement = StructurePlacement.CODEC.encodeStart(ops, set.placement()).getOrThrow().getAsJsonObject();
 		CampTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "spread " + placement);
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "spread " + placement);
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "salt " + placement.get("salt"));
 		JsonObject zone = placement.getAsJsonObject("exclusion_zone");
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "exclusion " + placement);

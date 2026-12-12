@@ -6,8 +6,8 @@
 			"other_set": "minecraft:villages"
 		},
 		"salt": 702913845,
-		"separation": 9,
-		"spacing": 12
+		"separation": 10,
+		"spacing": 15
 	},
 	"structures": [
 		{
@@ -15,20 +15,8 @@
 			"weight": 5
 		},
 		{
-			"structure": "mod-stella-ruins:crystal_grotto",
-			"weight": 4
-		},
-		{
-			"structure": "mod-stella-ruins:deep_forge",
-			"weight": 1
-		},
-		{
 			"structure": "mod-stella-ruins:fallen_watchtower",
 			"weight": 5
-		},
-		{
-			"structure": "mod-stella-ruins:lost_miners_camp",
-			"weight": 4
 		},
 		{
 			"structure": "mod-stella-ruins:meteor_crater",
@@ -41,14 +29,6 @@
 		{
 			"structure": "mod-stella-ruins:ruined_keep",
 			"weight": 1
-		},
-		{
-			"structure": "mod-stella-ruins:sealed_vault",
-			"weight": 1
-		},
-		{
-			"structure": "mod-stella-ruins:spider_nest",
-			"weight": 4
 		},
 		{
 			"structure": "mod-stella-ruins:wayshrine",

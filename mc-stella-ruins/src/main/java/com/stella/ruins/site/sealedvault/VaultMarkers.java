@@ -10,6 +10,12 @@ public final class VaultMarkers {
 	/** One plate of each trap corridor. */
 	public static final String PLATE = "plate";
 	public static final String ENTRANCE = "entrance";
+	/** The central rotunda holding the ruin core. */
+	public static final String ROTUNDA = "rotunda";
+	/** The recessed treasury holding the inner vault. */
+	public static final String TREASURY = "treasury";
+	/** Each offset deepslate seal wing. */
+	public static final String SEAL_WING = "seal_wing";
 
 	private VaultMarkers() {
 	}

@@ -94,7 +94,14 @@
 			"com.stella.ruins.site.meteorcrater.CraterSiteGameTest",
 			"com.stella.ruins.site.meteorcrater.CoolingObjectiveGameTest",
 			"com.stella.ruins.site.meteorcrater.CraterMobsGameTest",
-			"com.stella.ruins.site.meteorcrater.CraterRewardsGameTest"
+			"com.stella.ruins.site.meteorcrater.CraterRewardsGameTest",
+			"com.stella.ruins.world.SiteBossBarGameTest",
+			"com.stella.ruins.world.Wave2TrophyGameTest",
+			"com.stella.ruins.reward.Wave2EquipmentGameTest",
+			"com.stella.ruins.world.Wave2LootGameTest",
+			"com.stella.ruins.world.Wave2PlacementGameTest",
+			"com.stella.ruins.world.Wave2EncounterGameTest",
+			"com.stella.ruins.world.Wave2LayoutGameTest"
 		]
 	},
 	"depends": {

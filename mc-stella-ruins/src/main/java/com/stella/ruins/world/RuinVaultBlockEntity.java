@@ -129,6 +129,13 @@ public final class RuinVaultBlockEntity extends BaseContainerBlockEntity {
 	}
 
 	@Override
+	public void clearContent() {
+		super.clearContent();
+		this.overflow.clear();
+		setChanged();
+	}
+
+	@Override
 	public int getContainerSize() {
 		return SIZE;
 	}

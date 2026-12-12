@@ -60,7 +60,7 @@ public class ProvingSiteGameTest {
 		helper.assertTrue(site != null && site == ProvingGroundsSite.site(), "the proving grounds are not in the registry");
 		helper.assertTrue(site.size() == SiteSize.LARGE, "the size is " + site.size());
 		helper.assertTrue(site.placement() instanceof Placement.Surface surface && surface.maxSlope() == 5 && site.placement().foundation() == 5, "the placement is " + site.placement());
-		helper.assertTrue(site.sizeX() == 48 && site.sizeY() == 20 && site.sizeZ() == 48, "the bounds are " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
+		helper.assertTrue(site.sizeX() == ArenaPlan.SIZE && site.sizeY() == ProvingGroundsSite.HEIGHT && site.sizeZ() == ArenaPlan.SIZE, "the bounds are " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
 		helper.assertTrue(!site.claim().isOnce() && site.claim().days() == 1 && site.claim().resetTicks(ProvingGroundsSite.ID) == Claim.DAY_TICKS, "the claim does not reset after one day");
 		helper.assertTrue(site.activationRadius() == 24, "the activation radius is " + site.activationRadius());
 		helper.assertTrue(site.clueWeight() == 2, "the clue weight is " + site.clueWeight());
@@ -104,7 +104,7 @@ public class ProvingSiteGameTest {
 		helper.assertTrue(found != null, "no sites structure set");
 		JsonObject placement = StructurePlacement.CODEC.encodeStart(ops, found.placement()).getOrThrow().getAsJsonObject();
 		ProvingTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "the spread is " + placement.get("spacing") + "/" + placement.get("separation"));
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "the spread is " + placement.get("spacing") + "/" + placement.get("separation"));
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "the salt is " + placement.get("salt"));
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "the village exclusion is " + placement);
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.theSitesSetHolds(level, ProvingGroundsSite.ID), "the one ruin set does not hold the proving grounds");

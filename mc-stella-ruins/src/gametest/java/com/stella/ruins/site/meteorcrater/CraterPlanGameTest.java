@@ -223,6 +223,44 @@ public class CraterPlanGameTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	public void ellipticalBowlHasWiderEastWestRimFracturedObsidianRimAndSatelliteDebrisPits(final GameTestHelper helper) {
+		double eastWestTotal = 0.0;
+		double northSouthTotal = 0.0;
+		int totalPits = 0;
+		for (int seed = 0; seed < SEEDS; seed++) {
+			CraterPlan plan = plan(seed);
+			eastWestTotal += plan.rimAt(0.0) + plan.rimAt(Math.PI);
+			northSouthTotal += plan.rimAt(Math.PI / 2.0) + plan.rimAt(-Math.PI / 2.0);
+			int obsidian = 0;
+			int crying = 0;
+			for (int x = 0; x < CraterPlan.SIZE_X; x++) {
+				for (int z = 0; z < CraterPlan.SIZE_Z; z++) {
+					if (!plan.affected(x, z)) {
+						continue;
+					}
+					if (plan.surface(x, z) == CraterPlan.Surface.OBSIDIAN) {
+						obsidian++;
+					} else if (plan.surface(x, z) == CraterPlan.Surface.CRYING_OBSIDIAN) {
+						crying++;
+					}
+				}
+			}
+			helper.assertTrue(obsidian > 0 && crying > 0, "seed " + seed + " missing fractured obsidian rim: obsidian=" + obsidian + " crying=" + crying);
+			List<CraterPlan.Spot> pits = plan.debrisPits();
+			helper.assertTrue(pits.size() >= CraterPlan.MIN_DEBRIS_PITS && pits.size() <= CraterPlan.MAX_DEBRIS_PITS, "seed " + seed + " debris pits " + pits.size());
+			for (CraterPlan.Spot pit : pits) {
+				helper.assertTrue(pit.x() >= 1 && pit.x() < CraterPlan.SIZE_X - 1 && pit.z() >= 1 && pit.z() < CraterPlan.SIZE_Z - 1, "seed " + seed + " pit outside " + pit);
+				helper.assertTrue(!CraterPlan.onRoute(pit.x(), pit.z()), "seed " + seed + " pit on route " + pit);
+				helper.assertTrue(plan.top(pit.x(), pit.z()) < CraterPlan.GROUND, "seed " + seed + " pit not depressed " + pit);
+			}
+			totalPits += pits.size();
+		}
+		CraterTestSupport.result("ellipticalRimAndPits", "eastWest=" + eastWestTotal + " northSouth=" + northSouthTotal + " pits=" + totalPits);
+		helper.assertTrue(eastWestTotal > northSouthTotal, "impact bowl is not elliptical: ew=" + eastWestTotal + " ns=" + northSouthTotal);
+		helper.succeed();
+	}
+
 	private static long hash(final CraterPlan plan) {
 		long h = plan.radius() * 31L + plan.depth();
 		List<CraterPlan.Blob> blob = plan.blob();

@@ -266,6 +266,8 @@ public class NestRewardsGameTest {
 					string += stack.getCount();
 				} else if (stack.is(Items.EMERALD)) {
 					emeralds += stack.getCount();
+				} else if (stack.isDamageableItem() || stack.is(Items.ENCHANTED_BOOK)) {
+					// Wave 2 enchanted equipment pool
 				} else {
 					helper.fail("the clean vault table gave " + stack);
 				}
@@ -274,8 +276,11 @@ public class NestRewardsGameTest {
 			helper.assertTrue(string >= 1 && emeralds >= 1, "roll " + i + " missed the string or the emeralds");
 			int hatched = 0;
 			for (ItemStack stack : roll(level, NestMobs.HATCHED_VAULT_LOOT, master.nextLong(), false)) {
-				helper.assertTrue(stack.is(NestItems.SILKWEAVE_ITEM), "the hatched table gave " + stack);
-				hatched += stack.getCount();
+				if (stack.is(NestItems.SILKWEAVE_ITEM)) {
+					hatched += stack.getCount();
+				} else if (!stack.isDamageableItem() && !stack.is(Items.ENCHANTED_BOOK)) {
+					helper.fail("the hatched table gave " + stack);
+				}
 			}
 			helper.assertTrue(hatched >= 2 && hatched <= 4, "roll " + i + " of the hatched table gave " + hatched + " silkweave");
 		}

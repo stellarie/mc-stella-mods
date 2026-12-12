@@ -7,10 +7,13 @@ import com.stella.ruins.world.RuinData;
 import com.stella.ruins.world.SiteRun;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.Blocks;
@@ -32,12 +35,15 @@ import net.minecraft.world.phys.Vec3;
 public final class ChiefObjective implements Objective {
 	/** Bandits that arrive through the trail gap after the reveal. */
 	public static final int REINFORCEMENTS = 2;
+	/** Bandits that flank through a secondary palisade gap when the Chief appears. */
+	public static final int FLANK_REINFORCEMENTS = 2;
 	/** Ticks between the reveal and the reinforcements, on the {@link RuinClock}. */
 	public static final int REINFORCE_DELAY = 100;
 
 	private int chiefTent = -1;
 	private int tellTent = -1;
 	private boolean done;
+	private boolean flanked;
 	private boolean reinforced;
 	private long revealedAt = -1L;
 
@@ -76,6 +82,10 @@ public final class ChiefObjective implements Objective {
 		return this.done;
 	}
 
+	public boolean hasFlanked() {
+		return this.flanked;
+	}
+
 	public boolean hasReinforced() {
 		return this.reinforced;
 	}
@@ -87,6 +97,7 @@ public final class ChiefObjective implements Objective {
 	@Override
 	public void start(final SiteRun run) {
 		this.done = false;
+		this.flanked = false;
 		this.reinforced = false;
 		this.revealedAt = -1L;
 		int tents = tentCount(run);
@@ -128,6 +139,10 @@ public final class ChiefObjective implements Objective {
 			snuff(run);
 			return Progress.COMPLETE;
 		}
+		if (this.revealedAt >= 0L && !this.flanked) {
+			this.flanked = true;
+			flankReinforce(run);
+		}
 		if (this.revealedAt >= 0L && !this.reinforced && RuinClock.now(run.level()) - this.revealedAt >= REINFORCE_DELAY) {
 			this.reinforced = true;
 			reinforce(run);
@@ -136,9 +151,62 @@ public final class ChiefObjective implements Objective {
 	}
 
 	@Override
+	public Hud hud(final SiteRun run) {
+		return hud(run.level(), run.core());
+	}
+
+	Hud hud(final ServerLevel level, final BlockPos core) {
+		Component title = Component.literal("Ambush Camp");
+		if (this.done) {
+			return new Hud(title, Component.literal("Bandit Chief defeated"), 0.0F, false);
+		}
+		if (this.revealedAt < 0L) {
+			return new Hud(title, Component.literal("Search the lit tents for the Bandit Chief"), 0.0F, true);
+		}
+		Mob chief = findChief(level, core);
+		if (chief != null && chief.isAlive()) {
+			float hp = chief.getHealth();
+			float maxHp = Math.max(1.0F, chief.getMaxHealth());
+			float ratio = Math.clamp(hp / maxHp, 0.0F, 1.0F);
+			return new Hud(title, Component.literal("Bandit Chief revealed (" + Math.round(hp) + "/" + Math.round(maxHp) + " HP)"), ratio, true);
+		}
+		return new Hud(title, Component.literal("Bandit Chief revealed"), 0.0F, true);
+	}
+
+	private static Mob findChief(final ServerLevel level, final BlockPos core) {
+		RuinData.Entry entry = RuinData.get(level).entry(core);
+		if (entry == null) {
+			return null;
+		}
+		for (UUID id : entry.roster()) {
+			Entity entity = level.getEntity(id);
+			if (entity instanceof Mob mob && CampMobs.isChief(mob)) {
+				return mob;
+			}
+		}
+		return null;
+	}
+
+	@Override
 	public void onKill(final SiteRun run, final LivingEntity mob) {
 		if (CampMobs.isChief(mob)) {
 			this.done = true;
+		}
+	}
+
+	private void flankReinforce(final SiteRun run) {
+		List<BlockPos> spots = run.markers(CampMarkers.FLANK);
+		if (spots.isEmpty()) {
+			spots = run.markers(CampMarkers.TRAIL);
+		}
+		if (spots.isEmpty()) {
+			return;
+		}
+		for (int i = 0; i < FLANK_REINFORCEMENTS; i++) {
+			Mob mob = run.spawn(CampMobs.BANDIT, at(spots.get(0)).add(i - 0.5, 0.0, 0.0));
+			if (mob != null) {
+				mob.setTarget(run.level().getNearestPlayer(mob, CampMobs.CALL_RADIUS));
+			}
 		}
 	}
 
@@ -202,6 +270,7 @@ public final class ChiefObjective implements Objective {
 		tag.putInt("chief", this.chiefTent);
 		tag.putInt("tell", this.tellTent);
 		tag.putBoolean("done", this.done);
+		tag.putBoolean("flanked", this.flanked);
 		tag.putBoolean("reinforced", this.reinforced);
 		tag.putLong("revealedAt", this.revealedAt);
 		return tag;
@@ -212,6 +281,7 @@ public final class ChiefObjective implements Objective {
 		this.chiefTent = tag.getIntOr("chief", -1);
 		this.tellTent = tag.getIntOr("tell", -1);
 		this.done = tag.getBooleanOr("done", false);
+		this.flanked = tag.getBooleanOr("flanked", false);
 		this.reinforced = tag.getBooleanOr("reinforced", false);
 		this.revealedAt = tag.getLongOr("revealedAt", -1L);
 	}

@@ -1,5 +1,6 @@
 package com.stella.ruins.site.deepforge;
 
+import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.RuinClock;
 import com.stella.ruins.world.RuinMobKind;
 import com.stella.ruins.world.RuinPhase;
@@ -295,6 +296,8 @@ public class DeepForgeObjectiveGameTest {
 		tag.putInt("step", ForgeObjective.STEP_GUARDIAN);
 		tag.putInt("used", 3);
 		tag.putLong("vent_last", 777L);
+		tag.putInt("surge_state", ForgeObjective.SURGE_DONE);
+		tag.putLong("surge_at", 900L);
 		tag.putString("vented", a + "," + b);
 		tag.putString("guardian", a.toString());
 		objective.load(tag);
@@ -327,5 +330,58 @@ public class DeepForgeObjectiveGameTest {
 		BlockState cold = DeepForgeBlocks.FORGE.defaultBlockState();
 		helper.assertTrue(!cold.getValue(DeepForgeBlock.LIT), "the forge block starts lit");
 		helper.succeed();
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void hudShowsCoresLeversAndGuardianHealthAndVentSurgeFiresOnce(final GameTestHelper helper) {
+		ForgeTestSupport.inArena(helper, SEED + 8, arena -> {
+			AtomicLong clock = new AtomicLong(2_000L);
+			RuinClock.Source old = RuinClock.replace(level -> clock.get());
+			try {
+				ServerPlayer player = arena.wake();
+				arena.freeze();
+				ForgeObjective obj = new ForgeObjective();
+				obj.load(arena.entry().objective());
+				helper.assertTrue(ForgeObjective.stepOf(obj.save()) == ForgeObjective.STEP_CORES, "expected STEP_CORES");
+
+				setCores(arena, player, 1);
+				obj.load(arena.entry().objective());
+				helper.assertTrue(obj.save().getIntOr("used", 0) == 1, "expected 1 core used");
+
+				setCores(arena, player, ForgeObjective.CORES - 1);
+				helper.assertTrue(ForgeObjective.stepOf(arena.entry().objective()) == ForgeObjective.STEP_LEVERS, "expected STEP_LEVERS");
+
+				List<BlockPos> levers = arena.markers("lever");
+				for (BlockPos at : levers) {
+					pull(arena, player, at);
+				}
+				arena.core().pulse(arena.level());
+				List<Mob> guardians = arena.roster(DeepForgeMobs.guardian);
+				helper.assertTrue(guardians.size() == 1, "expected 1 guardian");
+				Mob guardian = guardians.get(0);
+				guardian.setNoAi(true);
+				helper.assertTrue(ForgeObjective.surgeStateOf(arena.entry().objective()) == ForgeObjective.SURGE_IDLE, "surge started before half health");
+
+				guardian.setHealth(guardian.getMaxHealth() * ForgeObjective.VENT_SURGE_HEALTH_RATIO);
+				arena.core().pulse(arena.level());
+				helper.assertTrue(ForgeObjective.surgeStateOf(arena.entry().objective()) == ForgeObjective.SURGE_TELEGRAPHED, "surge did not telegraph at half health");
+
+				int impsBefore = arena.roster(DeepForgeMobs.imp).size();
+				clock.addAndGet(ForgeObjective.VENT_SURGE_TELEGRAPH_TICKS);
+				arena.core().pulse(arena.level());
+				helper.assertTrue(ForgeObjective.surgeStateOf(arena.entry().objective()) == ForgeObjective.SURGE_DONE, "surge did not finish after telegraph");
+				int impsAfter = arena.roster(DeepForgeMobs.imp).size();
+				helper.assertTrue(impsAfter > impsBefore, "vent surge did not spawn imps");
+
+				// Reload safety: pulsing again after SURGE_DONE must not repeat the surge.
+				clock.addAndGet(ForgeObjective.VENT_SURGE_TELEGRAPH_TICKS);
+				arena.core().pulse(arena.level());
+				helper.assertTrue(ForgeObjective.surgeStateOf(arena.entry().objective()) == ForgeObjective.SURGE_DONE, "surge state changed after completion");
+				helper.assertTrue(arena.roster(DeepForgeMobs.imp).size() == impsAfter, "vent surge repeated after reload");
+				ForgeTestSupport.result("ventSurge", "impsBefore=" + impsBefore + " impsAfter=" + impsAfter + " surgeState=" + ForgeObjective.surgeStateOf(arena.entry().objective()));
+			} finally {
+				RuinClock.replace(old);
+			}
+		});
 	}
 }

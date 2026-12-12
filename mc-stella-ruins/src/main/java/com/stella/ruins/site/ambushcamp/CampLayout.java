@@ -55,6 +55,7 @@ public final class CampLayout {
 			ctx.marker(CampMarkers.LOOKOUT, tower.cx(), CampPlan.lookoutY(), tower.cz());
 		}
 		ctx.marker(CampMarkers.TRAIL, plan.trailStart().x(), 1, plan.trailStart().z());
+		ctx.marker(CampMarkers.FLANK, plan.flankStart().x(), 1, plan.flankStart().z());
 	}
 
 	private static BlockState state(final CampPlan plan, final int kind, final int x, final int y, final int z) {
@@ -64,7 +65,9 @@ public final class CampLayout {
 			case CampPlan.COARSE -> Blocks.COARSE_DIRT.defaultBlockState();
 			case CampPlan.PATH -> Blocks.DIRT_PATH.defaultBlockState();
 			case CampPlan.COBBLE -> Blocks.COBBLESTONE.defaultBlockState();
+			case CampPlan.PODZOL -> Blocks.PODZOL.defaultBlockState();
 			case CampPlan.LOG, CampPlan.TLOG -> Blocks.SPRUCE_LOG.defaultBlockState();
+			case CampPlan.DARK_LOG -> Blocks.DARK_OAK_LOG.defaultBlockState();
 			case CampPlan.LANTERN -> Blocks.LANTERN.defaultBlockState().setValue(BlockStateProperties.HANGING, false);
 			case CampPlan.LANTERN_HANGING -> Blocks.LANTERN.defaultBlockState().setValue(BlockStateProperties.HANGING, true);
 			case CampPlan.WOOL -> wool(data).defaultBlockState();
@@ -95,7 +98,7 @@ public final class CampLayout {
 	}
 
 	private static boolean joins(final int kind) {
-		return kind == CampPlan.FENCE || kind == CampPlan.PLANK || kind == CampPlan.TLOG || kind == CampPlan.LOG || kind == CampPlan.GRIND;
+		return kind == CampPlan.FENCE || kind == CampPlan.PLANK || kind == CampPlan.TLOG || kind == CampPlan.LOG || kind == CampPlan.DARK_LOG || kind == CampPlan.GRIND;
 	}
 
 	/** A fence reaches every fence, plank or log beside it, as the game would connect it. */

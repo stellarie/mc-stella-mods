@@ -15,7 +15,7 @@ public final class CrystalGrottoSite {
 	public static final String ID = "crystal_grotto";
 	/** Prism Slimes that wander in when the grotto wakes. */
 	public static final int SLIMES = 3;
-	public static final int ACTIVATION_RADIUS = 12;
+	public static final int ACTIVATION_RADIUS = 14;
 	public static final int RESET_DAYS = 3;
 	public static final int CLUE_WEIGHT = 3;
 	public static final int COVER = 8;

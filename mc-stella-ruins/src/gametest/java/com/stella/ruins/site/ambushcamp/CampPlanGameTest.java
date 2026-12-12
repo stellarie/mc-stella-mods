@@ -88,7 +88,8 @@ public class CampPlanGameTest {
 				int logs = 0;
 				for (int x = 0; x < CampPlan.SIZE_X; x++) {
 					for (int z = 0; z < CampPlan.SIZE_Z; z++) {
-						if (at(sink, frame, x, 1, z).is(Blocks.SPRUCE_LOG)) {
+						BlockState s1 = at(sink, frame, x, 1, z);
+						if (s1.is(Blocks.SPRUCE_LOG) || s1.is(Blocks.DARK_OAK_LOG)) {
 							logs++;
 						}
 					}
@@ -214,7 +215,8 @@ public class CampPlanGameTest {
 				for (int z = 0; z < CampPlan.SIZE_Z; z++) {
 					for (int y = 0; y < CampPlan.SIZE_Y; y++) {
 						if (y == 0) {
-							helper.assertTrue(plan.kind(x, 0, z) >= CampPlan.GRASS && plan.kind(x, 0, z) <= CampPlan.COBBLE, where + ": the floor course has a hole at " + x + "," + z);
+							int floor = plan.kind(x, 0, z);
+							helper.assertTrue((floor >= CampPlan.GRASS && floor <= CampPlan.COBBLE) || floor == CampPlan.PODZOL, where + ": the floor course has a hole at " + x + "," + z);
 						}
 					}
 				}
@@ -286,6 +288,39 @@ public class CampPlanGameTest {
 				helper.assertTrue(seen.size() == (last < 0 ? tents : tents - 1), "tents " + tents + " last " + last + " covered " + seen);
 			}
 		}
+		helper.succeed();
+	}
+
+	@GameTest
+	public void expandedLayoutHasStaggeredPalisadeSupplyYardAndFlankMarker(final GameTestHelper helper) {
+		RuinFrame frame = frame(0x507A1L, Rotation.NONE);
+		CampPlan plan = CampPlan.derive(RandomSource.create(0x507A1L));
+		Map<BlockPos, BlockState> sink = draw(frame, false);
+		LayoutContext dry = LayoutContext.forDryRun(frame);
+		CampTestSupport.site().layout().draw(dry);
+		BoundingBox box = frame.box();
+		boolean hasDarkLog = false;
+		boolean hasPodzol = false;
+		for (Map.Entry<BlockPos, BlockState> entry : sink.entrySet()) {
+			helper.assertTrue(box.isInside(entry.getKey()), "block outside footprint: " + entry.getKey());
+			if (entry.getValue().is(Blocks.DARK_OAK_LOG)) {
+				hasDarkLog = true;
+			}
+			if (entry.getValue().is(Blocks.PODZOL)) {
+				hasPodzol = true;
+			}
+		}
+		helper.assertTrue(CampPlan.SIZE_X >= 37 && CampPlan.SIZE_Z >= 37, "camp footprint not expanded");
+		helper.assertTrue(hasDarkLog, "staggered palisade missing dark oak accent posts");
+		helper.assertTrue(hasPodzol, "supply yard missing podzol ground");
+		helper.assertTrue(!dry.markers().getOrDefault(CampMarkers.FLANK, java.util.List.of()).isEmpty(), "flank marker missing");
+		for (java.util.List<BlockPos> list : dry.markers().values()) {
+			for (BlockPos pos : list) {
+				helper.assertTrue(box.isInside(pos), "marker outside footprint: " + pos);
+			}
+		}
+		helper.assertTrue(plan.walkable(plan.flankStart().x(), plan.flankStart().z()), "flank start is not walkable");
+		CampTestSupport.result("expandedCamp", "size=" + CampPlan.SIZE_X + "x" + CampPlan.SIZE_Z + " darkLog=" + hasDarkLog + " podzol=" + hasPodzol);
 		helper.succeed();
 	}
 }

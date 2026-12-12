@@ -16,6 +16,9 @@ import net.minecraft.util.RandomSource;
  */
 final class KeepPlan {
 	static final int SIZE = 48;
+	static final int SIZE_X = 56;
+	static final int SIZE_Y = 48;
+	static final int SIZE_Z = 56;
 	static final int PITCH = 8;
 	/** The walking level of floors 1 to 3 and of the throne floor. */
 	static final int[] STAND = {3, 11, 19, 27};
@@ -230,11 +233,12 @@ final class KeepPlan {
 	final List<Rect> roofGaps = new ArrayList<>();
 	final Corner fallenCorner;
 	final int fallenDepth;
+	final int sideTowerTop;
 	final List<Marker> throneMarkers;
 
 	private KeepPlan(final RandomSource r) {
 		this.stone = r.nextBoolean();
-		this.moss = 10 + r.nextInt(26);
+		this.moss = 24 + r.nextInt(22);
 		this.crack = 5 + r.nextInt(16);
 		int count = 2 + r.nextInt(3);
 		List<Corner> corners = new ArrayList<>(List.of(Corner.values()));
@@ -303,6 +307,7 @@ final class KeepPlan {
 		}
 		this.fallenCorner = Corner.values()[r.nextInt(4)];
 		this.fallenDepth = 4 + r.nextInt(3);
+		this.sideTowerTop = 18 + r.nextInt(7);
 		planButtresses(r);
 		for (int f = 0; f < 3; f++) {
 			furnish(this.floors[f], f, r);

@@ -61,8 +61,13 @@ public final class JournalObjective implements Objective {
 	public static final long DARK_SPAWN_TICKS = 400L;
 	/** The camp sends no more help while this many of its mobs live. */
 	public static final int DARK_CAP = 16;
+	/** Once remaining enemies drop to this count (while > 0), one tunnel ambush triggers. */
+	public static final int AMBUSH_THRESHOLD = 4;
+	/** Number of ambushers spawned from the branching rail tunnels. */
+	public static final int AMBUSH_COUNT = 3;
 
 	public static final String DARK_KEY = "message.mod-stella-ruins.camp.journal_dark";
+	public static final String AMBUSH_KEY = "message.mod-stella-ruins.camp.tunnel_ambush";
 
 	/** True for a lantern that burns. A lantern that is gone cannot be lit again, so it counts as lit. */
 	static boolean burns(final ServerLevel level, final BlockPos pos) {
@@ -87,6 +92,7 @@ public final class JournalObjective implements Objective {
 	/** The clear step the plan puts before the journal. */
 	private final Objective clear = Objectives.clear();
 	private boolean read;
+	private boolean ambushTriggered;
 	/** When the next miner comes while a lantern is dark, or -1 while none is. */
 	private long nextCall = -1L;
 	private int calls;
@@ -182,7 +188,40 @@ public final class JournalObjective implements Objective {
 	public void start(final SiteRun run) {
 		this.clear.start(run);
 		this.read = false;
+		this.ambushTriggered = false;
 		StellaRuins.LOGGER.info("[RUINS] camp core={} armed roster={}", run.core().toShortString(), run.alive());
+	}
+
+	/** Triggers one tunnel ambush from the branching rail tunnels before the camp becomes quiet. */
+	private void triggerAmbush(final SiteRun run) {
+		if (this.ambushTriggered || this.read) {
+			return;
+		}
+		int alive = run.alive();
+		if (alive <= 0 || alive > AMBUSH_THRESHOLD) {
+			return;
+		}
+		this.ambushTriggered = true;
+		List<BlockPos> spots = run.markers(CampMarkers.AMBUSH);
+		if (spots.isEmpty()) {
+			spots = run.markers(CampMarkers.MINER);
+		}
+		if (spots.isEmpty()) {
+			spots = List.of(run.core());
+		}
+		int spawned = 0;
+		for (int i = 0; i < AMBUSH_COUNT; i++) {
+			BlockPos at = spots.get(i % spots.size());
+			Mob mob = run.spawn(i == 0 ? CampMobs.RESTLESS_MINER : CampMobs.TUNNEL_RAT, new Vec3(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5));
+			if (mob != null) {
+				RuinMobs.markSummoned(mob);
+				spawned++;
+			}
+		}
+		for (ServerPlayer player : run.playersNear()) {
+			player.sendOverlayMessage(Component.translatableWithFallback(AMBUSH_KEY, "Ambush from the side tunnels!"));
+		}
+		StellaRuins.LOGGER.info("[RUINS] camp core={} tunnel ambush spawned={}", run.core().toShortString(), spawned);
 	}
 
 	/** While a lantern is dark, the camp sends a rat or a miner every {@link #DARK_SPAWN_TICKS} ticks, up to a cap. */
@@ -215,6 +254,7 @@ public final class JournalObjective implements Objective {
 
 	@Override
 	public Progress tick(final SiteRun run) {
+		triggerAmbush(run);
 		callHelp(run);
 		if (!this.read || this.clear.tick(run) != Progress.COMPLETE) {
 			return Progress.RUNNING;
@@ -222,14 +262,61 @@ public final class JournalObjective implements Objective {
 		return Progress.COMPLETE;
 	}
 
+	@Override
+	public Hud hud(final SiteRun run) {
+		return hudSnapshot(run.level(), run.alive(), run.site().roster().size(), run.markers(CampMarkers.LANTERN));
+	}
+
+	Hud hudSnapshot(final ServerLevel level, final int alive, final int rosterSize, final List<BlockPos> lanterns) {
+		Component title = Component.translatableWithFallback("objective.mod-stella-ruins.lost_miners_camp.title", "Lost Miners Camp");
+		if (this.read) {
+			return new Hud(
+				title,
+				Component.translatableWithFallback("objective.mod-stella-ruins.lost_miners_camp.hint.complete", "Journal read — cache open"),
+				1.0F,
+				true
+			);
+		}
+		int total = Math.max(1, rosterSize);
+		if (alive > 0) {
+			float progress = Math.clamp(1.0F - (float) alive / (float) total, 0.0F, 0.85F);
+			return new Hud(
+				title,
+				Component.translatableWithFallback("objective.mod-stella-ruins.lost_miners_camp.hint.enemies", "Clear %s remaining enemies", alive),
+				progress,
+				true
+			);
+		}
+		int unlit = (int) lanterns.stream().filter(pos -> !burns(level, pos)).count();
+		if (unlit > 0) {
+			return new Hud(
+				title,
+				Component.translatableWithFallback("objective.mod-stella-ruins.lost_miners_camp.hint.lanterns", "Light %s remaining lanterns to ready the journal", unlit),
+				0.9F,
+				true
+			);
+		}
+		return new Hud(
+			title,
+			Component.translatableWithFallback("objective.mod-stella-ruins.lost_miners_camp.hint.ready", "Camp quiet — journal ready at the lectern"),
+			0.95F,
+			true
+		);
+	}
+
 	public boolean hasRead() {
 		return this.read;
+	}
+
+	public boolean ambushTriggered() {
+		return this.ambushTriggered;
 	}
 
 	@Override
 	public CompoundTag save() {
 		CompoundTag tag = this.clear.save();
 		tag.putBoolean("read", this.read);
+		tag.putBoolean("ambush_triggered", this.ambushTriggered);
 		tag.putLong("next_call", this.nextCall);
 		tag.putInt("calls", this.calls);
 		return tag;
@@ -239,6 +326,7 @@ public final class JournalObjective implements Objective {
 	public void load(final CompoundTag tag) {
 		this.clear.load(tag);
 		this.read = tag.getBooleanOr("read", false);
+		this.ambushTriggered = tag.getBooleanOr("ambush_triggered", false);
 		this.nextCall = tag.getLongOr("next_call", -1L);
 		this.calls = tag.getIntOr("calls", 0);
 	}

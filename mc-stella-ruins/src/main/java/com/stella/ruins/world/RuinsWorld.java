@@ -23,6 +23,7 @@ public final class RuinsWorld {
 		RuinClueItem.register();
 		RuinClues.register();
 		RuinMobs.register();
+		SiteBossBar.register();
 		StellaRuins.LOGGER.debug("[RUINS] world library registered");
 	}
 }

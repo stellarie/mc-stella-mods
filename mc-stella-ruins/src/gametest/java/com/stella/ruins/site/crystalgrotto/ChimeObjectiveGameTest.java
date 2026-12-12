@@ -1,6 +1,7 @@
 package com.stella.ruins.site.crystalgrotto;
 
 import com.mojang.serialization.DataResult;
+import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.RuinClock;
 import com.stella.ruins.world.RuinData;
 import com.stella.ruins.world.RuinPhase;
@@ -8,6 +9,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -18,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Rotation;
@@ -38,6 +41,21 @@ public class ChimeObjectiveGameTest {
 
 	private static int wrongPillar(final GrottoTestSupport.Arena arena, final int right) {
 		return (right + 1) % arena.markers(GrottoMarkers.PILLAR).size();
+	}
+
+	/** Clears the sentinel interlude if active, then pulses the core so the final sequence begins. */
+	private static void clearInterlude(final GrottoTestSupport.Arena arena) {
+		ChimeObjective current = arena.objective();
+		if (!current.interludeActive()) {
+			return;
+		}
+		for (UUID id : current.interludeSentinels()) {
+			Entity mob = arena.level().getEntity(id);
+			if (mob != null) {
+				mob.discard();
+			}
+		}
+		arena.core().pulse(arena.level());
 	}
 
 	@GameTest(maxTicks = TICKS)
@@ -64,6 +82,7 @@ public class ChimeObjectiveGameTest {
 			arena.freeze();
 			int[] lengths = new int[3];
 			for (int round = 0; round < 3; round++) {
+				clearInterlude(arena);
 				arena.listen();
 				ChimeObjective before = arena.objective();
 				helper.assertTrue(!before.playing() && before.round() == round, "round " + round + " state: round " + before.round() + " playing " + before.playing());
@@ -212,6 +231,7 @@ public class ChimeObjectiveGameTest {
 					firstOrders.add(Arrays.toString(arena.objective().order()));
 					helper.assertTrue(arena.phase() == RuinPhase.ACTIVE && arena.objective().round() == 0 && arena.objective().order().length == 4, "cycle " + cycle + " woke wrong: " + arena.phase());
 					for (int round = 0; round < 3; round++) {
+						clearInterlude(arena);
 						arena.listen();
 						arena.solveRound(player);
 					}
@@ -301,6 +321,7 @@ public class ChimeObjectiveGameTest {
 			ServerPlayer player = arena.wake();
 			arena.freeze();
 			for (int round = 0; round < 3; round++) {
+				clearInterlude(arena);
 				arena.listen();
 				arena.solveRound(player);
 			}
@@ -321,9 +342,89 @@ public class ChimeObjectiveGameTest {
 		tag.putInt("play", -1);
 		tag.putInt("replays", 3);
 		tag.putBoolean("done", false);
+		tag.putBoolean("interlude_triggered", true);
+		tag.putBoolean("interlude_active", false);
+		tag.putLongArray("interlude_sentinels", new long[0]);
 		objective.load(tag);
 		helper.assertTrue(objective.save().equals(tag), "save after load differs: " + objective.save() + " vs " + tag);
 		helper.assertTrue(List.of(objective.round(), objective.progress(), objective.replays()).equals(List.of(2, 4, 3)), "fields differ");
+		helper.assertTrue(objective.interludeTriggered() && !objective.interludeActive(), "interlude flags differ");
 		helper.succeed();
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void sentinelInterludeTriggersOnceBeforeFinalRoundAndSurvivesReload(final GameTestHelper helper) {
+		GrottoTestSupport.inArena(helper, SEED + 7, arena -> {
+			ServerPlayer player = arena.wake();
+			arena.freeze();
+			// Clear round 0 and round 1 to reach the interlude before round 2.
+			arena.listen();
+			arena.solveRound(player);
+			arena.listen();
+			arena.solveRound(player);
+
+			ChimeObjective interlude = arena.objective();
+			helper.assertTrue(interlude.round() == 2 && interlude.interludeTriggered() && interlude.interludeActive(),
+				"interlude did not start before final round: round=" + interlude.round() + " active=" + interlude.interludeActive());
+			helper.assertTrue(interlude.interludeSentinels().size() == ChimeObjective.INTERLUDE_SENTINELS,
+				"expected " + ChimeObjective.INTERLUDE_SENTINELS + " interlude sentinels, got " + interlude.interludeSentinels().size());
+
+			// Strikes and replays are ignored during the interlude.
+			int[] finalOrder = interlude.order();
+			arena.strike(player, finalOrder[0]);
+			helper.assertTrue(arena.objective().progress() == 0 && arena.objective().interludeActive(),
+				"strike was not ignored during sentinel interlude");
+
+			// Reload mid-interlude: state persists.
+			DataResult<net.minecraft.nbt.Tag> encoded = RuinData.CODEC.encodeStart(NbtOps.INSTANCE, RuinData.get(arena.level()));
+			RuinData reloaded = RuinData.CODEC.parse(NbtOps.INSTANCE, encoded.getOrThrow()).getOrThrow();
+			ChimeObjective loaded = (ChimeObjective) arena.site().newObjective();
+			loaded.load(reloaded.entry(arena.corePos()).objective());
+			helper.assertTrue(loaded.interludeTriggered() && loaded.interludeActive() && loaded.interludeSentinels().size() == ChimeObjective.INTERLUDE_SENTINELS,
+				"interlude state did not survive reload");
+
+			// Defeating the sentinels ends the interlude and starts the final chime sequence.
+			clearInterlude(arena);
+			ChimeObjective afterClear = arena.objective();
+			helper.assertTrue(!afterClear.interludeActive() && afterClear.interludeTriggered() && afterClear.playing(),
+				"clearing interlude did not start final sequence: active=" + afterClear.interludeActive() + " playing=" + afterClear.playing());
+
+			// Wrong strike in final round preserves recovery without re-triggering the interlude.
+			arena.listen();
+			int[] orderBeforeWrong = arena.objective().order();
+			arena.strike(player, wrongPillar(arena, orderBeforeWrong[0]));
+			ChimeObjective afterWrong = arena.objective();
+			helper.assertTrue(!afterWrong.interludeActive() && afterWrong.interludeTriggered() && afterWrong.playing() && afterWrong.progress() == 0,
+				"wrong strike in final round broke recovery or re-triggered interlude");
+
+			// Finish final round.
+			arena.listen();
+			arena.solveRound(player);
+			arena.core().pulse(arena.level());
+			helper.assertTrue(arena.phase() == RuinPhase.COMPLETE, "grotto did not complete after interlude: " + arena.phase());
+			GrottoTestSupport.result("sentinelInterlude", "sentinels=" + ChimeObjective.INTERLUDE_SENTINELS + " phase=" + arena.phase());
+			arena.leave(player);
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void hudReportsRoundListeningStrikesAndInterlude(final GameTestHelper helper) {
+		GrottoTestSupport.inArena(helper, SEED + 11, arena -> {
+			ServerPlayer player = arena.wake();
+			arena.freeze();
+			Objective.Hud listeningHud = arena.objective().hud(arena.level());
+			helper.assertTrue(listeningHud.title().getString().contains("Round 1/3"), "unexpected title: " + listeningHud.title().getString());
+			helper.assertTrue(listeningHud.hint().getString().contains("Listen"), "expected listening hint: " + listeningHud.hint().getString());
+
+			arena.listen();
+			int[] order = arena.objective().order();
+			arena.strike(player, order[0]);
+			Objective.Hud strikeHud = arena.objective().hud(arena.level());
+			helper.assertTrue(strikeHud.hint().getString().contains("1/" + order.length), "expected strike count in hint: " + strikeHud.hint().getString());
+			helper.assertTrue(strikeHud.progress() > listeningHud.progress(), "progress did not advance after strike");
+
+			GrottoTestSupport.result("hud", "listening=" + listeningHud.hint().getString() + " strike=" + strikeHud.hint().getString());
+			arena.leave(player);
+		});
 	}
 }

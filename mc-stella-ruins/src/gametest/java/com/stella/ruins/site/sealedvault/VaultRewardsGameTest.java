@@ -228,6 +228,8 @@ public class VaultRewardsGameTest {
 					emeralds += stack.getCount();
 				} else if (stack.is(Items.NETHERITE_SCRAP)) {
 					scrap += stack.getCount();
+				} else if (stack.isDamageableItem() || stack.is(Items.ENCHANTED_BOOK)) {
+					// Wave 2 enchanted equipment pool
 				} else {
 					helper.fail("the vault table gave " + stack);
 				}

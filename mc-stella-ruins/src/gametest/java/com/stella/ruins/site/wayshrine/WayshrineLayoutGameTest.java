@@ -111,7 +111,7 @@ public class WayshrineLayoutGameTest {
 	@GameTest(maxTicks = 400)
 	public void allThreeShapesAndAllThreePalettesAppearOverThreeHundredSeeds(final GameTestHelper helper) {
 		int[] shapes = new int[WayshrinePlan.VARIANTS];
-		int[] palettes = new int[3];
+		int[] palettes = new int[WayshrinePalette.ALL.size()];
 		int minDecay = 100;
 		int maxDecay = 0;
 		Set<Integer> candles = new HashSet<>();
@@ -131,7 +131,7 @@ public class WayshrineLayoutGameTest {
 			helper.assertTrue(shape >= WIDE_SEEDS / 6, "a shape appeared only " + shape + " times in " + WIDE_SEEDS + ": " + java.util.Arrays.toString(shapes));
 		}
 		for (int palette : palettes) {
-			helper.assertTrue(palette >= WIDE_SEEDS / 6, "a palette appeared only " + palette + " times: " + java.util.Arrays.toString(palettes));
+			helper.assertTrue(palette >= WIDE_SEEDS / 10, "a palette appeared only " + palette + " times: " + java.util.Arrays.toString(palettes));
 		}
 		helper.assertTrue(minDecay == WayshrinePlan.DECAY_MIN && maxDecay == WayshrinePlan.DECAY_MAX, "the decay rate ran " + minDecay + ".." + maxDecay);
 		helper.assertTrue(candles.equals(Set.of(2, 3, 4)), "the candle counts were " + candles);
@@ -253,7 +253,7 @@ public class WayshrineLayoutGameTest {
 			Map<String, Integer> counts = new HashMap<>();
 			for (WayshrinePlan.Marker marker : plan.markers()) {
 				counts.merge(marker.name(), 1, Integer::sum);
-				if (marker.name().equals(WayshrinePlan.LAMP)) {
+				if (marker.name().equals(WayshrinePlan.LAMP) || marker.name().equals(WayshrinePlan.SIDE_ALTAR)) {
 					continue;
 				}
 				BlockState at = plan.at(marker.x(), marker.y(), marker.z());
@@ -268,6 +268,9 @@ public class WayshrineLayoutGameTest {
 			helper.assertTrue(counts.getOrDefault(WayshrinePlan.spawnMarker(WayshrineMobs.WISP), 0) == 3, "seed " + seed + " has " + counts + " wisp markers");
 			helper.assertTrue(counts.getOrDefault(WayshrinePlan.spawnMarker(WayshrineMobs.ACOLYTE), 0) == 1, "seed " + seed + " has " + counts + " acolyte markers");
 			helper.assertTrue(counts.getOrDefault(WayshrinePlan.LAMP, 0) == 1, "seed " + seed + " names the lamp " + counts);
+			helper.assertTrue(counts.getOrDefault(WayshrinePlan.SIDE_ALTAR, 0) == 2, "seed " + seed + " has " + counts + " side altar markers");
+			helper.assertTrue(counts.getOrDefault(WayshrinePlan.APPROACH_WEST, 0) == 1, "seed " + seed + " has " + counts + " west approach markers");
+			helper.assertTrue(counts.getOrDefault(WayshrinePlan.APPROACH_EAST, 0) == 1, "seed " + seed + " has " + counts + " east approach markers");
 		}
 		helper.succeed();
 	}
@@ -336,7 +339,9 @@ public class WayshrineLayoutGameTest {
 			core += touches(reached, plan.core()) ? 1 : 0;
 			vault += touches(reached, plan.vault()) ? 1 : 0;
 			for (WayshrinePlan.Marker marker : plan.markers()) {
-				if (marker.name().startsWith(WayshrinePlan.SPAWN_PREFIX) && !marker.name().endsWith(WayshrineMobs.WISP)) {
+				if ((marker.name().startsWith(WayshrinePlan.SPAWN_PREFIX) && !marker.name().endsWith(WayshrineMobs.WISP))
+					|| marker.name().equals(WayshrinePlan.APPROACH_WEST)
+					|| marker.name().equals(WayshrinePlan.APPROACH_EAST)) {
 					helper.assertTrue(reached.contains(marker.x() + "," + marker.y() + "," + marker.z()), "seed " + seed + " marker " + marker + " cannot be walked to");
 				}
 			}
@@ -405,6 +410,18 @@ public class WayshrineLayoutGameTest {
 		expected.put("minecraft:deepslate_brick_slab", WayshrinePalette.DEEPSLATE.slab());
 		expected.put("minecraft:deepslate_brick_stairs", WayshrinePalette.DEEPSLATE.stairs());
 		expected.put("minecraft:cobbled_deepslate", WayshrinePalette.DEEPSLATE.foundation());
+		expected.put("minecraft:smooth_sandstone", WayshrinePalette.SANDSTONE.floor());
+		expected.put("minecraft:sandstone", WayshrinePalette.SANDSTONE.wall());
+		expected.put("minecraft:cut_sandstone", WayshrinePalette.SANDSTONE.shaft());
+		expected.put("minecraft:chiseled_sandstone", WayshrinePalette.SANDSTONE.accent());
+		expected.put("minecraft:sandstone_slab", WayshrinePalette.SANDSTONE.slab());
+		expected.put("minecraft:sandstone_stairs", WayshrinePalette.SANDSTONE.stairs());
+		expected.put("minecraft:tuff_bricks", WayshrinePalette.MOSSY_TUFF.floor());
+		expected.put("minecraft:polished_tuff", WayshrinePalette.MOSSY_TUFF.shaft());
+		expected.put("minecraft:chiseled_tuff_bricks", WayshrinePalette.MOSSY_TUFF.accent());
+		expected.put("minecraft:tuff_brick_slab", WayshrinePalette.MOSSY_TUFF.slab());
+		expected.put("minecraft:tuff_brick_stairs", WayshrinePalette.MOSSY_TUFF.stairs());
+		expected.put("minecraft:tuff", WayshrinePalette.MOSSY_TUFF.foundation());
 		expected.put("minecraft:dirt_path", Blocks.DIRT_PATH.defaultBlockState());
 		expected.put("minecraft:candle", Blocks.CANDLE.defaultBlockState());
 		for (Map.Entry<String, BlockState> entry : expected.entrySet()) {

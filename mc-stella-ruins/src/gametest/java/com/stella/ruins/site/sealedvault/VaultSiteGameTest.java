@@ -53,7 +53,7 @@ public class VaultSiteGameTest {
 		RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
 		JsonObject placement = StructurePlacement.CODEC.encodeStart(ops, set.placement()).getOrThrow().getAsJsonObject();
 		VaultTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "spread " + placement);
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "spread " + placement);
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "salt " + placement.get("salt"));
 		JsonObject zone = placement.getAsJsonObject("exclusion_zone");
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "exclusion " + placement);
@@ -131,6 +131,54 @@ public class VaultSiteGameTest {
 			helper.assertTrue(loaded.size() == registry.size(), "the list lost entries: " + registry.size() + " to " + loaded.size());
 			helper.assertTrue(!loaded.opened(arena.level(), inside), "an active vault reads as open after a reload");
 			VaultTestSupport.result("registry", "entries=" + registry.size() + " reloaded=" + loaded.size());
+		});
+	}
+
+	@GameTest(maxTicks = 6000)
+	public void theObjectiveHudTracksInstalledSealsAndTriggersOneShotTelegraphedTrapSequenceAfterSecondSeal(final GameTestHelper helper) {
+		VaultTestSupport.inArena(helper, SEED, arena -> {
+			ServerPlayer player = arena.wake();
+			arena.freeze();
+			VaultObjective probe = new VaultObjective();
+			probe.load(arena.entry().objective());
+			com.stella.ruins.world.Objective.Hud hud0 = probe.hud(null);
+			helper.assertTrue(hud0.visible() && hud0.progress() == 0.0F && hud0.title().getString().contains("0/3"), "hud at 0 seals: " + hud0.barLabel().getString());
+
+			arena.useCore(player, new ItemStack(VaultItems.VAULT_SEAL));
+			probe.load(arena.entry().objective());
+			helper.assertTrue(probe.installedSeals() == 1 && !probe.isTrapTelegraphing() && !probe.isTrapFired(), "after seal 1 trapState=" + probe.trapState());
+
+			int seqBefore = VaultTraps.sequencesTriggered();
+			arena.useCore(player, new ItemStack(VaultItems.VAULT_SEAL));
+			probe.load(arena.entry().objective());
+			helper.assertTrue(probe.installedSeals() == 2 && probe.isTrapTelegraphing(), "after seal 2 expected telegraphing, got " + probe.trapState());
+			com.stella.ruins.world.Objective.Hud hud2 = probe.hud(null);
+			helper.assertTrue(hud2.title().getString().contains("2/3") && hud2.hint().getString().toLowerCase().contains("trap"), "hud at 2 seals: " + hud2.barLabel().getString());
+
+			arena.core().pulse(arena.level());
+			probe.load(arena.entry().objective());
+			helper.assertTrue(probe.isTrapFired(), "trap sequence did not transition to FIRED");
+			helper.assertTrue(VaultTraps.sequencesTriggered() > seqBefore, "trap sequence did not fire vault traps");
+
+			int seqAfterFire = VaultTraps.sequencesTriggered();
+			net.minecraft.nbt.CompoundTag saved = probe.save();
+			VaultObjective reloaded = new VaultObjective();
+			reloaded.load(saved);
+			helper.assertTrue(reloaded.installedSeals() == 2 && reloaded.isTrapFired(), "reloaded objective lost trapState");
+			arena.core().pulse(arena.level());
+			helper.assertTrue(VaultTraps.sequencesTriggered() == seqAfterFire, "reloaded one-shot trap sequence fired twice");
+
+			arena.useCore(player, new ItemStack(VaultItems.VAULT_SEAL));
+			helper.assertTrue(arena.phase() == RuinPhase.COMPLETE && !arena.vault().sealed(), "vault did not complete on 3rd seal");
+			boolean hasUnique = false;
+			for (int slot = 0; slot < arena.vault().getContainerSize(); slot++) {
+				if (arena.vault().getItem(slot).is(VaultItems.ABYSSAL_EDGE)) {
+					hasUnique = true;
+					break;
+				}
+			}
+			VaultTestSupport.result("trapSequenceAndUnique", "seals=3 trapFired=" + probe.isTrapFired() + " unique=" + hasUnique);
+			helper.assertTrue(hasUnique, "guaranteed Abyssal Edge unique missing from cleared vault");
 		});
 	}
 }

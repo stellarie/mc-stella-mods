@@ -24,13 +24,13 @@ import net.minecraft.world.level.block.state.BlockState;
  * The camp never faces south: the tunnel leaves by the south face, so the camp faces away from it.
  */
 public final class CampPlan {
-	public static final int SIZE_X = 40;
-	public static final int SIZE_Y = 12;
-	public static final int SIZE_Z = 40;
+	public static final int SIZE_X = 48;
+	public static final int SIZE_Y = 14;
+	public static final int SIZE_Z = 48;
 	/** The mouth band, which reaches out toward cave air. */
 	public static final int MOUTH = 16;
 	/** The depth of the camp at the north end. */
-	public static final int CAMP_DEPTH = 12;
+	public static final int CAMP_DEPTH = 14;
 	/** The z the tunnel aims for: the south edge of the camp. */
 	public static final int CAMP_Z = SIZE_Z - CAMP_DEPTH;
 	/** The local y of the mouth floor. The walk may drop MAX_DROP below it. */
@@ -55,6 +55,8 @@ public final class CampPlan {
 	}
 
 	private final List<Spot> centre = new ArrayList<>();
+	private final List<Spot> branches = new ArrayList<>();
+	private final List<Spot> ambushes = new ArrayList<>();
 	private final List<Spot> miners = new ArrayList<>();
 	private final List<Spot> rats = new ArrayList<>();
 	private final List<Spot> lanterns = new ArrayList<>();
@@ -68,6 +70,7 @@ public final class CampPlan {
 	private Spot lectern = new Spot(0, 0, 0);
 	private Spot fire;
 	private Spot tent;
+	private Spot bunkhouse;
 	private int journalName;
 	private int journalDays;
 
@@ -145,7 +148,7 @@ public final class CampPlan {
 				for (int dy = 0; dy <= TUNNEL_HEIGHT; dy++) {
 					set(spot.x() + dx, spot.y() + dy, spot.z(), Blocks.AIR.defaultBlockState());
 				}
-				set(spot.x() + dx, spot.y() - 1, spot.z(), Blocks.OAK_PLANKS.defaultBlockState());
+				set(spot.x() + dx, spot.y() - 1, spot.z(), Blocks.SPRUCE_PLANKS.defaultBlockState());
 			}
 			if (i < railEnd) {
 				set(spot.x(), spot.y(), spot.z(), Blocks.RAIL.defaultBlockState());
@@ -156,19 +159,19 @@ public final class CampPlan {
 				}
 			}
 			if (i % 4 == 0 && i > 0 && i < this.centre.size() - 2) {
-				// A post stands in rock only: a bend opens the wall beside it.
+				// A spruce support post stands in rock only: a bend opens the wall beside it.
 				if (wallFree(spot.x() - half - 1, spot.z())) {
 					for (int dy = 0; dy < TUNNEL_HEIGHT; dy++) {
-						set(spot.x() - half - 1, spot.y() + dy, spot.z(), Blocks.OAK_LOG.defaultBlockState());
+						set(spot.x() - half - 1, spot.y() + dy, spot.z(), Blocks.SPRUCE_LOG.defaultBlockState());
 					}
 				}
 				if (wallFree(spot.x() + half + 1, spot.z())) {
 					for (int dy = 0; dy < TUNNEL_HEIGHT; dy++) {
-						set(spot.x() + half + 1, spot.y() + dy, spot.z(), Blocks.OAK_LOG.defaultBlockState());
+						set(spot.x() + half + 1, spot.y() + dy, spot.z(), Blocks.SPRUCE_LOG.defaultBlockState());
 					}
 				}
 				for (int dx = -half - 1; dx <= half + 1; dx++) {
-					set(spot.x() + dx, spot.y() + TUNNEL_HEIGHT, spot.z(), Blocks.OAK_LOG.defaultBlockState());
+					set(spot.x() + dx, spot.y() + TUNNEL_HEIGHT, spot.z(), Blocks.SPRUCE_LOG.defaultBlockState());
 				}
 				set(spot.x(), spot.y() + TUNNEL_HEIGHT - 1, spot.z(), Blocks.TORCH.defaultBlockState());
 			}
@@ -180,9 +183,10 @@ public final class CampPlan {
 				for (int dy = 0; dy <= TUNNEL_HEIGHT; dy++) {
 					set(first.x() + dx, FLOOR + dy, z, Blocks.AIR.defaultBlockState());
 				}
-				set(first.x() + dx, FLOOR - 1, z, Blocks.OAK_PLANKS.defaultBlockState());
+				set(first.x() + dx, FLOOR - 1, z, Blocks.SPRUCE_PLANKS.defaultBlockState());
 			}
 		}
+		branches(random);
 		for (int i = 0; i < this.collapses; i++) {
 			int at = MOUTH / 2 + random.nextInt(Math.max(1, this.centre.size() - MOUTH));
 			Spot spot = this.centre.get(Math.min(at, this.centre.size() - 1));
@@ -213,9 +217,9 @@ public final class CampPlan {
 		// The camp stands where the walk arrives, so the tunnel opens into it.
 		int y = this.lectern.y();
 		// The room of the camp first, so its own walls and seats stand in open air.
-		// The room reaches the dead end, wherever the walk left the tunnel.
-		int west = Math.min(cx - CAMP_DEPTH / 2 - 1, this.lectern.x() - 2);
-		int east = Math.max(cx + CAMP_DEPTH / 2 + 2, this.lectern.x() + 2);
+		// The room reaches the dead end, the tent on the east, and the collapsed bunkhouse on the west.
+		int west = Math.min(cx - 12, this.lectern.x() - 2);
+		int east = Math.max(cx + 9, this.lectern.x() + 2);
 		for (int x = west; x <= east; x++) {
 			for (int dz = 0; dz < CAMP_DEPTH; dz++) {
 				set(x, y - 1, CAMP_Z + dz, Blocks.COARSE_DIRT.defaultBlockState());
@@ -224,6 +228,7 @@ public final class CampPlan {
 				}
 			}
 		}
+		bunkhouse(cx - 11, y, cz - 2);
 		this.core = new Spot(cx, y + 1, cz);
 		set(cx, y, cz, Blocks.OAK_FENCE.defaultBlockState());
 		set(cx, y + 1, cz, Blocks.OAK_FENCE.defaultBlockState());
@@ -264,6 +269,104 @@ public final class CampPlan {
 		}
 		set(this.lectern.x(), this.lectern.y() + 1, this.lectern.z(), Blocks.LECTERN.defaultBlockState());
 		place(random);
+	}
+
+	/** Carves two branching rail tunnels (west and east) with spruce supports and ambush points. */
+	private void branches(final RandomSource random) {
+		int count = this.centre.size();
+		if (count < 10) {
+			return;
+		}
+		int[] anchors = {count / 3, (count * 2) / 3};
+		int[] dirs = {-1, 1};
+		for (int b = 0; b < anchors.length; b++) {
+			Spot anchor = this.centre.get(anchors[b]);
+			if (anchor.z() < MOUTH / 2 || anchor.z() > CAMP_Z - 4) {
+				continue;
+			}
+			int dir = dirs[b];
+			int length = 4 + random.nextInt(3);
+			Spot end = anchor;
+			for (int step = 1; step <= length; step++) {
+				int bx = anchor.x() + dir * step;
+				if (bx < 3 || bx > SIZE_X - 4) {
+					break;
+				}
+				end = new Spot(bx, anchor.y(), anchor.z());
+				this.branches.add(end);
+				for (int dz = -1; dz <= 1; dz++) {
+					for (int dy = 0; dy < TUNNEL_HEIGHT; dy++) {
+						set(bx, anchor.y() + dy, anchor.z() + dz, Blocks.AIR.defaultBlockState());
+					}
+					set(bx, anchor.y() - 1, anchor.z() + dz, Blocks.SPRUCE_PLANKS.defaultBlockState());
+				}
+				if (step < length) {
+					set(bx, anchor.y(), anchor.z(), Blocks.RAIL.defaultBlockState());
+				}
+				if (step == 2 || step == length) {
+					for (int dy = 0; dy < TUNNEL_HEIGHT; dy++) {
+						if (wallFree(bx, anchor.z() - 2)) {
+							set(bx, anchor.y() + dy, anchor.z() - 2, Blocks.SPRUCE_LOG.defaultBlockState());
+						}
+						if (wallFree(bx, anchor.z() + 2)) {
+							set(bx, anchor.y() + dy, anchor.z() + 2, Blocks.SPRUCE_LOG.defaultBlockState());
+						}
+					}
+					for (int dz = -2; dz <= 2; dz++) {
+						if (wallFree(bx, anchor.z() + dz)) {
+							set(bx, anchor.y() + TUNNEL_HEIGHT, anchor.z() + dz, Blocks.SPRUCE_LOG.defaultBlockState());
+						}
+					}
+					if (step == 2) {
+						set(bx, anchor.y() + TUNNEL_HEIGHT - 1, anchor.z(), Blocks.TORCH.defaultBlockState());
+					}
+				}
+			}
+			if (!end.equals(anchor)) {
+				this.ambushes.add(end);
+				if (wallFree(end.x(), end.z() + 1)) {
+					set(end.x(), end.y(), end.z() + 1, Blocks.BARREL.defaultBlockState());
+				}
+			}
+		}
+	}
+
+	/** Builds a collapsed spruce bunkhouse on the west flank of the camp clearing. */
+	private void bunkhouse(final int bx, final int y, final int bz) {
+		this.bunkhouse = new Spot(bx + 2, y, bz + 2);
+		for (int dx = 0; dx < 5; dx++) {
+			for (int dz = 0; dz < 5; dz++) {
+				set(bx + dx, y - 1, bz + dz, Blocks.SPRUCE_PLANKS.defaultBlockState());
+				boolean corner = (dx == 0 || dx == 4) && (dz == 0 || dz == 4);
+				boolean wall = dx == 0 || dx == 4 || dz == 0 || dz == 4;
+				boolean door = dx == 4 && (dz == 1 || dz == 2);
+				for (int dy = 0; dy < 3; dy++) {
+					if (door && dy < 2) {
+						set(bx + dx, y + dy, bz + dz, Blocks.AIR.defaultBlockState());
+					} else if (corner) {
+						set(bx + dx, y + dy, bz + dz, Blocks.SPRUCE_LOG.defaultBlockState());
+					} else if (wall) {
+						// North-west corner is collapsed down to rubble height.
+						if (dx <= 1 && dz <= 1 && dy >= 1) {
+							set(bx + dx, y + dy, bz + dz, Blocks.AIR.defaultBlockState());
+						} else {
+							set(bx + dx, y + dy, bz + dz, Blocks.SPRUCE_PLANKS.defaultBlockState());
+						}
+					} else {
+						set(bx + dx, y + dy, bz + dz, Blocks.AIR.defaultBlockState());
+					}
+				}
+				// Partial roof: intact on the south/east side, collapsed on the north-west.
+				if (dx >= 2 || dz >= 2) {
+					set(bx + dx, y + 3, bz + dz, Blocks.SPRUCE_SLAB.defaultBlockState());
+				}
+			}
+		}
+		// Collapse rubble and bunkhouse props inside.
+		set(bx + 1, y, bz + 1, Blocks.COBBLESTONE.defaultBlockState());
+		set(bx + 1, y + 1, bz + 1, Blocks.GRAVEL.defaultBlockState());
+		set(bx + 1, y, bz + 3, Blocks.BARREL.defaultBlockState());
+		set(bx + 2, y, bz + 3, Blocks.CRAFTING_TABLE.defaultBlockState());
 	}
 
 	/** Five miners and six rats along the walk and the camp. */
@@ -315,6 +418,18 @@ public final class CampPlan {
 
 	public List<Spot> centre() {
 		return this.centre;
+	}
+
+	public List<Spot> branches() {
+		return this.branches;
+	}
+
+	public List<Spot> ambushes() {
+		return this.ambushes;
+	}
+
+	public Spot bunkhouse() {
+		return this.bunkhouse;
 	}
 
 	public List<Spot> miners() {

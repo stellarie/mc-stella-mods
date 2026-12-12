@@ -45,6 +45,7 @@ public final class VaultTraps {
 	private static long ticks;
 	private static int arrowsFired;
 	private static int pitsOpened;
+	private static int sequencesTriggered;
 
 	private VaultTraps() {
 	}
@@ -61,6 +62,38 @@ public final class VaultTraps {
 
 	public static int pitsOpened() {
 		return pitsOpened;
+	}
+
+	public static int sequencesTriggered() {
+		return sequencesTriggered;
+	}
+
+	/**
+	 * Fires every trap corridor in the given plate list as a coordinated sequence.
+	 * Returns how many trap corridors fired.
+	 */
+	public static int triggerSequence(final ServerLevel level, final List<BlockPos> plates) {
+		int fired = 0;
+		for (BlockPos plate : plates) {
+			if (!level.isLoaded(plate)) {
+				continue;
+			}
+			BlockState state = level.getBlockState(plate);
+			if (state.getBlock() instanceof VaultBlocks.PlateBlock) {
+				if (!state.getValue(VaultBlocks.PlateBlock.ARMED)) {
+					reset(level, plate);
+					state = level.getBlockState(plate);
+				}
+				if (state.getValue(VaultBlocks.PlateBlock.ARMED)) {
+					fire(level, plate, state);
+					fired++;
+				}
+			}
+		}
+		if (fired > 0) {
+			sequencesTriggered++;
+		}
+		return fired;
 	}
 
 	/** Fires the trap of an armed plate. Does nothing for a plate that is dark. */

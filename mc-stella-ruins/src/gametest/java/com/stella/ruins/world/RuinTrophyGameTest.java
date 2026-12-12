@@ -11,6 +11,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /** The trophy: a site unique that pity puts in the vault, and the summoned mobs that must never farm one. */
@@ -105,5 +106,56 @@ public class RuinTrophyGameTest {
 		loaded.reset("alpha");
 		helper.assertTrue(loaded.dry("alpha") == 0 && loaded.dry("beta") == 1, "a reset touched another kind");
 		helper.succeed();
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void largeOnceSitesAndExplicitGuaranteesPayTheirUniqueEvenAtZeroChance(final GameTestHelper helper) {
+		WorldTestSupport.inArena(helper, WorldTestInit.trophy, arena -> {
+			ServerLevel level = arena.level();
+			RuinConfig.Values oldConfig = RuinConfig.replace(RuinConfig.get().withTrophy(0.0, 0.0).withLeadChance(0.0));
+			RuinPity pity = RuinPity.get(level);
+			pity.reset("proving_grounds");
+			try {
+				RuinSite forge = RuinSites.get("deep_forge");
+				RuinSite keep = RuinSites.get("ruined_keep");
+				RuinSite sealed = RuinSites.get("sealed_vault");
+				RuinSite arenaSite = RuinSites.get("proving_grounds");
+				RuinSite nest = RuinSites.get("spider_nest");
+				helper.assertTrue(forge != null && RuinTrophies.guaranteedOnClear(forge), "deep_forge should be guaranteed on clear");
+				helper.assertTrue(keep != null && RuinTrophies.guaranteedOnClear(keep), "ruined_keep should be guaranteed on clear");
+				helper.assertTrue(sealed != null && RuinTrophies.guaranteedOnClear(sealed), "sealed_vault should be guaranteed on clear");
+				helper.assertTrue(arenaSite != null && !RuinTrophies.guaranteedOnClear(arenaSite), "proving_grounds should use explicit T3 guarantee");
+				helper.assertTrue(nest != null && !RuinTrophies.guaranteedOnClear(nest), "spider_nest should use pity");
+
+				RuinVaultBlockEntity vault = arena.vault();
+				vault.clearContent();
+				RuinTrophies.award(level, forge, vault);
+				int forgeCount = RuinCoreGameTest.count(vault, forge.newUnique().getItem());
+
+				vault.clearContent();
+				RuinTrophies.award(level, arenaSite, vault, true);
+				int guaranteedArena = RuinCoreGameTest.count(vault, arenaSite.newUnique().getItem());
+				vault.clearContent();
+				RuinTrophies.award(level, arenaSite, vault, false);
+				int repeatArena = RuinCoreGameTest.count(vault, arenaSite.newUnique().getItem());
+				int arenaDry = pity.dry("proving_grounds");
+
+				for (int slot = 0; slot < vault.getContainerSize(); slot++) {
+					vault.setItem(slot, new ItemStack(Items.COBBLESTONE));
+				}
+				RuinTrophies.award(level, sealed, vault);
+				long overflowCount = vault.overflow().stream().filter(s -> s.is(sealed.newUnique().getItem())).count();
+
+				WorldTestSupport.result("guaranteedTrophy", "forge=" + forgeCount + " arenaFirst=" + guaranteedArena
+					+ " arenaRepeat=" + repeatArena + " arenaDry=" + arenaDry + " overflow=" + overflowCount);
+				helper.assertTrue(forgeCount == 1, "deep_forge did not guarantee its unique: " + forgeCount);
+				helper.assertTrue(guaranteedArena == 1, "explicit guarantee did not pay proving_grounds unique: " + guaranteedArena);
+				helper.assertTrue(repeatArena == 0 && arenaDry == 1, "repeat proving_grounds clear did not use ordinary pity: " + repeatArena + ", " + arenaDry);
+				helper.assertTrue(overflowCount == 1, "full vault did not preserve guaranteed unique in overflow: " + overflowCount);
+			} finally {
+				pity.reset("proving_grounds");
+				RuinConfig.replace(oldConfig);
+			}
+		});
 	}
 }

@@ -6,8 +6,10 @@ public final class GrottoMarkers {
 	public static final String PILLAR = "pillar";
 	/** The floor spokes of pillar {@code n}: the marker {@code spoke_n} lists the lantern cells. */
 	public static final String SPOKE_PREFIX = "spoke_";
-	/** The four cells where a wrong strike may summon Shard Sentinels. */
+	/** The four cells where a wrong strike or interlude may summon Shard Sentinels. */
 	public static final String SENTINEL = "sentinel";
+	/** The raised crystal shelf cells in the side chambers. */
+	public static final String SHELF = "shelf";
 	public static final String ENTRANCE = "entrance";
 
 	private GrottoMarkers() {

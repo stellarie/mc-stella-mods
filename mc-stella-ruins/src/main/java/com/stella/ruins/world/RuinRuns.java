@@ -41,12 +41,14 @@ final class RuinRuns {
 				tickObjective(level, site, data, entry, core.markers());
 			}
 			case COMPLETE -> {
+				SiteBossBar.remove(level, pos);
 				long delay = site.claim().resetTicks(site.id());
 				if (delay >= 0 && RuinClock.now(level) - entry.claimTime() >= delay) {
 					rearm(level, site, data, entry, core.markers());
 				}
 			}
 			case COOLDOWN -> {
+				SiteBossBar.remove(level, pos);
 				if (SiteRun.playersNear(level, pos, site.activationRadius()).isEmpty()) {
 					entry.setPhase(RuinPhase.DORMANT);
 					StellaRuins.LOGGER.debug("[RUINS] core {} {} cooled down to dormant", site.id(), pos.toShortString());
@@ -110,6 +112,7 @@ final class RuinRuns {
 		Objective objective = site.newObjective();
 		objective.start(run);
 		entry.setObjective(objective.save());
+		SiteBossBar.sync(run, objective);
 		StellaRuins.LOGGER.debug("[RUINS] core {} {} woke roster={}", site.id(), entry.pos().toShortString(), entry.roster().size());
 	}
 
@@ -121,10 +124,13 @@ final class RuinRuns {
 		entry.setObjective(objective.save());
 		if (progress == Progress.COMPLETE) {
 			complete(level, site, entry, run);
+		} else {
+			SiteBossBar.sync(run, objective);
 		}
 	}
 
 	private static void complete(final ServerLevel level, final RuinSite site, final RuinData.Entry entry, final SiteRun run) {
+		SiteBossBar.remove(level, entry.pos());
 		entry.setPhase(RuinPhase.COMPLETE);
 		entry.setClaimTime(RuinClock.now(level));
 		int mobLevel = run.containerLevel();
@@ -147,6 +153,7 @@ final class RuinRuns {
 	}
 
 	private static void rearm(final ServerLevel level, final RuinSite site, final RuinData data, final RuinData.Entry entry, final Map<String, List<BlockPos>> markers) {
+		SiteBossBar.remove(level, entry.pos());
 		for (BlockPos vault : markers.getOrDefault(RuinMarkers.VAULT, List.of())) {
 			if (level.getBlockEntity(vault) instanceof RuinVaultBlockEntity chest) {
 				chest.setSealed(level, true);

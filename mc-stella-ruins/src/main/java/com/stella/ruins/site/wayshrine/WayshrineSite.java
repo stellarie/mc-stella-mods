@@ -88,7 +88,7 @@ public final class WayshrineSite {
 			.bounds(WayshrinePlan.SIZE, 16, WayshrinePlan.SIZE)
 			.layout(WayshrineLayout::draw)
 			.claim(Claim.resetAfterDays(RESET_DAYS))
-			.objective(() -> new ShrineRite(() -> Objectives.choose(
+			.objective(() -> ShrineRite.choosing(() -> java.util.List.of(
 				new Objectives.Choice(stack -> stack.is(Items.GOLD_INGOT), new ShrineWaves(waves)),
 				new Objectives.Choice(stack -> stack.is(Items.EMERALD), new ShrineWaves(wispWaves)),
 				new Objectives.Choice(stack -> stack.is(WayshrineItems.SHRINE_SHARD), new ShrineWaves(acolyteWaves), ACOLYTE_EXTRA_ROLLS))))

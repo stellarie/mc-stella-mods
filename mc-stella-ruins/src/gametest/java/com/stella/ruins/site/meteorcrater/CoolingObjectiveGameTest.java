@@ -326,4 +326,81 @@ public class CoolingObjectiveGameTest {
 			}
 		});
 	}
+
+	@GameTest(maxTicks = TICKS)
+	public void midpointHeatSurgeIsTelegraphedSpawnsEmberSlimesAndNeverRepeatsAfterReload(final GameTestHelper helper) {
+		CraterTestSupport.inArena(helper, SEED, arena -> {
+			long[] now = {7_000_000L};
+			RuinClock.Source saved = RuinClock.replace(level -> now[0]);
+			try {
+				arena.wake();
+				arena.freeze();
+				arena.core().pulse(arena.level());
+				long started = arena.objective().startTick();
+				helper.assertTrue(arena.objective().started(), "the timer did not start");
+				helper.assertTrue(slimes(arena) == 4 && !arena.objective().surgeWarned() && !arena.objective().surgeTriggered(),
+					"initial surge state unexpected: slimes=" + slimes(arena));
+				now[0] = started + CoolingObjective.SURGE_WARNING_TICKS;
+				arena.core().pulse(arena.level());
+				CoolingObjective warned = arena.objective();
+				helper.assertTrue(warned.surgeWarned() && !warned.surgeTriggered(), "heat surge was not telegraphed at tick " + CoolingObjective.SURGE_WARNING_TICKS);
+				helper.assertTrue(slimes(arena) == 4, "slimes spawned during telegraph: " + slimes(arena));
+				now[0] = started + CoolingObjective.SURGE_TICKS;
+				arena.core().pulse(arena.level());
+				arena.freeze();
+				CoolingObjective triggered = arena.objective();
+				helper.assertTrue(triggered.surgeWarned() && triggered.surgeTriggered(), "heat surge did not trigger at midpoint");
+				int afterSurge = slimes(arena);
+				helper.assertTrue(afterSurge == 4 + CoolingObjective.SURGE_SLIMES, "expected " + (4 + CoolingObjective.SURGE_SLIMES) + " slimes after surge, got " + afterSurge);
+				// Reload round-trip: a fresh objective loaded from NBT must not repeat the one-shot surge.
+				CoolingObjective reloaded = (CoolingObjective) arena.site().newObjective();
+				reloaded.load(arena.entry().objective());
+				helper.assertTrue(reloaded.surgeWarned() && reloaded.surgeTriggered(), "reload lost surge flags");
+				now[0] = started + CoolingObjective.SURGE_TICKS + 40;
+				arena.core().pulse(arena.level());
+				helper.assertTrue(slimes(arena) == afterSurge, "heat surge repeated after reload: slimes=" + slimes(arena));
+				now[0] = started + CoolingObjective.COOL_TICKS;
+				arena.core().pulse(arena.level());
+				helper.assertTrue(arena.phase() == RuinPhase.COMPLETE && arena.rosterOf("ember_slime") == 0,
+					"cooling did not complete and clear surge slimes: phase=" + arena.phase() + " slimes=" + arena.rosterOf("ember_slime"));
+				CraterTestSupport.result("heatSurge", "afterSurge=" + afterSurge + " afterCoolSlimes=" + arena.rosterOf("ember_slime"));
+			} finally {
+				RuinClock.replace(saved);
+			}
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void coolingHudReportsProgressAndExtractionHintsAcrossPhases(final GameTestHelper helper) {
+		CraterTestSupport.inArena(helper, SEED, arena -> {
+			long[] now = {8_000_000L};
+			RuinClock.Source saved = RuinClock.replace(level -> now[0]);
+			try {
+				onTheRim(arena);
+				arena.core().pulse(arena.level());
+				arena.freeze();
+				com.stella.ruins.world.Objective.Hud before = arena.objective().hud(arena.level());
+				helper.assertTrue(before.visible() && before.progress() == 0.0F && !before.hint().getString().isBlank(),
+					"before-start HUD invalid: " + before);
+				arena.join(arena.standAt());
+				arena.core().pulse(arena.level());
+				long started = arena.objective().startTick();
+				now[0] = started + CoolingObjective.SURGE_WARNING_TICKS;
+				arena.core().pulse(arena.level());
+				com.stella.ruins.world.Objective.Hud warning = arena.objective().hud(arena.level());
+				helper.assertTrue(warning.visible() && warning.progress() > 0.4F && warning.progress() < 0.5F
+					&& warning.hint().getString().toLowerCase(java.util.Locale.ROOT).contains("surge"),
+					"surge-warning HUD invalid: " + warning.hint().getString() + " progress=" + warning.progress());
+				now[0] = started + CoolingObjective.SURGE_TICKS;
+				arena.core().pulse(arena.level());
+				com.stella.ruins.world.Objective.Hud midpoint = arena.objective().hud(arena.level());
+				helper.assertTrue(midpoint.visible() && Math.abs(midpoint.progress() - 0.5F) < 0.01F
+					&& !midpoint.hint().getString().isBlank(),
+					"midpoint HUD invalid: " + midpoint.hint().getString() + " progress=" + midpoint.progress());
+				CraterTestSupport.result("coolingHud", "before=" + before.progress() + " warning=" + warning.progress() + " midpoint=" + midpoint.progress());
+			} finally {
+				RuinClock.replace(saved);
+			}
+		});
+	}
 }

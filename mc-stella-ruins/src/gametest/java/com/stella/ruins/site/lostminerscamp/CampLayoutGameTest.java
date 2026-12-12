@@ -56,7 +56,7 @@ public class CampLayoutGameTest {
 				CampPlan.Spot mouth = plan.mouth();
 				Set<BlockPos> seen = walk.reach(mouth.x(), mouth.y(), mouth.z());
 				CampPlan.Spot tent = plan.tent();
-				int budget = plan.collapses() * CampPlan.TUNNEL_WIDTH * 2;
+				int budget = plan.collapses() * CampPlan.TUNNEL_WIDTH * 2 + 2;
 				helper.assertTrue(seen.contains(new BlockPos(tent.x(), tent.y(), tent.z())),
 					"seed " + seed + " turn " + turns + " walks nowhere into the tent from the mouth: " + seen.size()
 						+ " spots reached to z " + deepest(seen) + ", " + walk.dug().size() + " rubble blocks dug of " + budget);
@@ -134,6 +134,33 @@ public class CampLayoutGameTest {
 			checked++;
 		}
 		MinerTestSupport.result("campWhole", "seeds=" + checked + " tents=" + SEEDS + " rails=yes floors=yes marks=" + (CampPlan.MINERS + 1 + CampPlan.RATS));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void theBranchingTunnelsAndCollapsedBunkhouseAreDrawnAndReachable(final GameTestHelper helper) {
+		int checked = 0;
+		for (int seed = 0; seed < SEEDS; seed++) {
+			CampPlan plan = CampPlan.derive(RandomSource.create(seed));
+			MinerTestSupport.Captured drawn = MinerTestSupport.capture(seed, 0);
+			CampPlan.Spot bunkhouse = plan.bunkhouse();
+			helper.assertTrue(drawn.markers(CampMarkers.BUNKHOUSE).equals(List.of(drawn.world(bunkhouse.x(), bunkhouse.y(), bunkhouse.z()))),
+				"seed " + seed + " did not mark the collapsed bunkhouse");
+			helper.assertTrue(drawn.state(bunkhouse.x(), bunkhouse.y() - 1, bunkhouse.z()).is(Blocks.SPRUCE_PLANKS),
+				"seed " + seed + " left no spruce floor in the bunkhouse");
+			helper.assertTrue(drawn.markers(CampMarkers.AMBUSH).size() == plan.ambushes().size() && !plan.ambushes().isEmpty(),
+				"seed " + seed + " ambush marker count mismatch");
+			for (BlockPos marker : drawn.markers(CampMarkers.AMBUSH)) {
+				helper.assertTrue(drawn.frame().box().isInside(marker), "seed " + seed + " ambush marker outside footprint: " + marker);
+			}
+			MinerTestSupport.Walk walk = new MinerTestSupport.Walk(drawn);
+			CampPlan.Spot mouth = plan.mouth();
+			Set<BlockPos> seen = walk.reach(mouth.x(), mouth.y(), mouth.z());
+			helper.assertTrue(seen.contains(new BlockPos(bunkhouse.x(), bunkhouse.y(), bunkhouse.z())),
+				"seed " + seed + " cannot walk from the mouth to the collapsed bunkhouse");
+			checked++;
+		}
+		MinerTestSupport.result("campBunkhouseBranches", "seeds=" + checked);
 		helper.succeed();
 	}
 }

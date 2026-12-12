@@ -17,10 +17,10 @@ import net.minecraft.util.RandomSource;
  * supply piles, rack, hay, patrol markers, ground, lanterns.
  */
 public final class CampPlan {
-	public static final int SIZE_X = 31;
+	public static final int SIZE_X = 37;
 	public static final int SIZE_Y = 10;
-	public static final int SIZE_Z = 31;
-	public static final int CENTER = 15;
+	public static final int SIZE_Z = 37;
+	public static final int CENTER = 18;
 	public static final int MIN_TENTS = 3;
 	public static final int MAX_TENTS = 6;
 	public static final int MIN_GAPS = 2;
@@ -56,6 +56,10 @@ public final class CampPlan {
 	public static final int LADDER = 21;
 	/** Red wool of the tower banner. */
 	public static final int BANNER = 22;
+	/** Podzol ground in the supply yard and camp edges. */
+	public static final int PODZOL = 23;
+	/** Dark oak timber accent posts on the staggered palisade. */
+	public static final int DARK_LOG = 24;
 
 	/** Horizontal facings as local steps: north is -z. */
 	public static final int[][] STEPS = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
@@ -97,6 +101,7 @@ public final class CampPlan {
 	private List<Cell> hay = List.of();
 	private List<Cell> seats = List.of();
 	private Cell trailStart;
+	private Cell flankStart;
 	private Cell hub;
 	private Cell core;
 	private Cell vault;
@@ -197,6 +202,11 @@ public final class CampPlan {
 		return this.trailStart;
 	}
 
+	/** The cell outside a secondary palisade gap where flank reinforcements arrive. */
+	public Cell flankStart() {
+		return this.flankStart;
+	}
+
 	public Cell hub() {
 		return this.hub;
 	}
@@ -255,8 +265,9 @@ public final class CampPlan {
 	// ----- the draw -----
 
 	private static boolean inShape(final int x, final int z) {
-		return x >= 0 && z >= 0 && x < SIZE_X && z < SIZE_Z && Math.abs(x - CENTER) <= 12 && Math.abs(z - CENTER) <= 12
-			&& Math.abs(x - CENTER) + Math.abs(z - CENTER) <= 20;
+		int dx = Math.abs(x - CENTER);
+		int dz = Math.abs(z - CENTER);
+		return x >= 0 && z >= 0 && x < SIZE_X && z < SIZE_Z && dx <= 15 && dz <= 14 && dx + dz <= 24;
 	}
 
 	private static int roll(final RandomSource random, final int low, final int high) {
@@ -325,8 +336,8 @@ public final class CampPlan {
 		int gapCount = roll(random, MIN_GAPS, MAX_GAPS);
 		List<int[]> halves = new ArrayList<>();
 		for (int side = 0; side < 4; side++) {
-			halves.add(new int[] {side, 9, 14});
-			halves.add(new int[] {side, 16, 21});
+			halves.add(new int[] {side, 10, 16});
+			halves.add(new int[] {side, 20, 26});
 		}
 		List<Gap> drawnGaps = new ArrayList<>();
 		List<int[]> picked = shuffle(halves, random).subList(0, gapCount);
@@ -338,9 +349,9 @@ public final class CampPlan {
 			for (int i = 0; i < width; i++) {
 				int p = start + i;
 				cells.add(switch (half[0]) {
-					case 0 -> new Cell(p, 3);
-					case 1 -> new Cell(27, p);
-					case 2 -> new Cell(p, 27);
+					case 0 -> new Cell(p, 4);
+					case 1 -> new Cell(33, p);
+					case 2 -> new Cell(p, 32);
 					default -> new Cell(3, p);
 				});
 			}
@@ -366,10 +377,11 @@ public final class CampPlan {
 		Gap main = mainGap();
 		Cell mid = main.cells().get(main.width() / 2);
 		List<Cell> trailCells = new ArrayList<>();
+		int trailLen = main.side().equals("N") || main.side().equals("S") ? 4 : 3;
 		for (Cell cell : main.cells()) {
-			for (int d = 1; d <= 3; d++) {
-				int tx = main.side().equals("W") ? 3 - d : main.side().equals("E") ? 27 + d : cell.x();
-				int tz = main.side().equals("N") ? 3 - d : main.side().equals("S") ? 27 + d : cell.z();
+			for (int d = 1; d <= trailLen; d++) {
+				int tx = main.side().equals("W") ? 3 - d : main.side().equals("E") ? 33 + d : cell.x();
+				int tz = main.side().equals("N") ? 4 - d : main.side().equals("S") ? 32 + d : cell.z();
 				set(tx, 0, tz, PATH);
 				trailCells.add(new Cell(tx, tz));
 			}
@@ -377,19 +389,28 @@ public final class CampPlan {
 		this.trail = List.copyOf(trailCells);
 		this.trailStart = switch (main.side()) {
 			case "N" -> new Cell(mid.x(), 0);
-			case "S" -> new Cell(mid.x(), 30);
+			case "S" -> new Cell(mid.x(), SIZE_Z - 1);
 			case "W" -> new Cell(0, mid.z());
-			default -> new Cell(30, mid.z());
+			default -> new Cell(SIZE_X - 1, mid.z());
 		};
+		Gap flank = this.gaps.stream().filter(g -> !g.main()).findFirst().orElse(main);
+		Cell fmid = flank.cells().get(flank.width() / 2);
+		this.flankStart = switch (flank.side()) {
+			case "N" -> new Cell(fmid.x(), 2);
+			case "S" -> new Cell(fmid.x(), SIZE_Z - 3);
+			case "W" -> new Cell(1, fmid.z());
+			default -> new Cell(SIZE_X - 2, fmid.z());
+		};
+		set(this.flankStart.x(), 0, this.flankStart.z(), PATH);
 		// towers
 		String[] cornerNames = {"NE", "NW", "SE", "SW"};
-		int[][] cornerSpots = {{23, 7}, {7, 7}, {23, 23}, {7, 23}};
+		int[][] cornerSpots = {{27, 9}, {9, 9}, {27, 27}, {9, 27}};
 		List<Integer> order = shuffle(List.of(0, 1, 2, 3), random);
 		List<int[]> towerSpots = new ArrayList<>();
 		for (int i = 0; i < 2; i++) {
 			towerSpots.add(new int[] {order.get(i), cornerSpots[order.get(i)][0], cornerSpots[order.get(i)][1]});
 		}
-		// palisade heights
+		// staggered timber palisade heights
 		int[][] height = new int[SIZE_Z][SIZE_X];
 		List<Cell> ringCells = new ArrayList<>();
 		for (int z = 0; z < SIZE_Z; z++) {
@@ -399,7 +420,9 @@ public final class CampPlan {
 				}
 				double r = random.nextDouble();
 				double r2 = random.nextDouble();
-				int h = r < 0.12 ? 2 : new int[] {3, 4, 4, 5}[(int) Math.floor(r2 * 4)];
+				int stagger = ((x + z) % 3 == 0) ? 1 : 0;
+				int h = r < 0.12 ? 2 : new int[] {3, 4, 4, 5}[(int) Math.floor(r2 * 4)] + stagger;
+				h = Math.min(h, 6);
 				if (nearGap(gapMap, x, z)) {
 					h = Math.min(h, r2 < 0.5 ? 2 : 3);
 				}
@@ -410,14 +433,15 @@ public final class CampPlan {
 				}
 				height[z][x] = h;
 				ringCells.add(new Cell(x, z));
+				int postKind = ((x + z) % 4 == 0 && h >= 4) ? DARK_LOG : LOG;
 				for (int y = 1; y <= h; y++) {
-					set(x, y, z, LOG);
+					set(x, y, z, postKind);
 				}
 			}
 		}
 		// fire
-		int hx = roll(random, 12, 18);
-		int hz = roll(random, 12, 18);
+		int hx = roll(random, 15, 21);
+		int hz = roll(random, 15, 21);
 		this.hub = new Cell(hx, hz);
 		List<Tower> placedTowers = new ArrayList<>();
 		for (int[] spot : towerSpots) {
@@ -469,13 +493,14 @@ public final class CampPlan {
 		set(hx, 2, hz - 2, FENCE);
 		set(hx, 3, hz - 2, FENCE);
 		set(hx, 4, hz - 2, LANTERN);
-		// tents
+		// tent clusters
 		int tentCount = roll(random, MIN_TENTS, MAX_TENTS);
 		List<Integer> dyes = new ArrayList<>();
 		for (int i = 0; i < 16; i++) {
 			dyes.add(i);
 		}
 		dyes = shuffle(dyes, random);
+		List<Cell> clusterAnchors = shuffle(List.of(new Cell(11, 12), new Cell(25, 12), new Cell(11, 24), new Cell(25, 24)), random);
 		List<Cell> centres = new ArrayList<>();
 		for (int attempt = 0; attempt < 40 && centres.size() < tentCount; attempt++) {
 			centres = new ArrayList<>();
@@ -484,10 +509,11 @@ public final class CampPlan {
 				tmp[z] = solid[z].clone();
 			}
 			for (int i = 0; i < tentCount; i++) {
+				Cell anchor = clusterAnchors.get(i % 2);
 				boolean placed = false;
 				for (int t = 0; t < 200 && !placed; t++) {
-					int cx = roll(random, 5, 25);
-					int cz = roll(random, 5, 25);
+					int cx = t < 100 ? Math.clamp(anchor.x() + roll(random, -6, 6), 6, SIZE_X - 7) : roll(random, 6, SIZE_X - 7);
+					int cz = t < 100 ? Math.clamp(anchor.z() + roll(random, -5, 5), 6, SIZE_Z - 7) : roll(random, 6, SIZE_Z - 7);
 					if (!boxFree(tmp, cx, cz)) {
 						continue;
 					}
@@ -540,15 +566,16 @@ public final class CampPlan {
 			}
 		}
 		this.tents = List.copyOf(built);
-		// supply piles
+		// supply yard (piles, vault, weapon rack and hay clustered together)
 		int pileCount = roll(random, 2, 3);
 		List<List<Cell>> pileList = new ArrayList<>();
 		Cell vaultCell = null;
+		Cell yardAnchor = null;
 		for (int i = 0; i < pileCount; i++) {
 			boolean done = false;
 			for (int t = 0; t < 300 && !done; t++) {
-				int ax = roll(random, 4, 25);
-				int az = roll(random, 4, 25);
+				int ax = (yardAnchor != null && t < 150) ? Math.clamp(yardAnchor.x() + roll(random, -5, 5), 5, SIZE_X - 7) : roll(random, 5, SIZE_X - 7);
+				int az = (yardAnchor != null && t < 150) ? Math.clamp(yardAnchor.z() + roll(random, -5, 5), 5, SIZE_Z - 7) : roll(random, 5, SIZE_Z - 7);
 				List<Cell> cells = List.of(new Cell(ax, az), new Cell(ax + 1, az), new Cell(ax, az + 1), new Cell(ax + 1, az + 1));
 				if (!cells.stream().allMatch(c -> free(solid, keep, c.x(), c.z()))) {
 					continue;
@@ -558,6 +585,7 @@ public final class CampPlan {
 				for (int j = 0; j < pick.size(); j++) {
 					Cell c = pick.get(j);
 					solid[c.z()][c.x()] = true;
+					set(c.x(), 0, c.z(), PODZOL);
 					if (i == 0 && j == 1) {
 						set(c.x(), 1, c.z(), VAULT);
 						vaultCell = c;
@@ -567,6 +595,9 @@ public final class CampPlan {
 							set(c.x(), 2, c.z(), BARREL);
 						}
 					}
+				}
+				if (yardAnchor == null) {
+					yardAnchor = new Cell(ax, az);
 				}
 				pileList.add(List.copyOf(pick));
 				done = true;
@@ -584,8 +615,8 @@ public final class CampPlan {
 		List<Cell> rackCells = null;
 		for (int t = 0; t < 300 && rackCells == null; t++) {
 			boolean alongX = random.nextDouble() < 0.5;
-			int ax = roll(random, 4, 25);
-			int az = roll(random, 4, 25);
+			int ax = (yardAnchor != null && t < 150) ? Math.clamp(yardAnchor.x() + roll(random, -6, 6), 5, SIZE_X - 8) : roll(random, 5, SIZE_X - 8);
+			int az = (yardAnchor != null && t < 150) ? Math.clamp(yardAnchor.z() + roll(random, -6, 6), 5, SIZE_Z - 8) : roll(random, 5, SIZE_Z - 8);
 			List<Cell> cells = new ArrayList<>();
 			for (int i = 0; i < 3; i++) {
 				cells.add(alongX ? new Cell(ax + i, az) : new Cell(ax, az + i));
@@ -596,6 +627,7 @@ public final class CampPlan {
 			for (int i = 0; i < 3; i++) {
 				Cell c = cells.get(i);
 				solid[c.z()][c.x()] = true;
+				set(c.x(), 0, c.z(), PODZOL);
 				if (i == 1) {
 					set(c.x(), 1, c.z(), GRIND, alongX ? NORTH : EAST);
 					set(c.x(), 2, c.z(), FENCE);
@@ -615,12 +647,13 @@ public final class CampPlan {
 		int bales = roll(random, 2, 3);
 		for (int i = 0; i < bales; i++) {
 			for (int t = 0; t < 200; t++) {
-				int x = roll(random, 4, 26);
-				int z = roll(random, 4, 26);
+				int x = (yardAnchor != null && t < 100) ? Math.clamp(yardAnchor.x() + roll(random, -6, 6), 5, SIZE_X - 6) : roll(random, 5, SIZE_X - 6);
+				int z = (yardAnchor != null && t < 100) ? Math.clamp(yardAnchor.z() + roll(random, -6, 6), 5, SIZE_Z - 6) : roll(random, 5, SIZE_Z - 6);
 				if (!free(solid, keep, x, z)) {
 					continue;
 				}
 				solid[z][x] = true;
+				set(x, 0, z, PODZOL);
 				set(x, 1, z, HAY);
 				if (random.nextDouble() < 0.4) {
 					set(x, 2, z, HAY);
@@ -806,7 +839,7 @@ public final class CampPlan {
 	// ----- reading the plan -----
 
 	private static boolean isSolidAtY1(final int kind) {
-		return kind == LOG || kind == WOOL || kind == BED_FOOT || kind == BED_HEAD || kind == BARREL || kind == HAY || kind == SEAT
+		return kind == LOG || kind == DARK_LOG || kind == WOOL || kind == BED_FOOT || kind == BED_HEAD || kind == BARREL || kind == HAY || kind == SEAT
 			|| kind == FIRE || kind == CORE || kind == VAULT || kind == FENCE || kind == GRIND || kind == PLANK || kind == TLOG
 			|| kind == LADDER || kind == BANNER;
 	}

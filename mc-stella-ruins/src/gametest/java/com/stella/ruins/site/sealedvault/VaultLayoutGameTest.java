@@ -409,4 +409,32 @@ public class VaultLayoutGameTest {
 		helper.assertTrue(mean <= CHUNK_BUDGET_MS, "the mean of the chunk medians is " + mean + " ms, over " + CHUNK_BUDGET_MS);
 		helper.succeed();
 	}
+
+	@GameTest(maxTicks = 1200)
+	public void theDeepslateSealWingsRotundaAndRecessedTreasuryStandInsideBoundsAndStayReachable(final GameTestHelper helper) {
+		for (int n = 0; n < 4; n++) {
+			long seed = VaultPlanGameTest.seedOf(n);
+			Rotation rotation = Rotation.values()[n % 4];
+			Capture capture = VaultTestSupport.capture(seed, rotation);
+			String where = "seed " + seed + " " + rotation;
+			List<BlockPos> rotunda = capture.markers().get(VaultMarkers.ROTUNDA);
+			List<BlockPos> treasury = capture.markers().get(VaultMarkers.TREASURY);
+			List<BlockPos> wings = capture.markers().get(VaultMarkers.SEAL_WING);
+			helper.assertTrue(rotunda != null && rotunda.size() == 1 && capture.frame().box().isInside(rotunda.get(0)), where + ": missing rotunda marker");
+			helper.assertTrue(treasury != null && treasury.size() == 1 && capture.frame().box().isInside(treasury.get(0)), where + ": missing treasury marker");
+			helper.assertTrue(wings != null && wings.size() == VaultPlan.CANDIDATES_PER_LEVEL * 2, where + ": expected 6 seal wing markers, got " + (wings == null ? 0 : wings.size()));
+			for (BlockPos wing : wings) {
+				helper.assertTrue(capture.frame().box().isInside(wing), where + ": seal wing marker outside bounds");
+			}
+			int ax = VaultPlan.cellMinX(3);
+			int az = VaultPlan.cellMinZ(3);
+			helper.assertTrue(capture.local(ax + 1, 18, az + 1).is(Blocks.CHISELED_DEEPSLATE), where + ": rotunda missing chiseled deepslate crown");
+			helper.assertTrue(capture.local(ax + 1, 2, az + 5).is(Blocks.CHISELED_DEEPSLATE) && capture.local(ax + 2, 5, az + 5).is(Blocks.DEEPSLATE_TILES), where + ": recessed treasury missing deepslate niche");
+			BlockPos entrance = capture.markers().get(VaultMarkers.ENTRANCE).get(0);
+			Set<BlockPos> reach = new Walker(capture, 2).reach(entrance);
+			helper.assertTrue(reach.contains(treasury.get(0)), where + ": recessed treasury standing spot is not reachable");
+		}
+		VaultTestSupport.result("deepslateArchitecture", "seeds=4 rotunda=1 treasury=1 wings=6");
+		helper.succeed();
+	}
 }

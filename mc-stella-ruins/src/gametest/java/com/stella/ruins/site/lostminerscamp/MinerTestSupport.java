@@ -366,11 +366,18 @@ final class MinerTestSupport {
 		/** Kills every roster mob as a player's blows would, through the death hook. */
 		int killRoster() {
 			int killed = 0;
-			for (UUID id : entry().roster()) {
-				Entity mob = this.level.getEntity(id);
-				if (mob instanceof Mob alive) {
-					alive.hurtServer(this.level, this.level.damageSources().genericKill(), 10_000.0F);
-					killed++;
+			for (int pass = 0; pass < 4; pass++) {
+				List<UUID> ids = new ArrayList<>(entry().roster());
+				if (ids.isEmpty()) {
+					break;
+				}
+				freeze();
+				for (UUID id : ids) {
+					Entity mob = this.level.getEntity(id);
+					if (mob instanceof Mob alive) {
+						alive.hurtServer(this.level, this.level.damageSources().genericKill(), 10_000.0F);
+						killed++;
+					}
 				}
 			}
 			return killed;

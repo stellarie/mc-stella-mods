@@ -182,6 +182,8 @@ public class GrottoRewardsGameTest {
 					emeralds += stack.getCount();
 				} else if (stack.is(GrottoItems.RESONANT_CRYSTAL_CORE)) {
 					cores += stack.getCount();
+				} else if (stack.isDamageableItem() || stack.is(Items.ENCHANTED_BOOK)) {
+					// Wave 2 enchanted equipment pool
 				} else {
 					helper.fail("the vault table gave " + stack);
 				}

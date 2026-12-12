@@ -32,14 +32,16 @@ import net.minecraft.world.level.block.state.properties.Half;
  * stand and the upper stand, one ring each.
  */
 public final class ArenaPlan {
-	public static final int SIZE = 48;
-	/** The cells in use run 0 to 46, so that cell 23 is a true center. Column 47 and row 47 stay empty. */
-	public static final int CELLS = 47;
-	public static final int CENTER = 23;
+	public static final int SIZE = 56;
+	/** The cells in use run 0 to 54, so that cell 27 is a true center. Column 55 and row 55 stay empty. */
+	public static final int CELLS = 55;
+	public static final int CENTER = 27;
 	public static final int TOP = 16;
 	public static final int DEPTH = ProvingGroundsSite.SLOPE;
-	public static final int RADIUS_MIN = 16;
-	public static final int RADIUS_MAX = 20;
+	public static final int RADIUS_MIN = 17;
+	public static final int RADIUS_MAX = 21;
+	/** Compresses X distance so the arena forms an expanded oval wider along X than Z. */
+	public static final double OVAL_X_SCALE = 0.90;
 	public static final int DECAY_MIN = 20;
 	public static final int DECAY_MAX = 50;
 	public static final int PILLARS_MIN = 4;
@@ -58,22 +60,23 @@ public final class ArenaPlan {
 	public static final int FEATURE_COLUMN = 1;
 	public static final int FEATURE_RING = 2;
 	public static final int FEATURE_KINDS = 3;
-	public static final int STAGE_LEFT = 19;
-	public static final int STAGE_RIGHT = 27;
-	public static final int PIT_X0 = 20;
-	public static final int PIT_X1 = 26;
-	public static final int PIT_Z0 = 22;
-	public static final int PIT_Z1 = 24;
-	public static final int LOGE_X0 = 20;
-	public static final int LOGE_X1 = 26;
+	public static final int STAGE_LEFT = CENTER - 4;
+	public static final int STAGE_RIGHT = CENTER + 4;
+	public static final int PIT_X0 = CENTER - 3;
+	public static final int PIT_X1 = CENTER + 3;
+	public static final int PIT_Z0 = CENTER - 1;
+	public static final int PIT_Z1 = CENTER + 1;
+	public static final int LOGE_X0 = CENTER - 3;
+	public static final int LOGE_X1 = CENTER + 3;
 	public static final int LECTERN_Y = 2;
 	public static final String LECTERN = "lectern.";
 	public static final String GONG = "gong";
 	public static final String PORTCULLIS = "portcullis.main";
+	public static final String HOLDING_GATE = "gate.holding";
 	public static final String BRAZIER = "brazier";
 	public static final String GRATE = "grate.";
 	public static final String SPAWN_PREFIX = "spawn.";
-	/** The compass slots, as unit steps: S, SE, E, NE, N, NW, W, SW. The south slot is the main gate. */
+	/** The compass slots, as unit steps: S, SE, E, NE, N, NW, W, SW. Extra gates are offset from symmetry. */
 	static final double[][] SLOTS = unitSlots();
 	static final String[] SLOT_NAMES = {"S", "SE", "E", "NE", "N", "NW", "W", "SW"};
 	/** Slots an extra gate may take: never the main gate, never the loge. */
@@ -83,6 +86,8 @@ public final class ArenaPlan {
 	private static final BlockState CRACKED = Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
 	private static final BlockState MOSSY = Blocks.MOSSY_STONE_BRICKS.defaultBlockState();
 	private static final BlockState CHISELED = Blocks.CHISELED_STONE_BRICKS.defaultBlockState();
+	private static final BlockState SANDSTONE = Blocks.SANDSTONE.defaultBlockState();
+	private static final BlockState CUT_SANDSTONE = Blocks.CUT_SANDSTONE.defaultBlockState();
 	private static final BlockState SEAT = Blocks.SMOOTH_SANDSTONE.defaultBlockState();
 	private static final BlockState SAND = Blocks.SAND.defaultBlockState();
 	private static final BlockState COARSE = Blocks.COARSE_DIRT.defaultBlockState();
@@ -191,7 +196,7 @@ public final class ArenaPlan {
 
 	private static double[][] unitSlots() {
 		double[][] slots = new double[8][];
-		int[][] raw = {{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
+		double[][] raw = {{0.0, -1.0}, {1.15, -0.85}, {1.0, 0.18}, {0.85, 1.15}, {0.0, 1.0}, {-1.15, 0.85}, {-1.0, -0.18}, {-0.85, -1.15}};
 		for (int i = 0; i < 8; i++) {
 			double length = Math.hypot(raw[i][0], raw[i][1]);
 			slots[i] = new double[] {raw[i][0] / length, raw[i][1] / length};
@@ -326,9 +331,10 @@ public final class ArenaPlan {
 	}
 
 	static double metric(final int shape, final double dx, final double dz) {
-		double ax = Math.abs(dx);
+		double sx = dx * OVAL_X_SCALE;
+		double ax = Math.abs(sx);
 		double az = Math.abs(dz);
-		return shape == SHAPE_ROUND ? Math.hypot(dx, dz) : Math.max(Math.max(ax, az), (ax + az) / Math.sqrt(2.0));
+		return shape == SHAPE_ROUND ? Math.hypot(sx, dz) : Math.max(Math.max(ax, az), (ax + az) / Math.sqrt(2.0));
 	}
 
 	private int radius() {
@@ -368,19 +374,19 @@ public final class ArenaPlan {
 					// The wall keeps its low two courses, so no mob walks through it.
 					place(x, 1, z, BRICKS);
 					place(x, 2, z, BRICKS);
-					decayable(x, 3, z, BRICKS);
+					decayable(x, 3, z, CUT_SANDSTONE);
 				} else if (f == r + 2) {
 					for (int y = 1; y <= 3; y++) {
-						decayable(x, y, z, BRICKS);
+						decayable(x, y, z, SANDSTONE);
 					}
 					decayable(x, 4, z, SEAT);
 				} else {
 					for (int y = 1; y <= 5; y++) {
-						decayable(x, y, z, BRICKS);
+						decayable(x, y, z, SANDSTONE);
 					}
 					decayable(x, 6, z, SEAT);
 					if ((x + z) % 2 == 0) {
-						decayable(x, 7, z, BRICKS);
+						decayable(x, 7, z, CUT_SANDSTONE);
 					}
 				}
 			}
@@ -468,6 +474,9 @@ public final class ArenaPlan {
 					for (int y = 1; y <= 3; y++) {
 						place(x, y, z, Blocks.IRON_BARS.defaultBlockState());
 					}
+					if (this.gateSlots.size() > 1 && slot == this.gateSlots.get(1)) {
+						marker(HOLDING_GATE, x, 1, z);
+					}
 				}
 			}
 		}
@@ -538,7 +547,7 @@ public final class ArenaPlan {
 		place(CENTER, 3, zg, Blocks.BELL.defaultBlockState().setValue(BellBlock.ATTACHMENT, BellAttachType.CEILING).setValue(BellBlock.FACING, Direction.NORTH));
 		marker(GONG, CENTER, 3, zg);
 		int zp = CENTER - (radius() + 1);
-		for (int x = 20; x <= 26; x++) {
+		for (int x = CENTER - 3; x <= CENTER + 3; x++) {
 			marker(PORTCULLIS, x, 1, zp);
 		}
 	}
@@ -587,9 +596,13 @@ public final class ArenaPlan {
 					for (int dx = -1; dx <= 1; dx++) {
 						int bx = cx + dx;
 						int bz = cz + dz;
-						if ((dx != 0 || dz != 0) && ring(bx, bz) <= r) {
+						boolean onStage = bx >= STAGE_LEFT && bx <= STAGE_RIGHT && bz >= CENTER - (r - 1) && bz <= CENTER - (r - 3);
+						if ((dx != 0 || dz != 0) && ring(bx, bz) <= r && !onStage) {
 							place(bx, 1, bz, bars);
 							place(bx, 2, bz, bars);
+							if (dx != 0 && dz != 0) {
+								place(bx, 3, bz, CUT_SANDSTONE);
+							}
 						}
 					}
 				}

@@ -85,4 +85,9 @@ public final class ProvingData extends SavedData {
 		long at = claimTime(core, tier);
 		return at != NONE && now - at < delay;
 	}
+
+	/** True when this core has ever recorded a clear for {@code tier}. */
+	public boolean hasClaimed(final BlockPos core, final int tier) {
+		return claimTime(core, tier) != NONE;
+	}
 }

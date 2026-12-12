@@ -1,6 +1,7 @@
 package com.stella.ruins.site.provinggrounds;
 
 import com.stella.ruins.world.Claim;
+import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.RuinConfig;
 import com.stella.ruins.world.RuinLevels;
 import com.stella.ruins.world.RuinMobs;
@@ -709,6 +710,91 @@ public class ProvingRiteGameTest {
 				reloaded.load(arena.entry().objective());
 				helper.assertTrue(reloaded.tier() == 3 && reloaded.wave() == 1 && reloaded.running(), "the saved run reads tier " + reloaded.tier() + " wave " + reloaded.wave());
 				helper.assertTrue(reloaded.save().equals(arena.entry().objective()), "the objective did not save what it loaded");
+			}
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void firstTierThreeClearGuaranteesOneGladiusEvenAtZeroTrophyChanceAndRepeatUsesOrdinaryEligibility(final GameTestHelper helper) {
+		ProvingTestSupport.inArena(helper, arena -> {
+			RuinConfig.Values old = RuinConfig.replace(RuinConfig.get().withTrophy(0.0, 0.0));
+			try (ProvingTestSupport.Clock clock = new ProvingTestSupport.Clock()) {
+				ServerPlayer player = arena.wake();
+				playTier(helper, arena, player, clock, 1);
+				playTier(helper, arena, player, clock, 2);
+				helper.assertTrue(arena.itemsInVault(GroundsRewards.gladius()) == 0, "T1 or T2 paid a gladius");
+				helper.assertTrue(!ProvingData.get(arena.level()).hasClaimed(arena.corePos(), 3), "T1 or T2 consumed T3 claim history");
+				playTier(helper, arena, player, clock, 3);
+				int afterFirstT3 = arena.itemsInVault(GroundsRewards.gladius());
+				helper.assertTrue(afterFirstT3 == 1, "first T3 clear paid " + afterFirstT3 + " gladii at 0% trophy chance, not 1");
+				helper.assertTrue(ProvingData.get(arena.level()).hasClaimed(arena.corePos(), 3), "first T3 clear did not record T3 claim history");
+				clock.advance(Claim.DAY_TICKS);
+				playTier(helper, arena, player, clock, 3);
+				int afterSecondT3Zero = arena.itemsInVault(GroundsRewards.gladius());
+				helper.assertTrue(afterSecondT3Zero == 1, "repeat T3 clear at 0% trophy chance paid a second guaranteed gladius: " + afterSecondT3Zero);
+				RuinConfig.replace(RuinConfig.get().withTrophy(1.0, 0.0));
+				clock.advance(Claim.DAY_TICKS);
+				playTier(helper, arena, player, clock, 3);
+				int afterThirdT3GuaranteedRoll = arena.itemsInVault(GroundsRewards.gladius());
+				helper.assertTrue(afterThirdT3GuaranteedRoll == 2, "repeat T3 clear lost ordinary trophy eligibility: " + afterThirdT3GuaranteedRoll);
+				ProvingTestSupport.result("firstT3Guarantee", "first=" + afterFirstT3 + " repeatZero=" + afterSecondT3Zero + " repeatFull=" + afterThirdT3GuaranteedRoll);
+			} finally {
+				RuinConfig.replace(old);
+				com.stella.ruins.world.RuinPity.get(arena.level()).reset(ProvingGroundsSite.ID);
+			}
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void hudHidesBetweenContestsAndShowsTierWaveAndRemainingOpponentsDuringContest(final GameTestHelper helper) {
+		ProvingTestSupport.inArena(helper, arena -> {
+			try (ProvingTestSupport.Clock clock = new ProvingTestSupport.Clock()) {
+				ServerPlayer player = arena.wake();
+				TierObjective.Arena view = TierObjective.Arena.of(arena.level(), arena.core());
+				Objective.Hud idle = arena.objective().hud(view);
+				helper.assertTrue(!idle.visible(), "HUD was visible before a contest started");
+				arena.start(player, 2);
+				Objective.Hud active = arena.objective().hud(view);
+				int alive = arena.roster().size();
+				helper.assertTrue(active.visible(), "HUD stayed hidden during a contest");
+				helper.assertTrue(active.title().getString().contains("Tier 2") && active.title().getString().contains("Wave 1/7"), "unexpected HUD title: " + active.title().getString());
+				helper.assertTrue(active.hint().getString().contains(Integer.toString(alive)), "HUD hint omitted surviving opponents (" + alive + "): " + active.hint().getString());
+				failRun(arena, player);
+				Objective.Hud afterFail = arena.objective().hud(view);
+				helper.assertTrue(!afterFail.visible(), "HUD stayed visible after contest failed");
+			}
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void tierThreeTelegraphsAndReleasesHoldingGateOnceEvenAcrossReload(final GameTestHelper helper) {
+		ProvingTestSupport.inArena(helper, arena -> {
+			try (ProvingTestSupport.Clock clock = new ProvingTestSupport.Clock()) {
+				ServerPlayer player = arena.wake();
+				List<BlockPos> gateCells = arena.markers(ArenaPlan.HOLDING_GATE);
+				helper.assertTrue(gateCells.size() >= 3, "arena lacks holding gate markers: " + gateCells.size());
+				arena.start(player, 3);
+				int initialRoster = arena.roster().size();
+				helper.assertTrue(gateCells.stream().allMatch(pos -> arena.level().getBlockState(pos).is(Blocks.IRON_BARS)), "holding gate was not barred at T3 start");
+				clock.advance(TierObjective.GATE_TELEGRAPH_DELAY_TICKS);
+				arena.pulse();
+				TierObjective telegraphing = arena.objective();
+				helper.assertTrue(telegraphing.gateTelegraphing() && !telegraphing.gateReleased(), "T3 holding gate did not enter telegraph phase");
+				TierObjective reloadedTelegraph = new TierObjective();
+				reloadedTelegraph.load(arena.entry().objective());
+				helper.assertTrue(reloadedTelegraph.gateTelegraphing() && !reloadedTelegraph.gateReleased(), "telegraph state did not survive reload");
+				clock.advance(TierObjective.GATE_RELEASE_DURATION_TICKS);
+				arena.pulse();
+				TierObjective released = arena.objective();
+				helper.assertTrue(released.gateReleased() && !released.gateTelegraphing(), "T3 holding gate did not release");
+				helper.assertTrue(arena.roster().size() == initialRoster + TierObjective.GATE_RELEASE_HOUNDS, "gate release spawned wrong count: " + arena.roster().size() + " vs " + (initialRoster + TierObjective.GATE_RELEASE_HOUNDS));
+				helper.assertTrue(gateCells.stream().allMatch(pos -> arena.level().getBlockState(pos).isAir()), "holding gate bars did not open");
+				int rosterAfterRelease = arena.roster().size();
+				clock.advance(TierObjective.GATE_TELEGRAPH_DELAY_TICKS + TierObjective.GATE_RELEASE_DURATION_TICKS);
+				arena.pulse();
+				helper.assertTrue(arena.roster().size() == rosterAfterRelease, "one-shot holding gate release repeated");
+				failRun(arena, player);
+				helper.assertTrue(gateCells.stream().allMatch(pos -> arena.level().getBlockState(pos).is(Blocks.IRON_BARS)), "holding gate bars did not restore on failure");
 			}
 		});
 	}

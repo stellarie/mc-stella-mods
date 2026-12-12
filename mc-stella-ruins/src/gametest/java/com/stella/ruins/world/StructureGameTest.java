@@ -183,11 +183,11 @@ public class StructureGameTest {
 				missing.add(holder.key().identifier() + " " + placement);
 			}
 		}
-		boolean merged = RuinSitePlanGameTest.sites(level) != null && !RuinSitePlanGameTest.plans(level).isEmpty();
+		boolean merged = RuinSitePlanGameTest.sites(level) != null && RuinSitePlanGameTest.caveSites(level) != null && !RuinSitePlanGameTest.plans(level).isEmpty();
 		WorldTestSupport.result("villageExclusion", "ruinSets=" + ruinSets + " holders=" + holders + " mergedSet=" + merged
 			+ " thisModSets=" + RuinSitePlanGameTest.ruinSetIds(level) + " missing=" + missing.size());
-		helper.assertTrue(ruinSets >= 1, "no ruin structure set was found, so the check proves little");
-		helper.assertTrue(merged, "no " + RuinSitePlanGameTest.SITES + " set holds the ruin structures");
+		helper.assertTrue(ruinSets >= 2, "expected both surface and cave ruin structure sets, found " + ruinSets);
+		helper.assertTrue(merged, "surface or cave ruin structure set is missing");
 		helper.assertTrue(missing.isEmpty(), "structure sets without a village exclusion of 8 chunks: " + missing);
 		helper.succeed();
 	}

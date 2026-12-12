@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack;
  */
 public final class AmbushCampSite {
 	public static final String ID = "ambush_camp";
-	public static final int ACTIVATION_RADIUS = 20;
+	public static final int ACTIVATION_RADIUS = 28;
 	public static final int RESET_DAYS = 2;
 	public static final int CLUE_WEIGHT = 3;
 	public static final int MAX_SLOPE = 4;

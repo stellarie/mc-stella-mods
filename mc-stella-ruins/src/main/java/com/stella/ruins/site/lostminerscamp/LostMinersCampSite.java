@@ -13,7 +13,7 @@ import net.minecraft.world.item.ItemStack;
  */
 public final class LostMinersCampSite {
 	public static final String ID = "lost_miners_camp";
-	public static final int ACTIVATION_RADIUS = 16;
+	public static final int ACTIVATION_RADIUS = 20;
 	public static final int CLUE_WEIGHT = 3;
 	public static final int RESET_DAYS = 7;
 	public static final int COVER = 8;

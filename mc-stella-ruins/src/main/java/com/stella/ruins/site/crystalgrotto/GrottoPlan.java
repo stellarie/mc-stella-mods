@@ -24,23 +24,29 @@ import org.jspecify.annotations.Nullable;
  * The plan reads no world block, so every chunk of the site draws the same grotto.
  */
 public final class GrottoPlan {
-	public static final int SIZE_X = 25;
-	public static final int SIZE_Y = 16;
-	public static final int GROTTO_Z = 25;
+	public static final int SIZE_X = 33;
+	public static final int SIZE_Y = 18;
+	public static final int GROTTO_Z = 31;
 	/** How far the tunnel reaches out of the grotto toward cave air. */
 	public static final int EXTENSION = 16;
 	public static final int SIZE_Z = GROTTO_Z + EXTENSION;
 	public static final int TUNNEL_START = -EXTENSION;
 
-	public static final int CENTER_X = 12;
-	public static final int CENTER_Z = 12;
+	public static final int CENTER_X = 16;
+	public static final int CENTER_Z = 15;
 	/** The walking level: the first block of air over the floor. */
 	public static final int FLOOR = 3;
-	public static final int INTERIOR_RADIUS = 8;
-	public static final int INTERIOR_HEIGHT = 9;
+	public static final int INTERIOR_RADIUS = 9;
+	public static final int INTERIOR_HEIGHT = 10;
+	public static final int WEST_X = 8;
+	public static final int WEST_Z = 14;
+	public static final int EAST_X = 24;
+	public static final int EAST_Z = 16;
+	public static final double SIDE_RADIUS = 4.0;
+	public static final int SIDE_HEIGHT = 6;
 	public static final int CORE_Y = 4;
-	public static final int VAULT_X = 12;
-	public static final int VAULT_Z = 20;
+	public static final int VAULT_X = 16;
+	public static final int VAULT_Z = 25;
 
 	public static final int MIN_PILLARS = 4;
 	public static final int MAX_PILLARS = 6;
@@ -99,8 +105,10 @@ public final class GrottoPlan {
 	private final List<Spike> spikes;
 	private final List<Cell> sentinels;
 	private final List<Cell> slimes;
+	private final List<Cell> shelves;
 	private final Map<Long, Tint> spokeTint = new HashMap<>();
 	private final Set<Long> spikeCells = new HashSet<>();
+	private final Set<Long> shelfCellKeys = new HashSet<>();
 	private final Set<Long> markerCells = new HashSet<>();
 
 	private GrottoPlan(
@@ -118,6 +126,23 @@ public final class GrottoPlan {
 			int[] cell = pick.jittered();
 			if (!fits(cell, plinths, chosen, i)) {
 				cell = pick.nominal();
+				if (!fits(cell, plinths, chosen, i)) {
+					outer:
+					for (int r = 1; r <= 4; r++) {
+						for (int dz = -r; dz <= r; dz++) {
+							for (int dx = -r; dx <= r; dx++) {
+								if (Math.abs(dx) != r && Math.abs(dz) != r) {
+									continue;
+								}
+								int[] alt = new int[] {cell[0] + dx, cell[1] + dz};
+								if (fits(alt, plinths, chosen, i)) {
+									cell = alt;
+									break outer;
+								}
+							}
+						}
+					}
+				}
 			}
 			plinths.add(cell);
 			int cap = ceilingAir(cell[0], cell[1]) - 4;
@@ -142,12 +167,17 @@ public final class GrottoPlan {
 			}
 		}
 		this.spikes = Collections.unmodifiableList(accepted);
+		this.shelves = List.of(
+			new Cell(WEST_X - 3, WEST_Z - 1), new Cell(WEST_X - 3, WEST_Z), new Cell(WEST_X - 3, WEST_Z + 1),
+			new Cell(EAST_X + 3, EAST_Z - 1), new Cell(EAST_X + 3, EAST_Z), new Cell(EAST_X + 3, EAST_Z + 1)
+		);
+		this.shelves.forEach(cell -> this.shelfCellKeys.add(key(cell.x(), cell.z())));
 		List<Cell> sentinel = new ArrayList<>();
 		for (int degrees : new int[] {20, 160, 200, 340}) {
 			sentinel.add(outerFreeCell(degrees));
 		}
 		this.sentinels = Collections.unmodifiableList(sentinel);
-		this.slimes = List.of(nearestFree(10, 18), nearestFree(14, 18), nearestFree(12, 9));
+		this.slimes = List.of(nearestFree(CENTER_X - 2, CENTER_Z + 6), nearestFree(CENTER_X + 2, CENTER_Z + 6), nearestFree(CENTER_X, CENTER_Z - 4));
 		this.sentinels.forEach(cell -> this.markerCells.add(key(cell.x(), cell.z())));
 		this.slimes.forEach(cell -> this.markerCells.add(key(cell.x(), cell.z())));
 	}
@@ -218,9 +248,12 @@ public final class GrottoPlan {
 				return false;
 			}
 		}
-		boolean inNiche = cell[0] + 1 >= 10 && cell[0] - 1 <= 14 && cell[1] + 1 >= 17 && cell[1] - 1 <= 21;
-		boolean inTunnel = cell[0] + 1 >= 11 && cell[0] - 1 <= 13 && cell[1] - 1 <= 6;
-		return !inNiche && !inTunnel;
+		boolean inNiche = cell[0] + 1 >= CENTER_X - 2 && cell[0] - 1 <= CENTER_X + 2 && cell[1] + 1 >= 22 && cell[1] - 1 <= 26;
+		boolean inTunnel = cell[0] + 1 >= CENTER_X - 1 && cell[0] - 1 <= CENTER_X + 1 && cell[1] - 1 <= 9;
+		boolean inSidePassage = cell[1] + 1 >= CENTER_Z - 1 && cell[1] - 1 <= CENTER_Z + 1
+			&& ((cell[0] + 1 >= (WEST_X + CENTER_X) / 2 - 1 && cell[0] - 1 <= (WEST_X + CENTER_X) / 2 + 1)
+				|| (cell[0] + 1 >= (EAST_X + CENTER_X) / 2 - 1 && cell[0] - 1 <= (EAST_X + CENTER_X) / 2 + 1));
+		return !inNiche && !inTunnel && !inSidePassage;
 	}
 
 	private List<Cell> spokeCells(final Pillar pillar, final List<Pillar> all) {
@@ -254,7 +287,7 @@ public final class GrottoPlan {
 	}
 
 	private Cell outerFreeCell(final int degrees) {
-		for (double radius = 6.5; radius >= 3.0; radius -= 0.5) {
+		for (double radius = 7.5; radius >= 3.0; radius -= 0.5) {
 			int[] cell = cellOf(degrees, radius);
 			if (!blocked(cell[0], cell[1], 0) && isAir(cell[0], FLOOR, cell[1]) && isAir(cell[0], FLOOR + 1, cell[1])) {
 				return new Cell(cell[0], cell[1]);
@@ -285,13 +318,19 @@ public final class GrottoPlan {
 		if (Math.abs(x - CENTER_X) <= 1 + margin && Math.abs(z - CENTER_Z) <= 1 + margin) {
 			return true;
 		}
-		if (x >= 11 - margin && x <= 13 + margin && z >= 19 - margin && z <= 20 + margin) {
+		if (x >= VAULT_X - 1 - margin && x <= VAULT_X + 1 + margin && z >= VAULT_Z - 1 - margin && z <= VAULT_Z + margin) {
 			return true;
 		}
-		if (x >= 11 - margin && x <= 13 + margin && z <= 6 + margin) {
+		if (x >= CENTER_X - 1 - margin && x <= CENTER_X + 1 + margin && z <= 9 + margin) {
 			return true;
 		}
-		if (margin > 0 && x >= 10 - margin && x <= 14 + margin && z >= 17 - margin && z <= 21 + margin) {
+		if (margin > 0 && x >= CENTER_X - 2 - margin && x <= CENTER_X + 2 + margin && z >= 22 - margin && z <= 26 + margin) {
+			return true;
+		}
+		if (Math.abs(z - CENTER_Z) <= 1 + margin && (Math.abs(x - (WEST_X + CENTER_X) / 2) <= 1 + margin || Math.abs(x - (EAST_X + CENTER_X) / 2) <= 1 + margin)) {
+			return true;
+		}
+		if (this.shelfCellKeys.contains(key(x, z))) {
 			return true;
 		}
 		if (this.pillars != null) {
@@ -337,6 +376,11 @@ public final class GrottoPlan {
 		return this.slimes;
 	}
 
+	/** The raised crystal shelf cells in the connected side chambers. */
+	public List<Cell> shelfCells() {
+		return this.shelves;
+	}
+
 	public int clusterPercent() {
 		return this.clusterPercent;
 	}
@@ -364,7 +408,38 @@ public final class GrottoPlan {
 	 * grotto leaves as it found it. The chamber, the vault niche and the tunnel each give a layer; the lowest wins.
 	 */
 	public int layerAt(final int x, final int y, final int z) {
-		return Math.min(dome(x, y, z), Math.min(niche(x, y, z), tunnel(x, y, z)));
+		int main = dome(x, y, z);
+		int west = sideChamber(x, y, z, WEST_X, WEST_Z);
+		int east = sideChamber(x, y, z, EAST_X, EAST_Z);
+		return Math.min(Math.min(main, Math.min(west, east)), Math.min(niche(x, y, z), tunnel(x, y, z)));
+	}
+
+	private int sideChamber(final int x, final int y, final int z, final int cx, final int cz) {
+		if (z < 0) {
+			return NONE;
+		}
+		double dx = x - cx;
+		double dz = z - cz;
+		double distance = Math.hypot(dx, dz);
+		double theta = Math.atan2(dz, dx);
+		double edge = SIDE_RADIUS + 0.35 * Math.sin(2.0 * theta + this.phase[1]) + 0.2 * Math.sin(3.0 * theta + this.phase[2]);
+		if (y < FLOOR) {
+			return switch (y) {
+				case 2 -> distance <= edge + 1.0 ? 1 : NONE;
+				case 1 -> distance <= edge + 2.0 ? 2 : NONE;
+				case 0 -> distance <= edge + 3.0 ? 3 : NONE;
+				default -> NONE;
+			};
+		}
+		double height = y + 0.5 - FLOOR;
+		for (int k = 0; k <= 3; k++) {
+			double a = distance / (edge + k);
+			double b = height / (SIDE_HEIGHT + k);
+			if (a * a + b * b <= 1.0) {
+				return k;
+			}
+		}
+		return NONE;
 	}
 
 	private int dome(final int x, final int y, final int z) {
@@ -395,13 +470,13 @@ public final class GrottoPlan {
 	}
 
 	private static int niche(final int x, final int y, final int z) {
-		int d = Math.max(Math.max(Math.max(10 - x, x - 14), Math.max(FLOOR - y, y - 7)), Math.max(17 - z, z - 21));
+		int d = Math.max(Math.max(Math.max((CENTER_X - 2) - x, x - (CENTER_X + 2)), Math.max(FLOOR - y, y - (FLOOR + 5))), Math.max(22 - z, z - 26));
 		d = Math.max(d, 0);
 		return d <= 3 ? d : NONE;
 	}
 
 	private static int tunnel(final int x, final int y, final int z) {
-		int d = Math.max(Math.max(Math.max(11 - x, x - 13), Math.max(FLOOR - y, y - 5)), Math.max(TUNNEL_START - z, z - 6));
+		int d = Math.max(Math.max(Math.max((CENTER_X - 1) - x, x - (CENTER_X + 1)), Math.max(FLOOR - y, y - (FLOOR + 2))), Math.max(TUNNEL_START - z, z - 9));
 		d = Math.max(d, 0);
 		return d == 0 ? 0 : d <= 2 ? d + 1 : NONE;
 	}
@@ -439,8 +514,19 @@ public final class GrottoPlan {
 		if (z >= 0 && Math.abs(x - CENTER_X) <= 1 && Math.abs(z - CENTER_Z) <= 1 && y == FLOOR) {
 			return CALCITE;
 		}
-		if (x >= 11 && x <= 13 && z >= 19 && z <= 20 && y == FLOOR) {
+		if (x >= VAULT_X - 1 && x <= VAULT_X + 1 && z >= VAULT_Z - 1 && z <= VAULT_Z && y == FLOOR) {
 			return CALCITE;
+		}
+		if (z >= 0 && this.shelfCellKeys.contains(key(x, z))) {
+			if (y == FLOOR) {
+				return CALCITE;
+			}
+			if (y == FLOOR + 1) {
+				return AMETHYST;
+			}
+			if (y == FLOOR + 2) {
+				return Blocks.AMETHYST_CLUSTER.defaultBlockState().setValue(AmethystClusterBlock.FACING, Direction.UP);
+			}
 		}
 		for (Pillar pillar : this.pillars) {
 			if (!pillar.plinthHas(x, z)) {
@@ -492,8 +578,10 @@ public final class GrottoPlan {
 		}
 		boolean walkway = y <= FLOOR + 1;
 		boolean nearCore = y == FLOOR && Math.hypot(x - CENTER_X, z - CENTER_Z) <= 6.2;
-		boolean inNiche = niche(x, y, z) == 0 && x >= 10 && x <= 14 && z >= 17;
-		if (nearCore || walkway && (inNiche || this.markerCells.contains(key(x, z)))) {
+		boolean inNiche = niche(x, y, z) == 0 && x >= CENTER_X - 2 && x <= CENTER_X + 2 && z >= 22;
+		boolean inSidePassage = walkway && Math.abs(z - CENTER_Z) <= 1
+			&& (Math.abs(x - (WEST_X + CENTER_X) / 2) <= 1 || Math.abs(x - (EAST_X + CENTER_X) / 2) <= 1);
+		if (nearCore || inSidePassage || walkway && (inNiche || this.markerCells.contains(key(x, z)))) {
 			return AIR;
 		}
 		for (Direction side : ATTACH) {

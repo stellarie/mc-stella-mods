@@ -230,6 +230,9 @@ final class DeepForgeLayout {
 		wallBox(lo, base, hi, hi, Geo.ROOF, hi);
 		wallBox(lo, Geo.ROOF, lo, hi, Geo.ROOF, hi);
 		wallBox(27, 6, 14, 35, 11, 18);
+		// Offset NE foundry wing on Level B, connected to the east rail gallery.
+		wallBox(44, 16, 11, 57, 24, 24);
+		wallBox(44, 16, 24, 48, 22, 28);
 		for (Plan.ChamberPlan c : this.plan.chambers()) {
 			int f = c.floorY();
 			int[] box = c.slot().rect(0, -Geo.CHAMBER_HALF_WIDTH, Geo.CHAMBER_DEPTH, Geo.CHAMBER_HALF_WIDTH);
@@ -292,6 +295,9 @@ final class DeepForgeLayout {
 		air(Geo.IN_MIN, 7, Geo.IN_MIN, Geo.IN_MAX, Geo.ROOF - 1, Geo.IN_MAX);
 		air(28, 7, 15, 34, 10, 17);
 		air(28, 7, 18, 34, 9, 18);
+		air(45, 18, 12, 56, 23, 23);
+		air(44, 18, 26, 47, 21, 28);
+		air(45, 18, 24, 47, 21, 25);
 		for (Plan.ChamberPlan c : this.plan.chambers()) {
 			int f = c.floorY();
 			int[] inner = c.slot().rect(1, -5, 9, 5);
@@ -345,6 +351,7 @@ final class DeepForgeLayout {
 	private void furnish() {
 		hallFloor();
 		galleries();
+		offsetFoundry();
 		tower();
 		railings();
 		vaultAlcove();
@@ -419,6 +426,8 @@ final class DeepForgeLayout {
 	}
 
 	private void galleries() {
+		BlockState railEW = Blocks.RAIL.defaultBlockState().setValue(BlockStateProperties.RAIL_SHAPE, RailShape.EAST_WEST);
+		BlockState railNS = Blocks.RAIL.defaultBlockState().setValue(BlockStateProperties.RAIL_SHAPE, RailShape.NORTH_SOUTH);
 		for (Geo.Level level : new Geo.Level[] {Geo.Level.A, Geo.Level.B}) {
 			BlockState floor = floorOf(level);
 			for (int x = Geo.IN_MIN; x <= Geo.IN_MAX; x++) {
@@ -428,7 +437,46 @@ final class DeepForgeLayout {
 					}
 				}
 			}
+			int ry = level.floor + 1;
+			for (int x = Geo.IN_MIN + 2; x <= Geo.IN_MAX - 2; x++) {
+				if (Geo.isGallery(x, Geo.IN_MIN + 1)) {
+					this.b.set(x, ry, Geo.IN_MIN + 1, railEW);
+				}
+				if (Geo.isGallery(x, Geo.IN_MAX - 1)) {
+					this.b.set(x, ry, Geo.IN_MAX - 1, railEW);
+				}
+			}
+			for (int z = Geo.IN_MIN + 2; z <= Geo.IN_MAX - 2; z++) {
+				if (Geo.isGallery(Geo.IN_MIN + 1, z)) {
+					this.b.set(Geo.IN_MIN + 1, ry, z, railNS);
+				}
+				if (Geo.isGallery(Geo.IN_MAX - 1, z)) {
+					this.b.set(Geo.IN_MAX - 1, ry, z, railNS);
+				}
+			}
 		}
+	}
+
+	private void offsetFoundry() {
+		int f = Geo.Level.B.floor;
+		BlockState smoothBasalt = Blocks.SMOOTH_BASALT.defaultBlockState();
+		BlockState polishedBasalt = Blocks.POLISHED_BASALT.defaultBlockState();
+		this.b.fill(45, f, 12, 56, f, 23, smoothBasalt);
+		this.b.fill(44, f, 26, 47, f, 28, floorOf(Geo.Level.B));
+		this.b.fill(45, f, 24, 47, f, 25, floorOf(Geo.Level.B));
+		// Basalt smelter hearth along the north wall of the offset foundry.
+		this.b.fill(49, f + 1, 12, 53, f + 3, 13, polishedBasalt);
+		this.b.set(50, f + 1, 13, Blocks.BLAST_FURNACE.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH));
+		this.b.set(52, f + 1, 13, Blocks.BLAST_FURNACE.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH));
+		this.b.set(51, f + 1, 13, Blocks.MAGMA_BLOCK.defaultBlockState());
+		this.b.set(54, f + 1, 14, Blocks.ANVIL.defaultBlockState());
+		this.b.set(48, f + 1, 14, Blocks.CAULDRON.defaultBlockState());
+		BlockState railNS = Blocks.RAIL.defaultBlockState().setValue(BlockStateProperties.RAIL_SHAPE, RailShape.NORTH_SOUTH);
+		for (int z = 16; z <= 25; z++) {
+			this.b.set(46, f + 1, z, railNS);
+		}
+		this.b.set(46, f + 6, 18, lantern());
+		this.b.set(53, f + 6, 18, lantern());
 	}
 
 	private void tower() {
@@ -537,6 +585,7 @@ final class DeepForgeLayout {
 			case MINE -> mine(slot, f);
 			case LAVA -> lavaRoom(slot, f);
 			case ARMORY -> armory(slot, f);
+			case SMELTER -> smelter(slot, f);
 		}
 		if (c.holder()) {
 			int[] at = slot.cell(t.holderA, t.holderB);
@@ -683,6 +732,29 @@ final class DeepForgeLayout {
 		putOne(slot, f, 6, 3, 1, Blocks.ANVIL.defaultBlockState());
 		put(slot, f, 3, -1, 4, 1, 1, 1, DARK_BRICKS);
 		putOne(slot, f, 3, 0, 2, Blocks.GRINDSTONE.defaultBlockState());
+	}
+
+	private void smelter(final Geo.Slot slot, final int f) {
+		BlockState smoothBasalt = Blocks.SMOOTH_BASALT.defaultBlockState();
+		BlockState polishedBasalt = Blocks.POLISHED_BASALT.defaultBlockState();
+		put(slot, f, 2, -4, 7, 4, 0, 0, smoothBasalt);
+		put(slot, f, 5, 2, 7, 4, 1, 3, polishedBasalt);
+		putOne(slot, f, 5, 3, 1, Blocks.BLAST_FURNACE.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, slot.door));
+		putOne(slot, f, 6, 2, 1, Blocks.MAGMA_BLOCK.defaultBlockState());
+		put(slot, f, 2, -5, 4, -3, 0, 0, LAVA);
+		put(slot, f, 2, -5, 4, -3, -1, -1, Blocks.BLACKSTONE.defaultBlockState());
+		int[] pit = slot.rect(2, -5, 4, -3);
+		for (int x = pit[0]; x <= pit[2]; x++) {
+			for (int z = pit[1]; z <= pit[3]; z++) {
+				this.bars.add(x, f + 1, z);
+				this.bars.add(x, f + 2, z);
+			}
+		}
+		for (int a = 1; a <= 6; a++) {
+			putOne(slot, f, a, 0, 1, railAlong(slot));
+		}
+		putOne(slot, f, 3, 4, 1, Blocks.ANVIL.defaultBlockState());
+		putOne(slot, f, 2, 4, 1, Blocks.CAULDRON.defaultBlockState());
 	}
 
 	// ------------------------------------------------------------------ gate, spurs, lights

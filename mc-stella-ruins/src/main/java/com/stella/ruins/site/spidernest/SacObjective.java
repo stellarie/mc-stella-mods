@@ -5,12 +5,14 @@ import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.Progress;
 import com.stella.ruins.world.RuinClock;
 import com.stella.ruins.world.RuinCoreBlockEntity;
+import com.stella.ruins.world.RuinData;
 import com.stella.ruins.world.RuinFrame;
 import com.stella.ruins.world.RuinMobs;
 import com.stella.ruins.world.SiteRun;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -19,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -39,6 +42,8 @@ public final class SacObjective implements Objective {
 	/** Added ticks for each sac above {@link #BASE_SACS}. */
 	public static final int TICKS_PER_EXTRA_SAC = 60;
 	public static final int BASE_SACS = 6;
+	/** Brood Crawlers spawned in the one-shot midway defensive wave. */
+	public static final int DEFENSIVE_WAVE_CRAWLERS = 3;
 	/** A player inside the bounds sees the sacs left and the seconds left. */
 	public static final String CLOCK_MESSAGE = "message.mod-stella-ruins.nest.clock";
 
@@ -68,6 +73,7 @@ public final class SacObjective implements Objective {
 	private long deadline;
 	private int total;
 	private boolean hatched;
+	private boolean defensiveWaveTriggered;
 
 	/** The clock for a nest of {@code sacs} sacs. */
 	public static int durationFor(final int sacs) {
@@ -90,6 +96,7 @@ public final class SacObjective implements Objective {
 		this.stage = Stage.ARMED;
 		this.deadline = 0L;
 		this.hatched = false;
+		this.defensiveWaveTriggered = false;
 		this.total = run.markers(NestMarkers.SAC).size();
 		NestHeartbeat.clear(run.level(), run.core());
 		StellaRuins.LOGGER.info("[RUINS] nest core={} armed sacs={}", run.core().toShortString(), this.total);
@@ -110,6 +117,9 @@ public final class SacObjective implements Objective {
 			} else if (now >= this.deadline) {
 				hatch(run, sacs);
 			} else {
+				if (!this.defensiveWaveTriggered && this.total > 0 && left <= this.total / 2) {
+					triggerDefensiveWave(run);
+				}
 				announce(level, run.core(), left, this.deadline - now);
 				NestHeartbeat.track(level, run.core(), standing(level, sacs), this.deadline);
 			}
@@ -188,6 +198,73 @@ public final class SacObjective implements Objective {
 		StellaRuins.LOGGER.info("[RUINS] nest core={} hatched matriarchs={} crawlers={}", run.core().toShortString(), mothers, crawlers);
 	}
 
+	private void triggerDefensiveWave(final SiteRun run) {
+		this.defensiveWaveTriggered = true;
+		ServerLevel level = run.level();
+		List<BlockPos> spots = run.markers(NestMarkers.CRAWLER);
+		int spawned = 0;
+		for (int i = 0; i < DEFENSIVE_WAVE_CRAWLERS; i++) {
+			BlockPos spot = spots.isEmpty() ? run.core().above() : spots.get(i % spots.size());
+			if (run.spawn(NestMobs.BROOD_CRAWLER, Vec3.atBottomCenterOf(spot)) != null) {
+				spawned++;
+			}
+		}
+		level.playSound(null, run.core(), SoundEvents.SPIDER_AMBIENT, SoundSource.HOSTILE, 1.4F, 0.7F);
+		for (ServerPlayer player : playersIn(level, run.core())) {
+			player.sendOverlayMessage(Component.translatableWithFallback(
+				"message.mod-stella-ruins.nest.defensive_wave",
+				"Brood Crawlers surge from the webbed chambers!"
+			));
+		}
+		StellaRuins.LOGGER.info("[RUINS] nest core={} defensive crawler wave spawned={}", run.core().toShortString(), spawned);
+	}
+
+	@Override
+	public Hud hud(final SiteRun run) {
+		return hud(run.level(), run.core(), run.markers(NestMarkers.SAC));
+	}
+
+	public Hud hud(final ServerLevel level, final BlockPos core, final List<BlockPos> sacs) {
+		Component title = Component.translatableWithFallback("objective.mod-stella-ruins.spider_nest.title", "Spider Nest");
+		if (this.stage == Stage.DONE) {
+			return new Hud(title, Component.literal("Nest cleared"), 1.0F, false);
+		}
+		if (this.stage == Stage.HATCHED) {
+			LivingEntity mother = findMatriarch(level, core);
+			if (mother != null && mother.isAlive()) {
+				float hp = mother.getHealth();
+				float maxHp = Math.max(1.0F, mother.getMaxHealth());
+				float ratio = Math.clamp(hp / maxHp, 0.0F, 1.0F);
+				return new Hud(title, Component.literal("Slay the Nest Matriarch (" + Math.round(hp) + "/" + Math.round(maxHp) + " HP)"), ratio, true);
+			}
+			return new Hud(title, Component.literal("Slay the Nest Matriarch"), 0.0F, true);
+		}
+		int left = countSacs(level, sacs);
+		int totalSacs = Math.max(1, this.total > 0 ? this.total : left);
+		if (this.stage == Stage.TIMING) {
+			long ticksLeft = Math.max(0L, this.deadline - RuinClock.now(level));
+			long seconds = (ticksLeft + 19L) / 20L;
+			String clock = String.format("%d:%02d", seconds / 60L, seconds % 60L);
+			float progress = Math.clamp((float) (totalSacs - left) / totalSacs, 0.0F, 1.0F);
+			return new Hud(title, Component.literal(left + "/" + totalSacs + " egg sacs left — " + clock + " until hatch"), progress, true);
+		}
+		return new Hud(title, Component.literal(left + "/" + totalSacs + " egg sacs intact — break one to begin"), 0.0F, true);
+	}
+
+	private static LivingEntity findMatriarch(final ServerLevel level, final BlockPos core) {
+		RuinData.Entry entry = RuinData.get(level).entry(core);
+		if (entry == null) {
+			return null;
+		}
+		for (UUID id : entry.roster()) {
+			Entity entity = level.getEntity(id);
+			if (entity instanceof LivingEntity mob && mob.isAlive() && RuinMobs.kindOf(mob) == NestMobs.NEST_MATRIARCH) {
+				return mob;
+			}
+		}
+		return null;
+	}
+
 	private void finish(final ServerLevel level, final BlockPos core) {
 		NestHeartbeat.clear(level, core);
 		if (this.hatched) {
@@ -259,6 +336,10 @@ public final class SacObjective implements Objective {
 		return this.hatched;
 	}
 
+	public boolean defensiveWaveTriggered() {
+		return this.defensiveWaveTriggered;
+	}
+
 	@Override
 	public CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
@@ -266,6 +347,7 @@ public final class SacObjective implements Objective {
 		tag.putLong("deadline", this.deadline);
 		tag.putInt("total", this.total);
 		tag.putBoolean("hatched", this.hatched);
+		tag.putBoolean("defensive_wave", this.defensiveWaveTriggered);
 		return tag;
 	}
 
@@ -281,5 +363,6 @@ public final class SacObjective implements Objective {
 		this.deadline = tag.getLongOr("deadline", 0L);
 		this.total = tag.getIntOr("total", 0);
 		this.hatched = tag.getBooleanOr("hatched", false);
+		this.defensiveWaveTriggered = tag.getBooleanOr("defensive_wave", false);
 	}
 }

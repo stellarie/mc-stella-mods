@@ -160,7 +160,7 @@ public class ProvingLayoutGameTest {
 		ProvingTestSupport.result("shapesAppear", "seeds=" + WIDE_SEEDS + " shapes=" + java.util.Arrays.toString(shapes) + " radii=" + radii + " decay=" + minDecay + ".." + maxDecay + " gateCounts=" + gateCounts
 			+ " gateSlots=" + gateSlots + " pillarCounts=" + pillarCounts + " pillarPlans=" + pillarPlans.size() + " gatePlans=" + gatePlans.size() + " featureKinds=" + featureKinds + " featureCounts=" + featureCounts + " dyes=" + dyes.size());
 		helper.assertTrue(shapes[0] >= WIDE_SEEDS / 4 && shapes[1] >= WIDE_SEEDS / 4, "the shapes were " + java.util.Arrays.toString(shapes));
-		helper.assertTrue(radii.equals(Set.of(16, 17, 18, 19, 20)), "the radii were " + radii);
+		helper.assertTrue(radii.equals(Set.of(17, 18, 19, 20, 21)), "the radii were " + radii);
 		helper.assertTrue(minDecay == ArenaPlan.DECAY_MIN && maxDecay == ArenaPlan.DECAY_MAX, "the decay rate ran " + minDecay + ".." + maxDecay);
 		helper.assertTrue(gateCounts.equals(Set.of(2, 3, 4)), "the gate counts were " + gateCounts);
 		helper.assertTrue(gateSlots.equals(Set.of(0, 1, 2, 3, 5, 6, 7)), "the gate slots were " + gateSlots + ": never the loge slot, always the main gate");
@@ -294,6 +294,7 @@ public class ProvingLayoutGameTest {
 				&& plan.markers(ArenaPlan.GRATE + 1).size() == 4
 				&& plan.markers(ArenaPlan.GRATE + 2).size() == 4
 				&& plan.markers(ArenaPlan.PORTCULLIS).size() == 7
+				&& plan.markers(ArenaPlan.HOLDING_GATE).size() >= 3
 				&& plan.markers(ArenaPlan.GONG).size() == 1;
 			if (!ok && bad == 0) {
 				first = "seed " + seed + " markers " + plan.markers().stream().map(ArenaPlan.Marker::name).distinct().toList();
@@ -357,7 +358,7 @@ public class ProvingLayoutGameTest {
 			ArenaPlan plan = planOf(seed);
 			int r = plan.params().radius();
 			int wallZ = ArenaPlan.CENTER - (r + 1);
-			for (int x = 20; x <= 26; x++) {
+			for (int x = ArenaPlan.CENTER - 3; x <= ArenaPlan.CENTER + 3; x++) {
 				helper.assertTrue(!solid(plan.at(x, 1, wallZ)) && !solid(plan.at(x, 2, wallZ)) && !solid(plan.at(x, 3, wallZ)), "seed " + seed + ": the main gate is closed at x" + x);
 			}
 			for (int slot : plan.gateSlots()) {
@@ -457,6 +458,39 @@ public class ProvingLayoutGameTest {
 	@GameTest
 	public void theParamsRollsAreStableForTheSameSeed(final GameTestHelper helper) {
 		helper.assertTrue(ArenaPlan.Params.roll(RandomSource.create(42L)).equals(ArenaPlan.Params.roll(RandomSource.create(42L))), "the same seed rolled two arenas");
+		helper.succeed();
+	}
+
+	@GameTest(maxTicks = 600)
+	public void theOvalArenaBuildsSandstoneStandsAndHoldingPensWithOffsetGates(final GameTestHelper helper) {
+		ArenaPlan plan = planOf(ProvingTestSupport.seed(5));
+		int minX = ArenaPlan.SIZE;
+		int maxX = -1;
+		int minZ = ArenaPlan.SIZE;
+		int maxZ = -1;
+		int sandstoneStands = 0;
+		for (int z = 0; z < ArenaPlan.CELLS; z++) {
+			for (int x = 0; x < ArenaPlan.CELLS; x++) {
+				int f = plan.ring(x, z);
+				if (f <= plan.params().radius()) {
+					minX = Math.min(minX, x);
+					maxX = Math.max(maxX, x);
+					minZ = Math.min(minZ, z);
+					maxZ = Math.max(maxZ, z);
+				} else if (f == plan.params().radius() + 2 || f == plan.params().radius() + 3) {
+					BlockState stand = plan.at(x, 1, z);
+					if (stand != null && stand.is(Blocks.SANDSTONE)) {
+						sandstoneStands++;
+					}
+				}
+			}
+		}
+		int spanX = maxX - minX;
+		int spanZ = maxZ - minZ;
+		helper.assertTrue(spanX > spanZ, "expected oval arena wider on X than Z, got " + spanX + "x" + spanZ);
+		helper.assertTrue(sandstoneStands >= 40, "expected sandstone stands, found " + sandstoneStands);
+		helper.assertTrue(!plan.cageCenters().isEmpty() && plan.markers(ArenaPlan.HOLDING_GATE).size() >= 3, "expected holding pens and holding gate markers");
+		helper.assertTrue(Math.abs(ArenaPlan.SLOTS[2][1]) > 0.05 && Math.abs(ArenaPlan.SLOTS[6][1]) > 0.05, "expected offset extra gates");
 		helper.succeed();
 	}
 }
