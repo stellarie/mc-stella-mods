@@ -1,10 +1,12 @@
 package com.stella.end;
 
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.EndRodBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
@@ -21,6 +23,11 @@ final class CastleBlocks {
 	static final BlockState END_STONE = Blocks.END_STONE.defaultBlockState();
 	static final BlockState PURPUR = Blocks.PURPUR_BLOCK.defaultBlockState();
 	static final BlockState PILLAR = Blocks.PURPUR_PILLAR.defaultBlockState();
+	static final BlockState OBSIDIAN = Blocks.OBSIDIAN.defaultBlockState();
+	static final BlockState CRYING_OBSIDIAN = Blocks.CRYING_OBSIDIAN.defaultBlockState();
+	static final BlockState AMETHYST = Blocks.AMETHYST_BLOCK.defaultBlockState();
+	static final BlockState AMETHYST_CLUSTER = Blocks.AMETHYST_CLUSTER.defaultBlockState();
+	static final BlockState END_ROD = Blocks.END_ROD.defaultBlockState();
 	static final BlockState BARRIER = Blocks.BARRIER.defaultBlockState();
 	static final BlockState BRICK_WALL = Blocks.END_STONE_BRICK_WALL.defaultBlockState();
 	static final BlockState COBBLE = Blocks.COBBLESTONE.defaultBlockState();
@@ -30,6 +37,8 @@ final class CastleBlocks {
 	static final BlockState BARS = Blocks.IRON_BARS.defaultBlockState();
 	static final BlockState PANE = Blocks.GLASS_PANE.defaultBlockState();
 	static final BlockState STAINED_PANE = Blocks.STAINED_GLASS_PANE.purple().defaultBlockState();
+	static final BlockState PURPLE_GLASS = Blocks.STAINED_GLASS.purple().defaultBlockState();
+	static final BlockState MAGENTA_PANE = Blocks.STAINED_GLASS_PANE.magenta().defaultBlockState();
 	static final BlockState CHAIN = Blocks.IRON_CHAIN.defaultBlockState();
 	static final BlockState PLANKS = Blocks.SPRUCE_PLANKS.defaultBlockState();
 	static final BlockState DARK_PLANKS = Blocks.DARK_OAK_PLANKS.defaultBlockState();
@@ -65,5 +74,13 @@ final class CastleBlocks {
 
 	static BlockState chest(final Direction facing, final ChestType type) {
 		return Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing).setValue(ChestBlock.TYPE, type);
+	}
+
+	static BlockState endRod(final Direction facing) {
+		return END_ROD.setValue(EndRodBlock.FACING, facing);
+	}
+
+	static BlockState amethystCluster(final Direction facing) {
+		return AMETHYST_CLUSTER.setValue(AmethystClusterBlock.FACING, facing);
 	}
 }

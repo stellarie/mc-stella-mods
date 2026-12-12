@@ -44,7 +44,8 @@
 			"com.stella.end.DragonRoostGameTest",
 			"com.stella.end.DragonCrystalGameTest",
 			"com.stella.end.DragonDeathGameTest",
-			"com.stella.end.UltimateGearGameTest"
+			"com.stella.end.UltimateGearGameTest",
+			"com.stella.end.FracturedCitadelGameTest"
 		],
 		"main": [
 			"com.stella.end.EndGameTestInit"

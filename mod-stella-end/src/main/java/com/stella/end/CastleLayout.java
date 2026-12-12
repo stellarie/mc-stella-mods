@@ -65,6 +65,7 @@ public final class CastleLayout {
 	private final List<FloorPlan> floors;
 	private final RestPlan rest;
 	private final RoofPlan roof;
+	private final List<int[]> chambers = new ArrayList<>();
 
 	CastleLayout(final long seed, final List<FloorPlan> floors, final RestPlan rest, final RoofPlan roof) {
 		this.seed = seed;
@@ -81,7 +82,17 @@ public final class CastleLayout {
 		floors.add(middle(seed));
 		floors.add(upper(seed));
 		floors.add(hall(seed));
-		return new CastleLayout(seed, List.copyOf(floors), restPlan(), roofPlan(seed));
+		CastleLayout layout = new CastleLayout(seed, List.copyOf(floors), restPlan(), roofPlan(seed));
+		CitadelChambers.planChambers(layout);
+		return layout;
+	}
+
+	void addChamber(final int floor, final int x0, final int z0) {
+		chambers.add(new int[] {floor, x0, z0});
+	}
+
+	List<int[]> chambers() {
+		return Collections.unmodifiableList(chambers);
 	}
 
 	/** The block of the middle step of the flight into the arena, in the world of the real castle. Reaching it wakes the Sovereign. */
@@ -1166,7 +1177,7 @@ public final class CastleLayout {
 			this.chests = chests;
 			this.landingX = landingX;
 			this.landingZ = landingZ;
-			this.spawnCells = spawnCells;
+			this.spawnCells = new ArrayList<>(spawnCells);
 			this.props = props;
 			this.candles = candles;
 			this.edges = edges;
@@ -1179,6 +1190,11 @@ public final class CastleLayout {
 
 		public byte kind(final int x, final int z) {
 			return cells[x * EndCastle.SIZE + z];
+		}
+
+		void openChamberVoid(final int x, final int z) {
+			cells[x * EndCastle.SIZE + z] = VOID;
+			spawnCells.removeIf(cell -> cell[0] == x && cell[1] == z);
 		}
 
 		/** The id, from 1, of the room an open cell belongs to; 0 for a wall, a door, a void and the courtyard ground. */

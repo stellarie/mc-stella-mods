@@ -37,6 +37,7 @@ final class CastleDecor {
 		railings(site);
 		hall(site, site.layout.floor(EndCastle.FLOORS), site.random(106));
 		stairwork(site);
+		CitadelFacade.build(site);
 	}
 
 	// -- Windows -------------------------------------------------------------------------------------------------------
@@ -57,16 +58,10 @@ final class CastleDecor {
 		int from = 3;
 		int to = SIZE - 4;
 		if (floor == 5) {
-			line(site, plan, false, 0, 9, SIZE - 10, y0, y1, 6);
-			line(site, plan, false, SIZE - 1, 9, SIZE - 10, y0, y1, 6);
 			line(site, plan, true, 6, from, to, y0, y1, 6);
 			line(site, plan, true, 25, from, to, y0, y1, 6);
 			return;
 		}
-		line(site, plan, true, 0, from, to, y0, y1, 6);
-		line(site, plan, true, SIZE - 1, from, to, y0, y1, 6);
-		line(site, plan, false, 0, from, to, y0, y1, 6);
-		line(site, plan, false, SIZE - 1, from, to, y0, y1, 6);
 		if (floor == 2 || floor == 3) {
 			CastleLayout.Rect court = CastleLayout.COURTYARD;
 			line(site, plan, true, court.x0() - 1, court.z0(), court.z1(), y0, y1, 4);

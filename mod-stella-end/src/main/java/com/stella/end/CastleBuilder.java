@@ -23,6 +23,7 @@ public final class CastleBuilder {
 		CastleCrown.build(site);
 		CastleYard.build(site);
 		CastleDecor.build(site);
+		CitadelChambers.build(site);
 		CastleTreasure.place(site);
 		site.relink();
 	}

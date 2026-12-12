@@ -93,8 +93,10 @@ final class CastleKeep {
 				}
 				BlockState wall = wallState(plan.number(), x, z);
 				int from = kind == CastleLayout.DOOR ? slab + CastleLayout.DOOR_HEIGHT + 1 : slab + 1;
+				boolean obsidianCornerBase = plan.number() == 1 && onCorner(x, z);
 				for (int y = from; y <= slab + TOP; y++) {
-					site.put(x, y, z, wall);
+					BlockState state = obsidianCornerBase && y <= slab + 3 ? CastleBlocks.OBSIDIAN : wall;
+					site.put(x, y, z, state);
 				}
 				if (kind == CastleLayout.DOOR && isBarrier(plan, x, z)) {
 					for (int y = slab + 1; y <= slab + CastleLayout.DOOR_HEIGHT; y++) {
