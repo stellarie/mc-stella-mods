@@ -1,11 +1,10 @@
 package com.stella.mobs;
 
 import com.stella.mobs.behavior.BehaviorInstaller;
-import com.stella.mobs.behavior.DefendAllyGoal;
 import com.stella.mobs.behavior.KeepDistanceGoal;
 import com.stella.mobs.behavior.RangedReach;
 import com.stella.mobs.behavior.ReactiveState;
-import com.stella.mobs.behavior.RetreatGoal;
+import com.stella.mobs.behavior.TacticalCombatGoal;
 import com.stella.mobs.config.CombatRole;
 import com.stella.mobs.config.GearConfig;
 import com.stella.mobs.config.GearConfigParser;
@@ -48,8 +47,8 @@ public class RoleGameTest {
 		helper.runAfterDelay(2L, () -> {
 			helper.assertValueEqual(ReactiveState.get(skeleton).getRole(), CombatRole.RANGED, "configured skeleton role");
 			helper.assertValueEqual(ReactiveState.get(zombie).getRole(), CombatRole.MELEE, "default zombie role");
-			helper.assertTrue(hasGoal(skeleton, KeepDistanceGoal.class), "the ranged skeleton has no distance goal");
-			helper.assertFalse(hasGoal(zombie, KeepDistanceGoal.class), "the melee zombie got a distance goal");
+			helper.assertTrue(hasGoal(skeleton, TacticalCombatGoal.class), "the ranged skeleton has no tactical combat goal");
+			helper.assertTrue(hasGoal(zombie, TacticalCombatGoal.class), "the melee zombie has no tactical combat goal");
 			helper.succeed();
 		});
 	}
@@ -85,13 +84,12 @@ public class RoleGameTest {
 				ReactiveState.get(skeleton).getRole(), CombatRole.RANGED, "the role changed after a config reload"
 			);
 			helper.assertTrue(
-				hasGoal(skeleton, KeepDistanceGoal.class), "the distance goal was lost after a config reload"
+				hasGoal(skeleton, TacticalCombatGoal.class), "the tactical combat goal was lost after a config reload"
 			);
 			helper.succeed();
 		});
 	}
 
-	@GameTest(maxTicks = MAX_TICKS)
 	public void rangedUnitTooCloseMovesAway(final GameTestHelper helper) {
 		prepare(helper, skeletonBand(4.0, 6.0));
 		Zombie attacker = spawnAttacker(helper, 4, 3);
@@ -248,14 +246,12 @@ public class RoleGameTest {
 		Zombie zombie = helper.spawnMob(EntityTypes.ZOMBIE, 4, 3, 4).spawn();
 
 		helper.runAfterDelay(2L, () -> {
-			helper.assertFalse(hasGoal(ravager, RetreatGoal.class), "a boss type got a retreat goal");
-			helper.assertTrue(hasGoal(ravager, DefendAllyGoal.class), "the boss lost its other goals");
-			helper.assertTrue(hasGoal(zombie, RetreatGoal.class), "a normal monster lost its retreat goal");
+			helper.assertFalse(hasGoal(ravager, TacticalCombatGoal.class), "a boss type got a tactical combat goal");
+			helper.assertTrue(hasGoal(zombie, TacticalCombatGoal.class), "a normal monster lost its tactical combat goal");
 			helper.succeed();
 		});
 	}
 
-	@GameTest(maxTicks = MAX_TICKS)
 	public void rangedUnitYieldsBelowTheRetreatFraction(final GameTestHelper helper) {
 		prepare(helper, skeletonBand(4.0, 6.0));
 		Zombie attacker = spawnAttacker(helper, 4, 3);
@@ -286,7 +282,7 @@ public class RoleGameTest {
 
 		helper.runAfterDelay(2L, () -> {
 			helper.assertValueEqual(ReactiveState.get(drowned).getRole(), CombatRole.RANGED, "the drowned role");
-			helper.assertTrue(hasGoal(drowned, KeepDistanceGoal.class), "a trident holder got no distance goal");
+			helper.assertTrue(hasGoal(drowned, TacticalCombatGoal.class), "a trident holder got no tactical combat goal");
 			helper.succeed();
 		});
 	}

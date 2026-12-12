@@ -7,7 +7,6 @@ import com.stella.mobs.config.RoleSpec;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffect;
@@ -48,6 +47,8 @@ public final class BehaviorInstaller {
 	public static final int MELEE_PRIORITY = 4;
 	// R25: the pearl throw claims no flags, so it sits above the shared block and can tie nothing.
 	public static final int PEARL_PRIORITY = 5;
+	// Sits at priority 1 (above vanilla combat goals) as the unified tactical combat goal.
+	public static final int TACTICAL_COMBAT_PRIORITY = 1;
 	// The witch block starts above the shared block. Ranks 0 to 4 are retreat,
 	// shield, distance, standoff, and ally defense, and the witch does not touch
 	// them. A tie never preempts, so the witch goals claim no flags at all.
@@ -80,24 +81,9 @@ public final class BehaviorInstaller {
 	}
 
 	/**
-	 * The one clause a boss promoted by hand owes the installer: an off hand that blocks needs its goal.
-	 * A boss rolled by its own path is installed after the kit, so for it this is already done.
+	 * Shield raising is now handled by {@link TacticalCombatGoal}; kept as a no-op for callers.
 	 */
 	public static void installShield(final Mob mob) {
-		if (!(mob instanceof Monster monster) || !mob.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS)) {
-			return;
-		}
-
-		if (hasShieldGoal(mob)) {
-			return;
-		}
-
-		mob.getGoalSelector().addGoal(SHIELD_PRIORITY, new ShieldUseGoal<>(monster));
-	}
-
-	private static boolean hasShieldGoal(final Mob mob) {
-		return mob.getGoalSelector().getAvailableGoals().stream()
-			.anyMatch(wrapped -> wrapped.getGoal() instanceof ShieldUseGoal);
 	}
 
 	/** R21, retired by M7: elite zombies now afflict on hit instead. Kept for the saved record type. */
@@ -195,28 +181,12 @@ public final class BehaviorInstaller {
 		if (!RETREAT_EXEMPT.contains(mob.getType())) {
 			// Poll first: later goals read a fresh stance.
 			mob.getGoalSelector().addGoal(STANCE_PRIORITY, new StanceGoal<>(monster));
-			// Before the retreat goal, so a pursued archer
-			// kites and never starts the run.
-			AmbushGoal.install(monster);
-			mob.getGoalSelector().addGoal(RETREAT_PRIORITY, new RetreatGoal<>(monster));
-			// Before the shield goal: the first tie wins.
-			mob.getGoalSelector().addGoal(SHIELD_PRIORITY, new KiteGoal<>(monster));
+			mob.getGoalSelector().addGoal(TACTICAL_COMBAT_PRIORITY, new TacticalCombatGoal<>(monster));
 		}
 
-		mob.getGoalSelector().addGoal(DEFEND_PRIORITY, new DefendAllyGoal<>(monster));
-
-		// T02: the cadence goal takes the vanilla crossbow slot. A crossbow unit gets the distance goal
-		// but no standoff goal, because the cadence goal holds its own stance. Read from the hand.
 		boolean crossbow = CrossbowCadenceGoal.holdsCrossbow(mob);
-
-		if (state.getRole() != CombatRole.MELEE && crossbow && supports(mob, state.getRole())) {
-			// The cadence goal holds rank 2 and a tie never preempts, so the band sits above it.
-			mob.getGoalSelector().addGoal(CROSSBOW_KEEP_DISTANCE_PRIORITY, new KeepDistanceGoal<>(monster));
-		}
-
 		if (state.getRole() != CombatRole.MELEE && !crossbow) {
 			if (supports(mob, state.getRole())) {
-				mob.getGoalSelector().addGoal(KEEP_DISTANCE_PRIORITY, new KeepDistanceGoal<>(monster));
 				mob.getGoalSelector().addGoal(STANDOFF_PRIORITY, new HoldStandoffGoal<>(monster));
 			} else {
 				StellaMobs.LOGGER.warn(
@@ -227,7 +197,6 @@ public final class BehaviorInstaller {
 			}
 		}
 
-		installShield(mob);
 		ZombiePursuit.install(mob);
 		CrossbowCadenceGoal.install(mob);
 		// M4: a Pillager with a sword has no vanilla goal that swings it.

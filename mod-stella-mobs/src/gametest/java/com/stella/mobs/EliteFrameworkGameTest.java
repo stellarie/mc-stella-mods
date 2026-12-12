@@ -4,7 +4,7 @@ import com.stella.mobs.behavior.Elite;
 import com.stella.mobs.behavior.EliteState;
 import com.stella.mobs.behavior.EscortSquad;
 import com.stella.mobs.behavior.FollowAllyGoal;
-import com.stella.mobs.behavior.RetreatGoal;
+import com.stella.mobs.behavior.TacticalCombatGoal;
 import com.stella.mobs.behavior.WitchElite;
 import com.stella.mobs.config.GearConfig;
 import com.stella.mobs.config.GearConfigParser;
@@ -213,7 +213,7 @@ public class EliteFrameworkGameTest {
 			Zombie escort = escorts.getFirst();
 			// The escort must be a fully installed mob, not a bare summon.
 			boolean installed = escort.getGoalSelector().getAvailableGoals().stream()
-				.anyMatch(wrapped -> wrapped.getGoal() instanceof RetreatGoal);
+				.anyMatch(wrapped -> wrapped.getGoal() instanceof TacticalCombatGoal);
 			// The guard is exercised directly too: the same call
 			// the load hook makes, on a real escort, at a chance of 1.0.
 			Elite.rollAtSpawn(escort, helper.getLevel(), 1.0, true);
