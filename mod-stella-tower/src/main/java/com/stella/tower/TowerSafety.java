@@ -72,7 +72,11 @@ public final class TowerSafety {
 		BlockPos origin = TowerLayout.origin(floor);
 		LOOKUPS++;
 		// Answered from the plan without loading a chunk: the plan's markers may lie in a chunk that is not loaded.
-		boolean answer = TowerPlan.atQuiet(tower, floor).inSafeZone(at.getX() - origin.getX(), at.getY() - origin.getY(), at.getZ() - origin.getZ());
+		TowerPlan plan = TowerPlan.atQuiet(tower, floor);
+		int lx = at.getX() - origin.getX();
+		int ly = at.getY() - origin.getY();
+		int lz = at.getZ() - origin.getZ();
+		boolean answer = plan.inSafeZone(lx, ly, lz) || inForecourt(plan, lx, ly, lz);
 		SHELTER.put(player.getUUID(), new Shelter(tick, at.immutable(), answer));
 		return answer;
 	}
@@ -117,19 +121,13 @@ public final class TowerSafety {
 	/** One sweep of a floor: the mobs in its zones sent out, and the players in them let be. */
 	static void sweep(final ServerLevel tower, final int floor) {
 		TowerPlan plan = TowerPlan.at(tower, floor);
+		int now = tower.getServer().getTickCount();
 		for (TowerMaze.Zone zone : plan.safeZones()) {
-			AABB box = zoneBox(plan, zone);
-			int now = tower.getServer().getTickCount();
-			for (Mob mob : tower.getEntitiesOfClass(Mob.class, box.inflate(SEARCH), TowerSafety::keptOut)) {
-				if (!mob.isAlive()) {
-					continue;
-				}
-				if (touchesZone(plan, mob.getBoundingBox())) {
-					eject(tower, plan, mob, OUTSIDE.get(mob.getUUID()), now);
-				} else {
-					OUTSIDE.put(mob.getUUID(), new Sighting(mob.position(), now, mob.onGround()));
-				}
-			}
+			sweepBox(tower, plan, zoneBox(plan, zone), now);
+		}
+		AABB forecourt = forecourtBox(plan);
+		if (forecourt != null) {
+			sweepBox(tower, plan, forecourt, now);
 		}
 		Set<UUID> shelter = new LinkedHashSet<>();
 		for (ServerPlayer player : TowerMobs.playersOn(tower, floor)) {
@@ -140,6 +138,19 @@ public final class TowerSafety {
 		if (!shelter.isEmpty()) {
 			for (Mob mob : tower.getEntitiesOfClass(Mob.class, TowerMobs.room(floor))) {
 				calm(mob, shelter);
+			}
+		}
+	}
+
+	private static void sweepBox(final ServerLevel tower, final TowerPlan plan, final AABB box, final int now) {
+		for (Mob mob : tower.getEntitiesOfClass(Mob.class, box.inflate(SEARCH), TowerSafety::keptOut)) {
+			if (!mob.isAlive()) {
+				continue;
+			}
+			if (touchesZone(plan, mob.getBoundingBox())) {
+				eject(tower, plan, mob, OUTSIDE.get(mob.getUUID()), now);
+			} else {
+				OUTSIDE.put(mob.getUUID(), new Sighting(mob.position(), now, mob.onGround()));
 			}
 		}
 	}
@@ -156,13 +167,35 @@ public final class TowerSafety {
 			o.getX() + zone.x() + TowerMaze.SAFE, o.getY() + zone.top(), o.getZ() + zone.z() + TowerMaze.SAFE);
 	}
 
+	/** Whether local coordinates relative to plan.origin() and TowerLayout.BASE_Y lie in the protected forecourt or hub doorway. */
+	static boolean inForecourt(final TowerPlan plan, final int x, final int y, final int z) {
+		BiomeGen.Forecourt fc = BiomeGen.forecourt(plan);
+		return fc != null && fc.containsProtected(x, z) && y >= 0 && y < TowerLayout.ROOM_HEIGHT;
+	}
+
+	private static @Nullable AABB forecourtBox(final TowerPlan plan) {
+		BiomeGen.Forecourt fc = BiomeGen.forecourt(plan);
+		if (fc == null) {
+			return null;
+		}
+		BlockPos o = plan.origin();
+		return new AABB(o.getX() + fc.safetyX0(), o.getY() - 1, o.getZ() + fc.z0(),
+			o.getX() + fc.safetyX1() + 1, o.getY() + TowerLayout.ROOM_HEIGHT, o.getZ() + fc.z1() + 1);
+	}
+
+	/** Whether a body's bounding box intersects the floor's protected forecourt. */
+	static boolean touchesForecourt(final TowerPlan plan, final AABB body) {
+		AABB box = forecourtBox(plan);
+		return box != null && body.intersects(box);
+	}
+
 	static boolean touchesZone(final TowerPlan plan, final AABB body) {
 		for (TowerMaze.Zone zone : plan.safeZones()) {
 			if (body.intersects(zoneBox(plan, zone))) {
 				return true;
 			}
 		}
-		return false;
+		return touchesForecourt(plan, body);
 	}
 
 	/**

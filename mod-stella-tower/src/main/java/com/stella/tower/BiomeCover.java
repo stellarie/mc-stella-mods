@@ -69,12 +69,12 @@ final class BiomeCover {
 		}
 		java.util.Arrays.sort(kinds);
 		List<int[]> sites = new ArrayList<>();
-		for (int kind : kinds) {
-			site(w, sites, kind);
+		for (int i = 0; i < kinds.length; i++) {
+			site(w, sites, kinds[i], i, kinds.length);
 		}
 		// A crowded floor falls back on walls, the least to fit.
 		for (int tries = 0; sites.size() < w.n(LEAST) && tries < 30 + 3 * w.n(LEAST); tries++) {
-			site(w, sites, WALL);
+			site(w, sites, WALL, tries, Math.max(1, w.n(LEAST)));
 		}
 		w.relax(true);
 		for (int[] site : sites) {
@@ -87,8 +87,8 @@ final class BiomeCover {
 		}
 	}
 
-	/** Draws a piece's footprint, finds it a site on gentle ground clear of the rest, and levels and claims it. */
-	private static void site(final BiomeGen.Work w, final List<int[]> sites, final int kind) {
+	/** Draws a piece's footprint, finds it a staggered sightline-break site on gentle ground clear of the rest, and levels and claims it. */
+	private static void site(final BiomeGen.Work w, final List<int[]> sites, final int kind, final int slot, final int total) {
 		Random r = w.random;
 		int fw;
 		int fl;
@@ -106,18 +106,70 @@ final class BiomeCover {
 			}
 			default -> {
 				int length = 8 + r.nextInt(9);
-				boolean alongX = r.nextBoolean();
+				// Prefer cross-axis walls to break long sightlines between arrival and portal.
+				boolean alongX = r.nextInt(4) == 0;
 				fw = alongX ? length : 3;
 				fl = alongX ? 3 : length;
 			}
 		}
-		int[] spot = find(w, sites, fw, fl);
+		int[] spot = findStaggered(w, sites, fw, fl, slot, total);
+		if (spot == null) {
+			spot = find(w, sites, fw, fl);
+		}
 		if (spot == null) {
 			return;
 		}
 		w.flatten(spot[0], spot[1], fw, fl, (byte) 4);
 		w.claim(spot[0], spot[1], fw, fl);
 		sites.add(new int[] {kind, spot[0], spot[1], fw, fl, aux});
+	}
+
+	/** Tries to place a cover piece in a staggered lateral band along the floor to break sightlines before falling back to general search. */
+	private static int[] findStaggered(final BiomeGen.Work w, final List<int[]> sites, final int fw, final int fl, final int slot, final int total) {
+		int bands = Math.max(2, Math.min(4, total / 2));
+		int band = slot % bands;
+		int usableX = Math.max(1, w.sx - fw - 6);
+		int bandStart = 3 + usableX * band / bands;
+		int bandSpan = Math.max(1, usableX / bands);
+		boolean upperZ = (slot % 2) == 0;
+		int usableZ = Math.max(1, w.sz - fl - 6);
+		int zStart = upperZ ? 3 : 3 + usableZ / 2;
+		int zSpan = Math.max(1, usableZ / 2);
+		int[] gentle = null;
+		for (int i = 0; i < 60; i++) {
+			int x0 = Math.min(w.sx - fw - 3, bandStart + w.random.nextInt(bandSpan));
+			int z0 = Math.min(w.sz - fl - 3, zStart + w.random.nextInt(zSpan));
+			if (!w.rectFree(x0, z0, fw, fl, 2)) {
+				continue;
+			}
+			double cx = x0 + fw / 2.0;
+			double cz = z0 + fl / 2.0;
+			if (Math.hypot(cx - w.ax, cz - w.az) < FROM_ARRIVAL) {
+				continue;
+			}
+			boolean apart = true;
+			for (int[] s : sites) {
+				apart &= Math.hypot(cx - (s[1] + s[3] / 2.0), cz - (s[2] + s[4] / 2.0)) >= APART;
+			}
+			if (!apart) {
+				continue;
+			}
+			int low = Integer.MAX_VALUE;
+			int high = Integer.MIN_VALUE;
+			for (int x = x0; x < x0 + fw; x++) {
+				for (int z = z0; z < z0 + fl; z++) {
+					low = Math.min(low, w.h[x][z]);
+					high = Math.max(high, w.h[x][z]);
+				}
+			}
+			if (high - low <= 1) {
+				return new int[] {x0, z0};
+			}
+			if (high - low == 2 && gentle == null) {
+				gentle = new int[] {x0, z0};
+			}
+		}
+		return gentle;
 	}
 
 	/** A corner for a footprint where the ground is level to a block, clear of the rest and of the arrival; null if none. */

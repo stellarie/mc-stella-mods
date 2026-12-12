@@ -78,7 +78,12 @@
 			"com.stella.tower.TowerMerchantGameTest",
 			"com.stella.tower.MerchantGoodsGameTest",
 			"com.stella.tower.DescriptionWidthGameTest",
-			"com.stella.tower.RuneShardsGameTest"
+			"com.stella.tower.RuneShardsGameTest",
+			"com.stella.tower.TowerWaveArrivalGameTest",
+			"com.stella.tower.TowerWaveBudgetGameTest",
+			"com.stella.tower.TowerWaveContentGameTest",
+			"com.stella.tower.TowerWaveCastleGameTest",
+			"com.stella.tower.TowerWaveColosseumGameTest"
 		]
 	},
 	"mixins": [

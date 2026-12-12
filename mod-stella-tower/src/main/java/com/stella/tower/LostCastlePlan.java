@@ -288,7 +288,7 @@ public record LostCastlePlan(int floors, int drop, List<Level> levels, Vault vau
 		final @Nullable Stair exit, final @Nullable Stair arrival, final Vault vault, final RandomSource rng) {
 		boolean top = index == 0;
 		boolean bottom = index == floors - 1;
-		Work w = new Work(new Random(rng.nextLong()));
+		Work w = new Work(new Random(rng.nextLong()), index, floors);
 		if (top) {
 			// The entrance stair lands on the south side; the strip it climbs along is a ramp, not floor.
 			int landing = Math.min(LostCastleGrid.IN_HIGH, LostCastleGrid.ENTRY_Z + drop + 1);
@@ -302,6 +302,7 @@ public record LostCastlePlan(int floors, int drop, List<Level> levels, Vault vau
 		}
 		if (exit != null) {
 			band(w, exit, true);
+			w.exit(exit);
 			w.key(exit.xAt(0), exit.z0());
 		}
 		if (bottom) {

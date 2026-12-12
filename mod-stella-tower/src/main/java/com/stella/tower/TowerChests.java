@@ -51,6 +51,15 @@ public final class TowerChests {
 	public static final int ENCHANT_MAX = 30;
 	/** The floor at which the table power reaches {@link #ENCHANT_MAX}. */
 	public static final int ENCHANT_MAX_FLOOR = 50;
+	/** Floor where the first loot-weight band shift begins (floors 10-24). */
+	static final int BAND_MID_FLOOR = 10;
+	/** Floor where the second loot-weight band shift begins (floors 25-49). */
+	static final int BAND_HIGH_FLOOR = 25;
+	/** Floor where the final loot-weight band shift begins (floors 50+). */
+	static final int BAND_DEEP_FLOOR = 50;
+	private static final int[] DIAMOND_GEAR_BONUS = {0, 40, 80, 120};
+	private static final int[] NETHERITE_GEAR_BONUS = {0, 5, 15, 35};
+	private static final int[] ANCIENT_DEBRIS_BONUS = {0, 10, 25, 50};
 	/** The spells mod's id, by name only. */
 	public static final String SPELLS_NAMESPACE = "mod-stella-spells";
 	/** The spells mod's return scroll. */
@@ -239,21 +248,51 @@ public final class TowerChests {
 	/** Rerolls a roll may make when its category's item is absent, before it gives up and finds nothing. */
 	private static final int REROLLS = 32;
 
+	private static int bandFor(final int floor) {
+		if (floor >= BAND_DEEP_FLOOR) {
+			return 3;
+		}
+		if (floor >= BAND_HIGH_FLOOR) {
+			return 2;
+		}
+		if (floor >= BAND_MID_FLOOR) {
+			return 1;
+		}
+		return 0;
+	}
+
+	/** The category's roll weight out of {@link #TOTAL_WEIGHT} on {@code floor}. */
+	static int weightFor(final Category category, final int floor) {
+		return weightForBand(category, bandFor(floor));
+	}
+
+	private static int weightForBand(final Category category, final int band) {
+		return switch (category) {
+			case DIAMOND_GEAR -> category.weight + DIAMOND_GEAR_BONUS[band];
+			case NETHERITE_GEAR -> category.weight + NETHERITE_GEAR_BONUS[band];
+			case ANCIENT_DEBRIS -> category.weight + ANCIENT_DEBRIS_BONUS[band];
+			case NOTHING -> category.weight - (DIAMOND_GEAR_BONUS[band] + NETHERITE_GEAR_BONUS[band] + ANCIENT_DEBRIS_BONUS[band]);
+			default -> category.weight;
+		};
+	}
+
 	/**
 	 * One roll: the category by weight, and its item. A category with no item to give (the spells mod is
 	 * absent) is rolled again, so the other categories keep more than their stated share only then; with the
 	 * mod present the stated rates hold. NOTHING is the result if every reroll fails.
 	 */
 	public static Draw roll(final ServerLevel level, final int floor, final RandomSource random) {
+		int band = bandFor(floor);
 		for (int attempt = 0; attempt < REROLLS; attempt++) {
 			Category chosen = Category.NOTHING;
 			int pick = random.nextInt(TOTAL_WEIGHT);
 			for (Category category : Category.values()) {
-				if (pick < category.weight) {
+				int weight = weightForBand(category, band);
+				if (pick < weight) {
 					chosen = category;
 					break;
 				}
-				pick -= category.weight;
+				pick -= weight;
 			}
 			ItemStack stack = stackFor(level, chosen, floor, random);
 			if (!stack.isEmpty() || chosen == Category.NOTHING) {

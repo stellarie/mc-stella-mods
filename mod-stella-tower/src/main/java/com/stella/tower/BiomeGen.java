@@ -58,8 +58,72 @@ final class BiomeGen {
 	static final int HUB_HEIGHT = 6;
 	/** The height of the wall lamps, over the feet. */
 	private static final int HUB_LAMP_Y = 2;
+	/** Protected forecourt outside the hub door: six blocks deep, three-block-wide passage, minimum three-block lateral offset. */
+	static final int FORECOURT_DEPTH = 6;
+	static final int PASSAGE_WIDTH = 3;
+	static final int SCREEN_OFFSET = 3;
+	static final int SCREEN_HEIGHT = 3;
 	/** A column of the hub, its wall included: nothing a feature sets down stands in it, and the road does not cross it. */
 	private static final byte HUB_KEEP = 5;
+	/** A column of the protected forecourt outside the hub door. */
+	private static final byte FORECOURT_KEEP = 6;
+
+	/** The protected forecourt footprint outside a hubbed floor's door, shared between generation and runtime safety. */
+	record Forecourt(int x0, int x1, int z0, int z1, int toward, int screenX, int passageZ, int doorX) {
+		boolean contains(final int x, final int z) {
+			return x >= this.x0 && x <= this.x1 && z >= this.z0 && z <= this.z1;
+		}
+
+		int safetyX0() {
+			return Math.min(this.x0, this.doorX);
+		}
+
+		int safetyX1() {
+			return Math.max(this.x1, this.doorX);
+		}
+
+		boolean containsProtected(final int x, final int z) {
+			return x >= safetyX0() && x <= safetyX1() && z >= this.z0 && z <= this.z1;
+		}
+
+		boolean inPassage(final int z) {
+			return Math.abs(z - this.passageZ) <= PASSAGE_WIDTH / 2;
+		}
+
+		boolean isScreen(final int x, final int z) {
+			return x == this.screenX && z >= this.z0 && z <= this.z1 && !inPassage(z);
+		}
+	}
+
+	/** Derives the forecourt footprint for a hubbed biome floor plan, or null for non-hubbed / Great Hall floors. */
+	static Forecourt forecourt(final TowerPlan plan) {
+		if (!plan.isBiome() || plan.biome().biome() == FloorBiome.GREAT_HALL || plan.safeZones().isEmpty()) {
+			return null;
+		}
+		TowerMaze.Zone zone = plan.safeZones().get(0);
+		int toward = plan.portalFacing() != 0 ? -plan.portalFacing() : (plan.portalX() >= plan.arrivalX() ? 1 : -1);
+		return forecourt(zone.x(), zone.z(), toward, plan.width(), plan.depth());
+	}
+
+	/** Shared forecourt footprint calculation clamped inside the playable interior [1, size - 2]. */
+	static Forecourt forecourt(final int hubX, final int hubZ, final int toward, final int width, final int depth) {
+		int doorX = toward == 1 ? hubX + HUB : hubX - 1;
+		int rawX0 = toward == 1 ? doorX + 1 : doorX - FORECOURT_DEPTH;
+		int rawX1 = toward == 1 ? doorX + FORECOURT_DEPTH : doorX - 1;
+		int x0 = Math.max(1, Math.min(width - 2, rawX0));
+		int x1 = Math.max(1, Math.min(width - 2, rawX1));
+		if (x0 > x1) {
+			return null;
+		}
+		int z0 = Math.max(1, hubZ - 1);
+		int z1 = Math.min(depth - 2, hubZ + HUB);
+		int az = hubZ + HUB / 2;
+		int side = az > depth / 2 ? -1 : 1;
+		int half = PASSAGE_WIDTH / 2;
+		int passageZ = Math.max(z0 + half, Math.min(z1 - half, az + side * SCREEN_OFFSET));
+		int screenX = toward == 1 ? x1 : x0;
+		return new Forecourt(x0, x1, z0, z1, toward, screenX, passageZ, doorX);
+	}
 
 	private BiomeGen() {
 	}
@@ -101,7 +165,7 @@ final class BiomeGen {
 			if (biome.openRoof()) {
 				// A larger floor may take a layout; it is laid first, then the cover, then the biome's own features grow round both.
 				w.layout = BiomeLayout.of(seed, floor, biome, size);
-				if (w.layout != BiomeLayout.STANDARD && !BiomeLayouts.place(w)) {
+				if (!BiomeLayouts.place(w)) {
 					return null;
 				}
 				// The cover is set down before the features, so they grow round it. A draw too crowded for it is drawn again.
@@ -235,6 +299,7 @@ final class BiomeGen {
 		int hubX;
 		int hubZ;
 		int toward;
+		Forecourt forecourt;
 		final int steps;
 		int boxX0;
 		int boxX1;
@@ -400,6 +465,7 @@ final class BiomeGen {
 			// The arrival stands three blocks from the hub's back wall, on the line of its door.
 			this.ax = this.toward == 1 ? this.hubX + 3 : this.hubX + 4;
 			this.az = this.hubZ + HUB / 2;
+			this.forecourt = this.hubbed ? forecourt(this.hubX, this.hubZ, this.toward, this.sx, this.sz) : null;
 			this.foot = this.px + this.facing * (2 + this.steps);
 			int a = this.px - this.facing * 3;
 			// The guard's yard: level ground past the stair's foot, where an elite or a boss stands.
@@ -546,6 +612,13 @@ final class BiomeGen {
 					this.h[x][z] = 0;
 				}
 			}
+			if (this.forecourt != null) {
+				for (int x = this.forecourt.x0(); x <= this.forecourt.x1(); x++) {
+					for (int z = this.forecourt.z0(); z <= this.forecourt.z1(); z++) {
+						this.h[x][z] = 0;
+					}
+				}
+			}
 			relax(false);
 			for (int x = Math.max(0, this.boxX0); x <= Math.min(this.sx - 1, this.boxX1); x++) {
 				for (int z = Math.max(0, this.boxZ0); z <= Math.min(this.sz - 1, this.boxZ1); z++) {
@@ -561,6 +634,17 @@ final class BiomeGen {
 					this.keep[x][z] = this.hubbed ? HUB_KEEP : 3;
 					this.water[x][z] = false;
 					clearAbove(x, z, 0, TowerLayout.ROOM_HEIGHT);
+				}
+			}
+			if (this.forecourt != null) {
+				for (int x = this.forecourt.x0(); x <= this.forecourt.x1(); x++) {
+					for (int z = this.forecourt.z0(); z <= this.forecourt.z1(); z++) {
+						this.h[x][z] = 0;
+						this.keep[x][z] = FORECOURT_KEEP;
+						this.water[x][z] = false;
+						this.lava[x][z] = false;
+						clearAbove(x, z, 0, TowerLayout.ROOM_HEIGHT);
+					}
 				}
 			}
 		}
@@ -683,6 +767,42 @@ final class BiomeGen {
 			put(doorX(), 0, this.az, BiomeBlocks.doorLower(face));
 			put(doorX(), 1, this.az, BiomeBlocks.doorUpper(face));
 			this.tall[doorX()][this.az] = false;
+			finishForecourt();
+		}
+
+		/** Levels, clears, lights and screens the protected forecourt outside the hub door. */
+		void finishForecourt() {
+			if (this.forecourt == null) {
+				return;
+			}
+			for (int x = this.forecourt.x0(); x <= this.forecourt.x1(); x++) {
+				for (int z = this.forecourt.z0(); z <= this.forecourt.z1(); z++) {
+					clearAbove(x, z, 0, TowerLayout.ROOM_HEIGHT);
+					this.h[x][z] = 0;
+					this.water[x][z] = false;
+					this.lava[x][z] = false;
+					this.used[x][z] = true;
+					this.keep[x][z] = FORECOURT_KEEP;
+					if (this.ceil != null) {
+						this.ceil[x][z] = (short) Math.max(this.ceil[x][z], HUB_HEIGHT + 1);
+						if (this.rockMask != null) {
+							this.rockMask[x][z] = false;
+						}
+					}
+					if (this.forecourt.isScreen(x, z)) {
+						for (int y = 0; y < SCREEN_HEIGHT; y++) {
+							put(x, y, z, BiomeBlocks.DEEPSLATE_BRICKS);
+						}
+						if ((z - this.forecourt.z0()) % 2 == 1) {
+							put(x, HUB_LAMP_Y, z, BiomeBlocks.SEA_LANTERN);
+						}
+						this.tall[x][z] = true;
+					} else {
+						this.surface[x][z] = BiomeBlocks.STONE_BRICKS;
+						this.tall[x][z] = false;
+					}
+				}
+			}
 		}
 
 		// ---- the spine
@@ -692,8 +812,10 @@ final class BiomeGen {
 				this.spine = nave();
 				return;
 			}
-			// The road leaves the hub by its door; it starts two blocks out, so its three blocks of width leave the wall be.
-			int[] from = this.hubbed ? new int[] {doorX() + this.toward * 2, this.az} : new int[] {this.ax, this.az};
+			// The road leaves the forecourt through its offset passage, two blocks past the screen so its three-block width leaves the screen intact.
+			int[] from = this.forecourt != null
+				? new int[] {Math.max(2, Math.min(this.sx - 3, this.forecourt.screenX() + this.toward * 2)), this.forecourt.passageZ()}
+				: this.hubbed ? new int[] {doorX() + this.toward * 2, this.az} : new int[] {this.ax, this.az};
 			int[] to = {this.foot, this.pz};
 			int k = along(3 + this.random.nextInt(3));
 			List<int[]> points = new ArrayList<>();
@@ -762,7 +884,9 @@ final class BiomeGen {
 				for (int[] m : order) {
 					int nx = x + m[0];
 					int nz = z + m[1];
-					if (nx >= 2 && nx <= this.sx - 3 && nz >= 2 && nz <= this.sz - 3 && !this.daisBlock[nx][nz]) {
+					if (nx >= 2 && nx <= this.sx - 3 && nz >= 2 && nz <= this.sz - 3 && !this.daisBlock[nx][nz]
+						&& (this.forecourt == null || !this.forecourt.contains(nx, nz))
+						&& (!this.hubbed || nx < this.hubX - 1 || nx > this.hubX + HUB || nz < this.hubZ - 1 || nz > this.hubZ + HUB)) {
 						x = nx;
 						z = nz;
 						moved = true;
@@ -819,7 +943,7 @@ final class BiomeGen {
 					for (int dz = -1; dz <= 1; dz++) {
 						int a = this.spine.get(i)[0] + dx;
 						int b = this.spine.get(i)[1] + dz;
-						if (in(a, b, 1) && this.keep[a][b] != 2) {
+						if (in(a, b, 1) && this.keep[a][b] != 2 && this.keep[a][b] != HUB_KEEP && this.keep[a][b] != FORECOURT_KEEP) {
 							cell.merge(a * this.sz + b, hs[i], Math::min);
 						}
 					}
@@ -1773,15 +1897,30 @@ final class BiomeGen {
 
 		/** Opens the columns of a three wide corridor from a to b, along x and then along z. */
 		void carve(final boolean[][] open, final int ax, final int az, final int bx, final int bz) {
+			carve(open, ax, az, bx, bz, true);
+		}
+
+		void carve(final boolean[][] open, final int ax, final int az, final int bx, final int bz, final boolean xFirst) {
 			int x = ax;
 			int z = az;
-			while (x != bx) {
-				open3(open, x, z);
-				x += Integer.signum(bx - x);
-			}
-			while (z != bz) {
-				open3(open, x, z);
-				z += Integer.signum(bz - z);
+			if (xFirst) {
+				while (x != bx) {
+					open3(open, x, z);
+					x += Integer.signum(bx - x);
+				}
+				while (z != bz) {
+					open3(open, x, z);
+					z += Integer.signum(bz - z);
+				}
+			} else {
+				while (z != bz) {
+					open3(open, x, z);
+					z += Integer.signum(bz - z);
+				}
+				while (x != bx) {
+					open3(open, x, z);
+					x += Integer.signum(bx - x);
+				}
 			}
 			open3(open, bx, bz);
 		}
@@ -1903,7 +2042,7 @@ final class BiomeGen {
 			int[][] ways = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 			for (int x = 0; x < this.sx; x++) {
 				for (int z = 0; z < this.sz; z++) {
-					if (!open[x][z] || label[x][z] >= 0) {
+					if (!open[x][z] || blockedInCave(x, z) || label[x][z] >= 0) {
 						continue;
 					}
 					List<int[]> cells = new ArrayList<>();
@@ -1916,7 +2055,7 @@ final class BiomeGen {
 						for (int[] way : ways) {
 							int nx = at[0] + way[0];
 							int nz = at[1] + way[1];
-							if (in(nx, nz, 0) && open[nx][nz] && label[nx][nz] < 0) {
+							if (in(nx, nz, 0) && open[nx][nz] && !blockedInCave(nx, nz) && label[nx][nz] < 0) {
 								label[nx][nz] = caves.size();
 								queue.add(new int[] {nx, nz});
 							}
@@ -1943,15 +2082,76 @@ final class BiomeGen {
 				int[] from = cave.get(cave.size() / 2);
 				int[] to = home.get(0);
 				int best = Integer.MAX_VALUE;
+				boolean bestXFirst = true;
+				boolean foundClear = false;
 				for (int[] c : home) {
+					if (this.keep[c[0]][c[1]] == HUB_KEEP || this.keep[c[0]][c[1]] == FORECOURT_KEEP) {
+						continue;
+					}
 					int d = Math.abs(c[0] - from[0]) + Math.abs(c[1] - from[1]);
-					if (d < best) {
+					boolean clearX = !pathBlocked(from[0], from[1], c[0], c[1], true);
+					boolean clearZ = !pathBlocked(from[0], from[1], c[0], c[1], false);
+					boolean clear = clearX || clearZ;
+					if (clear && (!foundClear || d < best)) {
+						foundClear = true;
+						best = d;
+						to = c;
+						bestXFirst = clearX;
+					} else if (!foundClear && d < best) {
 						best = d;
 						to = c;
 					}
 				}
-				carve(open, from[0], from[1], to[0], to[1]);
+				carve(open, from[0], from[1], to[0], to[1], bestXFirst);
 			}
+		}
+
+		private boolean pathBlocked(final int ax, final int az, final int bx, final int bz, final boolean xFirst) {
+			int x = ax;
+			int z = az;
+			if (xFirst) {
+				while (x != bx) {
+					if (blockedInCave(x, z)) {
+						return true;
+					}
+					x += Integer.signum(bx - x);
+				}
+				while (z != bz) {
+					if (blockedInCave(x, z)) {
+						return true;
+					}
+					z += Integer.signum(bz - z);
+				}
+			} else {
+				while (z != bz) {
+					if (blockedInCave(x, z)) {
+						return true;
+					}
+					z += Integer.signum(bz - z);
+				}
+				while (x != bx) {
+					if (blockedInCave(x, z)) {
+						return true;
+					}
+					x += Integer.signum(bx - x);
+				}
+			}
+			return blockedInCave(bx, bz);
+		}
+
+		private boolean blockedInCave(final int x, final int z) {
+			if (this.hubbed) {
+				int x0 = this.hubX - 1;
+				int z0 = this.hubZ - 1;
+				int x1 = this.hubX + HUB;
+				int z1 = this.hubZ + HUB;
+				boolean ring = (x == x0 || x == x1) && z >= z0 && z <= z1
+					|| (z == z0 || z == z1) && x >= x0 && x <= x1;
+				if (ring && !(x == doorX() && z == this.az)) {
+					return true;
+				}
+			}
+			return this.forecourt != null && this.forecourt.isScreen(x, z);
 		}
 
 		// ---- the sunken catacombs
@@ -2362,7 +2562,8 @@ final class BiomeGen {
 						for (int dz = -reach; dz <= reach; dz++) {
 							int x = spot[0] + dx;
 							int z = spot[2] + dz;
-							if (!in(x, z, pass == 0 ? 2 : 1) || this.keep[x][z] == HUB_KEEP || this.keep[x][z] != 0 && this.keep[x][z] != 4 && (pass == 0 || this.keep[x][z] == 2) || this.daisBlock[x][z]) {
+							if (!in(x, z, pass == 0 ? 2 : 1) || this.keep[x][z] == HUB_KEEP || this.keep[x][z] == FORECOURT_KEEP
+								|| this.keep[x][z] != 0 && this.keep[x][z] != 4 && (pass == 0 || this.keep[x][z] == 2) || this.daisBlock[x][z]) {
 								continue;
 							}
 							// A lamp in the water is a sea lantern at the feet level; on bare land a lantern on a post. Over stone built on the

@@ -115,11 +115,17 @@ public class TowerLargeFloorGameTest {
 			}
 			double mobRatio = mobs[2] / (double) mobs[0];
 			double midMobRatio = mobs[1] / (double) mobs[0];
+			double expectedBigRatio = TowerMobs.scaledMobs(TowerMobs.capOf(floors[2]), TowerPlan.at(tower, floors[2]))
+				/ (double) TowerMobs.scaledMobs(TowerMobs.capOf(floors[0]), TowerPlan.at(tower, floors[0]));
+			double expectedMidRatio = TowerMobs.scaledMobs(TowerMobs.capOf(floors[1]), TowerPlan.at(tower, floors[1]))
+				/ (double) TowerMobs.scaledMobs(TowerMobs.capOf(floors[0]), TowerPlan.at(tower, floors[0]));
 			double chestRatio = spots[2] / (double) spots[0];
 			double midChestRatio = spots[1] / (double) spots[0];
 			helper.assertTrue(mobs[0] >= 60, "the base floor holds only " + mobs[0] + " mobs");
-			helper.assertTrue(mobRatio >= 3.7 && mobRatio <= 4.3, "the 128x128 floor holds " + mobs[2] + " mobs against the base floor's " + mobs[0] + ": " + mobRatio + " times, not about 4");
-			helper.assertTrue(midMobRatio >= 2.7 && midMobRatio <= 3.3, "the 96x128 floor holds " + mobs[1] + " mobs against the base floor's " + mobs[0] + ": " + midMobRatio + " times, not about 3");
+			helper.assertTrue(Math.abs(mobRatio - expectedBigRatio) <= 0.25,
+				"the 128x128 floor holds " + mobs[2] + " mobs against the base floor's " + mobs[0] + ": " + mobRatio + " times, expected about " + expectedBigRatio);
+			helper.assertTrue(Math.abs(midMobRatio - expectedMidRatio) <= 0.25,
+				"the 96x128 floor holds " + mobs[1] + " mobs against the base floor's " + mobs[0] + ": " + midMobRatio + " times, expected about " + expectedMidRatio);
 			helper.assertTrue(chestRatio >= 3.3 && chestRatio <= 4.8, "the 128x128 floor has " + spots[2] + " chests against the base floor's " + spots[0] + ": " + chestRatio + " times, not about 4");
 			helper.assertTrue(midChestRatio >= 2.4 && midChestRatio <= 3.6, "the 96x128 floor has " + spots[1] + " chests against the base floor's " + spots[0] + ": " + midChestRatio + " times, not about 3");
 			for (int i = 0; i < floors.length; i++) {

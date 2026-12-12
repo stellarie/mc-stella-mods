@@ -112,7 +112,7 @@ public final class TowerPhantoms {
 			int x = 2 + random.nextInt(plan.width() - 4);
 			int z = 2 + random.nextInt(plan.depth() - 4);
 			int ground = plan.standY(x, z);
-			if (ground < 0) {
+			if (ground < 0 || plan.inSafeZone(x, ground, z) || TowerSafety.inForecourt(plan, x, ground, z)) {
 				continue;
 			}
 			Vec3 at = new Vec3(origin.getX() + x + 0.5, TowerLayout.BASE_Y + ground + (HOLD_MIN + HOLD_MAX) / 2.0, origin.getZ() + z + 0.5);

@@ -2,7 +2,16 @@ package com.stella.tower;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,6 +26,10 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TowerProgress extends SavedData {
 	public static final int CHECK_TICKS = 20;
+	/** How often an unchanged progress overlay is resent before the client action bar fades. */
+	public static final int OVERLAY_REFRESH_TICKS = 40;
+	/** How long a milestone or clear announcement suppresses the progress overlay. */
+	public static final int ANNOUNCEMENT_HOLD_TICKS = 60;
 	public static final Codec<TowerProgress> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 		Codec.INT.fieldOf("highest").forGetter(progress -> progress.highest)
 	).apply(instance, TowerProgress::new));
@@ -25,6 +38,15 @@ public final class TowerProgress extends SavedData {
 	);
 
 	private static volatile @Nullable Integer pinned;
+
+	private record HudState(int floor, int hostiles, int remaining, int sentAt) {
+	}
+
+	private record FloorSnapshot(int hostiles, int remaining, boolean cleared) {
+	}
+
+	private static final Map<UUID, HudState> HUD = new HashMap<>();
+	private static final Map<UUID, Integer> ANNOUNCEMENT_UNTIL = new HashMap<>();
 
 	private int highest;
 
@@ -37,6 +59,24 @@ public final class TowerProgress extends SavedData {
 
 	public static void register() {
 		ServerTickEvents.END_SERVER_TICK.register(TowerProgress::tick);
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> clearPlayer(handler.player.getUUID()));
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			HUD.clear();
+			ANNOUNCEMENT_UNTIL.clear();
+		});
+	}
+
+	static void noteAnnouncement(final List<ServerPlayer> players, final int now) {
+		int until = now + ANNOUNCEMENT_HOLD_TICKS;
+		for (ServerPlayer player : players) {
+			ANNOUNCEMENT_UNTIL.put(player.getUUID(), until);
+			HUD.remove(player.getUUID());
+		}
+	}
+
+	private static void clearPlayer(final UUID playerId) {
+		HUD.remove(playerId);
+		ANNOUNCEMENT_UNTIL.remove(playerId);
 	}
 
 	public static TowerProgress get(final MinecraftServer server) {
@@ -81,13 +121,48 @@ public final class TowerProgress extends SavedData {
 		}
 		ServerLevel tower = server.getLevel(TowerTravel.TOWER);
 		if (tower == null || tower.players().isEmpty()) {
+			HUD.clear();
 			return;
 		}
+		int now = server.getTickCount();
 		TowerProgress progress = get(server);
+		Map<Integer, FloorSnapshot> snapshots = new HashMap<>();
+		Set<UUID> active = new HashSet<>();
 		for (ServerPlayer player : tower.players()) {
+			int floor = TowerLayout.floorAt(player.blockPosition());
 			if (counts(player, tower)) {
-				progress.reach(TowerLayout.floorAt(player.blockPosition()));
+				progress.reach(floor);
 			}
+			if (floor <= 0 || player.isSpectator() || !TowerFloors.isBuilt(tower, floor)) {
+				HUD.remove(player.getUUID());
+				continue;
+			}
+			active.add(player.getUUID());
+			Integer holdUntil = ANNOUNCEMENT_UNTIL.get(player.getUUID());
+			if (holdUntil != null) {
+				if (now < holdUntil) {
+					continue;
+				}
+				ANNOUNCEMENT_UNTIL.remove(player.getUUID());
+			}
+			FloorSnapshot snap = snapshots.computeIfAbsent(floor, f -> {
+				int hostiles = TowerFloorRewards.hostilesLeft(tower, f, null);
+				int remaining = TowerMobs.remainingAllocations(tower, f);
+				boolean hide = TowerFloorRewards.paid(f) && hostiles == 0 && remaining == 0;
+				return new FloorSnapshot(hostiles, remaining, hide);
+			});
+			if (snap.cleared()) {
+				HUD.remove(player.getUUID());
+				continue;
+			}
+			HudState prev = HUD.get(player.getUUID());
+			if (prev != null && prev.floor() == floor && prev.hostiles() == snap.hostiles()
+				&& prev.remaining() == snap.remaining() && now - prev.sentAt() < OVERLAY_REFRESH_TICKS) {
+				continue;
+			}
+			player.sendOverlayMessage(Component.literal("Floor " + floor + " | Hostiles: " + snap.hostiles() + " | Remaining: " + snap.remaining()));
+			HUD.put(player.getUUID(), new HudState(floor, snap.hostiles(), snap.remaining(), now));
 		}
+		HUD.keySet().retainAll(active);
 	}
 }

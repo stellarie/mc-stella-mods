@@ -33,6 +33,13 @@ public final class LostCastleLayout {
 		HALL
 	}
 
+	/** Depth bands from the upper ruins down to the deepest fortified chambers. */
+	public enum DepthBand {
+		UPPER,
+		MIDDLE,
+		LOWER
+	}
+
 	private LostCastleLayout() {
 	}
 
@@ -97,9 +104,18 @@ public final class LostCastleLayout {
 		/** Floor cells a body must reach, in order; the first is the anchor of the floor's walk. */
 		final List<int[]> keys = new ArrayList<>();
 		final Random random;
+		final int floorIndex;
+		final int floorCount;
+		LostCastlePlan.Stair exit;
 
 		Work(final Random random) {
+			this(random, 0, 1);
+		}
+
+		Work(final Random random, final int floorIndex, final int floorCount) {
 			this.random = random;
+			this.floorIndex = Math.max(0, floorIndex);
+			this.floorCount = Math.max(1, floorCount);
 			for (int x = 0; x < S; x++) {
 				for (int z = 0; z < S; z++) {
 					if (!inside(x, z)) {
@@ -107,6 +123,31 @@ public final class LostCastleLayout {
 					}
 				}
 			}
+		}
+
+		double depthRatio() {
+			return this.floorCount <= 1 ? 0.0 : Math.max(0.0, Math.min(1.0, (double) this.floorIndex / (this.floorCount - 1)));
+		}
+
+		DepthBand depthBand() {
+			if (this.floorCount <= 1 || this.floorIndex <= 0) {
+				return DepthBand.UPPER;
+			}
+			if (this.floorIndex >= this.floorCount - 1) {
+				return DepthBand.LOWER;
+			}
+			double ratio = depthRatio();
+			if (ratio < 0.33) {
+				return DepthBand.UPPER;
+			}
+			if (ratio < 0.67) {
+				return DepthBand.MIDDLE;
+			}
+			return DepthBand.LOWER;
+		}
+
+		void exit(final LostCastlePlan.Stair stair) {
+			this.exit = stair;
 		}
 
 		static int at(final int x, final int z) {
@@ -218,6 +259,153 @@ public final class LostCastleLayout {
 				case FIELD -> field();
 				case HALL -> hall();
 			}
+			applyDepthArchitecture(family);
+		}
+
+		/** Adds depth-banded architectural features while respecting reserved, hole, locked and claimed masks. */
+		private void applyDepthArchitecture(final Family family) {
+			switch (depthBand()) {
+				case UPPER -> applyUpperRuins(family);
+				case MIDDLE -> applyMiddleGalleries(family);
+				case LOWER -> applyLowerFortifications(family);
+			}
+		}
+
+		/** Upper ruins: open landing aprons and low broken stone partitions within MAX_RISE. */
+		private void applyUpperRuins(final Family family) {
+			if (family != Family.HALL) {
+				for (int x = LO; x <= HI; x++) {
+					for (int z = LO; z <= HI; z++) {
+						int i = at(x, z);
+						if (this.fill[i] > 0 && this.fill[i] <= RISE && !this.claimed[i] && !this.locked[i] && touchesOpen(x, z)) {
+							carve(x, z);
+						}
+					}
+				}
+			}
+			int partitions = 4 + this.random.nextInt(3);
+			int placed = 0;
+			for (int tries = 0; tries < 80 && placed < partitions; tries++) {
+				boolean alongX = this.random.nextBoolean();
+				int length = 5 + this.random.nextInt(3);
+				int width = alongX ? length : 1;
+				int depth = alongX ? 1 : length;
+				int x0 = LO + 2 + this.random.nextInt(Math.max(1, HI - LO - width - 3));
+				int z0 = LO + 2 + this.random.nextInt(Math.max(1, HI - LO - depth - 3));
+				if (!clearFloorRect(x0 - 1, z0 - 1, x0 + width, z0 + depth)) {
+					continue;
+				}
+				int gap = 1 + this.random.nextInt(Math.max(1, length - 2));
+				for (int step = 0; step < length; step++) {
+					int x = alongX ? x0 + step : x0;
+					int z = alongX ? z0 : z0 + step;
+					this.claimed[at(x, z)] = true;
+					if (step != gap && step != gap + 1) {
+						wall(x, z, 2 + this.random.nextInt(RISE - 1));
+					}
+				}
+				placed++;
+			}
+		}
+
+		/** Middle chambers: staggered low partitions and ceiling gallery ribs. */
+		private void applyMiddleGalleries(final Family family) {
+			int partitions = 5 + this.random.nextInt(3);
+			int placed = 0;
+			for (int tries = 0; tries < 90 && placed < partitions; tries++) {
+				boolean alongX = (placed & 1) == 0;
+				int length = 6 + this.random.nextInt(3);
+				int width = alongX ? length : 1;
+				int depth = alongX ? 1 : length;
+				int x0 = LO + 2 + this.random.nextInt(Math.max(1, HI - LO - width - 3));
+				int z0 = LO + 2 + this.random.nextInt(Math.max(1, HI - LO - depth - 3));
+				if (!clearFloorRect(x0 - 1, z0 - 1, x0 + width, z0 + depth)) {
+					continue;
+				}
+				int gap = length / 2;
+				for (int step = 0; step < length; step++) {
+					int x = alongX ? x0 + step : x0;
+					int z = alongX ? z0 : z0 + step;
+					this.claimed[at(x, z)] = true;
+					if (step != gap && step != gap - 1) {
+						wall(x, z, RISE);
+					}
+				}
+				placed++;
+			}
+			for (int x = LO; x <= HI; x++) {
+				for (int z = LO; z <= HI; z++) {
+					int i = at(x, z);
+					if ((x % 8 == 2 || z % 8 == 2) && this.fill[i] <= RISE && this.hang[i] == 0 && !blocked(x, z) && !this.claimed[i]) {
+						this.hang[i] = 1;
+					}
+				}
+			}
+		}
+
+		/** Lower fortified chambers: stronger 2x2 pillars, vaulted ceiling edges and a clear hall approach. */
+		private void applyLowerFortifications(final Family family) {
+			int wantPillars = family == Family.HALL ? 4 : 7;
+			int placed = 0;
+			for (int tries = 0; tries < 120 && placed < wantPillars; tries++) {
+				int x = LO + 3 + this.random.nextInt(Math.max(1, HI - LO - 6));
+				int z = LO + 3 + this.random.nextInt(Math.max(1, HI - LO - 6));
+				if (clearFloorRect(x - 2, z - 2, x + 3, z + 3)) {
+					pillar(x, z);
+					placed++;
+				}
+			}
+			for (int x = LO; x <= HI; x++) {
+				for (int z = LO; z <= HI; z++) {
+					int i = at(x, z);
+					if (this.fill[i] <= RISE && this.hang[i] == 0 && !blocked(x, z) && !this.claimed[i] && adjacentFullWall(x, z)) {
+						this.hang[i] = 2;
+					}
+				}
+			}
+			if (family == Family.HALL) {
+				for (int x = LostCastleBuilder.PORTAL_X - 1; x <= LostCastleBuilder.PORTAL_X + 2; x++) {
+					for (int z = LostCastleBuilder.PORTAL_Z + 3; z <= LostCastleBuilder.PORTAL_Z + 7; z++) {
+						if (inside(x, z) && !this.locked[at(x, z)] && !this.hole[at(x, z)]) {
+							carve(x, z);
+						}
+					}
+				}
+			}
+		}
+
+		private boolean touchesOpen(final int x, final int z) {
+			for (int[] way : WAYS) {
+				int nx = x + way[0];
+				int nz = z + way[1];
+				if (inside(nx, nz) && this.open[at(nx, nz)]) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private boolean adjacentFullWall(final int x, final int z) {
+			for (int[] way : WAYS) {
+				if (fill(x + way[0], z + way[1]) >= CLEAR) {
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private boolean clearFloorRect(final int x0, final int z0, final int x1, final int z1) {
+			if (x0 < LO || z0 < LO || x1 > HI || z1 > HI || taken(x0, z0, x1, z1)) {
+				return false;
+			}
+			for (int x = x0; x <= x1; x++) {
+				for (int z = z0; z <= z1; z++) {
+					if (this.fill[at(x, z)] != 0) {
+						return false;
+					}
+				}
+			}
+			return true;
 		}
 
 		/** Walls full height, paths four wide between walls two thick, as the tower's maze scaled to the castle floor. */

@@ -1,11 +1,13 @@
 package com.stella.tower;
 
 import com.stella.tower.LostCastleGrid.Side;
+import com.stella.tower.LostCastleLayout.DepthBand;
 import com.stella.tower.LostCastleLayout.Work;
 import com.stella.tower.LostCastlePlan.Chest;
 import com.stella.tower.LostCastlePlan.Prop;
 import com.stella.tower.LostCastlePlan.PropKind;
 import com.stella.tower.LostCastlePlan.Spawner;
+import com.stella.tower.LostCastlePlan.Stair;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -27,10 +29,12 @@ final class LostCastleDress {
 	private static final int SPAWNER_APART = 3;
 	private static final int MAX_BARRELS = 6;
 	private static final int[][] WAYS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-	/** The floor props and their weights; the first five stand at the foot of a wall. */
+	/** The floor props and their depth-banded weights; the first five stand at the foot of a wall. */
 	private static final PropKind[] FLOOR = {PropKind.SKULL, PropKind.BARREL, PropKind.ANVIL, PropKind.GRINDSTONE, PropKind.BONE, PropKind.FLOOR_COBWEB,
 		PropKind.RUBBLE, PropKind.MOSS};
-	private static final int[] WEIGHTS = {5, 1, 1, 1, 2, 2, 3, 2};
+	private static final int[] WEIGHTS_UPPER = {2, 2, 1, 1, 1, 3, 4, 5};
+	private static final int[] WEIGHTS_MIDDLE = {4, 2, 2, 2, 3, 2, 3, 1};
+	private static final int[] WEIGHTS_LOWER = {7, 1, 2, 2, 5, 1, 2, 1};
 
 	private LostCastleDress() {
 	}
@@ -241,11 +245,21 @@ final class LostCastleDress {
 			}
 		}
 		LostCastlePlan.shuffle(cells, random);
+		DepthBand band = w.depthBand();
+		int[] weights = switch (band) {
+			case UPPER -> WEIGHTS_UPPER;
+			case MIDDLE -> WEIGHTS_MIDDLE;
+			case LOWER -> WEIGHTS_LOWER;
+		};
 		int total = 0;
-		for (int weight : WEIGHTS) {
+		for (int weight : weights) {
 			total += weight;
 		}
-		int want = 60 + random.nextInt(41);
+		int want = switch (band) {
+			case UPPER -> 55 + random.nextInt(26);
+			case MIDDLE -> 70 + random.nextInt(26);
+			case LOWER -> 85 + random.nextInt(31);
+		};
 		int barrels = 0;
 		for (int[] cell : cells) {
 			if (props.size() >= want) {
@@ -253,8 +267,8 @@ final class LostCastleDress {
 			}
 			int roll = random.nextInt(total);
 			int pick = 0;
-			while (roll >= WEIGHTS[pick]) {
-				roll -= WEIGHTS[pick];
+			while (roll >= weights[pick]) {
+				roll -= weights[pick];
 				pick++;
 			}
 			PropKind kind = FLOOR[pick];
@@ -266,15 +280,45 @@ final class LostCastleDress {
 			used[Work.at(cell[0], cell[1])] = true;
 			props.add(new Prop(kind, cell[0], 0, cell[1], kind == PropKind.SKULL ? random.nextInt(16) : 0));
 		}
-		candles(w, route, near, used, props);
-		walls(w, near, props);
-		ceiling(w, near, props);
+		markDescendingApproach(w, route, near, used, props);
+		candles(w, band, route, near, used, props);
+		walls(w, band, near, props);
+		ceiling(w, band, near, props);
 		return props;
 	}
 
-	/** One cluster of one to four lit candles in each six by six block of the floor that has a free spot. */
-	private static void candles(final Work w, final boolean[] route, final boolean[] near, final boolean[] used, final List<Prop> props) {
-		final int block = 6;
+	/** Marks a descending stair approach with lit candle clusters on adjacent free columns outside the stair band. */
+	private static void markDescendingApproach(final Work w, final boolean[] route, final boolean[] near, final boolean[] used, final List<Prop> props) {
+		Stair exit = w.exit;
+		if (exit == null) {
+			return;
+		}
+		int dirZ = exit.north() ? 1 : -1;
+		int[] approachXs = {exit.xAt(-2), exit.xAt(-1), exit.xAt(0), exit.xAt(1)};
+		int placed = 0;
+		for (int offset = 1; offset <= 2 && placed < 2; offset++) {
+			int z = exit.barrierZ() + dirZ * offset;
+			for (int x : approachXs) {
+				if (placed >= 2 || !Work.inside(x, z)) {
+					continue;
+				}
+				int i = Work.at(x, z);
+				if (w.fill(x, z) <= RISE && !route[i] && !w.open[i] && !near[i] && !used[i] && !w.hole[i] && !w.locked(x, z)) {
+					used[i] = true;
+					props.add(new Prop(PropKind.CANDLE, x, w.fill(x, z), z, 3));
+					placed++;
+				}
+			}
+		}
+	}
+
+	/** One cluster of lit candles in each grid block of the floor that has a free spot, denser on deeper floors. */
+	private static void candles(final Work w, final DepthBand band, final boolean[] route, final boolean[] near, final boolean[] used, final List<Prop> props) {
+		final int block = switch (band) {
+			case UPPER -> 7;
+			case MIDDLE -> 6;
+			case LOWER -> 5;
+		};
 		for (int bx = LO; bx <= HI; bx += block) {
 			for (int bz = LO; bz <= HI; bz += block) {
 				List<int[]> spots = new ArrayList<>();
@@ -289,16 +333,31 @@ final class LostCastleDress {
 				if (!spots.isEmpty()) {
 					int[] spot = spots.get(w.random.nextInt(spots.size()));
 					used[Work.at(spot[0], spot[1])] = true;
-					props.add(new Prop(PropKind.CANDLE, spot[0], w.fill(spot[0], spot[1]), spot[1], 1 + w.random.nextInt(4)));
+					int count = band == DepthBand.LOWER ? 2 + w.random.nextInt(3) : 1 + w.random.nextInt(4);
+					props.add(new Prop(PropKind.CANDLE, spot[0], w.fill(spot[0], spot[1]), spot[1], count));
 				}
 			}
 		}
 	}
 
-	/** Wall skulls, high cobwebs and chains, in the open beside a wall. */
-	private static void walls(final Work w, final boolean[] near, final List<Prop> props) {
+	/** Wall skulls, high cobwebs and chains, in the open beside a wall, weighted by depth band. */
+	private static void walls(final Work w, final DepthBand band, final boolean[] near, final List<Prop> props) {
 		Random random = w.random;
-		int want = 36 + random.nextInt(25);
+		int want = switch (band) {
+			case UPPER -> 28 + random.nextInt(15);
+			case MIDDLE -> 42 + random.nextInt(17);
+			case LOWER -> 56 + random.nextInt(21);
+		};
+		int skullCutoff = switch (band) {
+			case UPPER -> 30;
+			case MIDDLE -> 40;
+			case LOWER -> 50;
+		};
+		int cobwebCutoff = switch (band) {
+			case UPPER -> 80;
+			case MIDDLE -> 65;
+			case LOWER -> 60;
+		};
 		int placed = 0;
 		for (int tries = 0; tries < want * 60 && placed < want; tries++) {
 			int x = LO + random.nextInt(HI - LO + 1);
@@ -311,7 +370,7 @@ final class LostCastleDress {
 			int nx = x + d[0];
 			int nz = z + d[1];
 			int roll = random.nextInt(100);
-			PropKind kind = roll < 40 ? PropKind.WALL_SKULL : roll < 75 ? PropKind.WALL_COBWEB : PropKind.WALL_CHAIN;
+			PropKind kind = roll < skullCutoff ? PropKind.WALL_SKULL : roll < cobwebCutoff ? PropKind.WALL_COBWEB : PropKind.WALL_CHAIN;
 			int y = switch (kind) {
 				case WALL_SKULL -> 2 + random.nextInt(5);
 				case WALL_COBWEB -> 8 + random.nextInt(5);
@@ -329,10 +388,19 @@ final class LostCastleDress {
 		}
 	}
 
-	/** Hanging chains and corner cobwebs under the ceiling, where the ceiling is whole. */
-	private static void ceiling(final Work w, final boolean[] near, final List<Prop> props) {
+	/** Hanging chains and corner cobwebs under the ceiling, where the ceiling is whole, weighted by depth band. */
+	private static void ceiling(final Work w, final DepthBand band, final boolean[] near, final List<Prop> props) {
 		Random random = w.random;
-		int want = 16 + random.nextInt(15);
+		int want = switch (band) {
+			case UPPER -> 12 + random.nextInt(9);
+			case MIDDLE -> 20 + random.nextInt(11);
+			case LOWER -> 28 + random.nextInt(13);
+		};
+		int cobwebChance = switch (band) {
+			case UPPER -> 65;
+			case MIDDLE -> 45;
+			case LOWER -> 20;
+		};
 		int placed = 0;
 		for (int tries = 0; tries < want * 60 && placed < want; tries++) {
 			int x = LO + random.nextInt(HI - LO + 1);
@@ -345,8 +413,9 @@ final class LostCastleDress {
 			for (int[] d : WAYS) {
 				corner |= w.fill(x + d[0], z + d[1]) >= CLEAR;
 			}
-			boolean cobweb = corner && random.nextInt(100) < 45;
-			props.add(new Prop(cobweb ? PropKind.CEILING_COBWEB : PropKind.CEILING_CHAIN, x, CLEAR - 1, z, cobweb ? 0 : 1 + random.nextInt(3)));
+			boolean cobweb = corner && random.nextInt(100) < cobwebChance;
+			int drop = band == DepthBand.LOWER ? 2 + random.nextInt(3) : 1 + random.nextInt(3);
+			props.add(new Prop(cobweb ? PropKind.CEILING_COBWEB : PropKind.CEILING_CHAIN, x, CLEAR - 1, z, cobweb ? 0 : drop));
 			placed++;
 		}
 	}
