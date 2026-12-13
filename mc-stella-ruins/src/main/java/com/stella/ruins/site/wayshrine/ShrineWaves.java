@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
@@ -25,9 +26,11 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ShrineWaves implements Objective {
 	private static final double FALLBACK_RING = 3.0;
+	private static final int INTERMISSION_TICKS = 60;
 
 	private final WavePlan plan;
 	private int wave;
+	private int intermissionTicks;
 	private boolean finalAssaultTriggered;
 
 	public ShrineWaves(final WavePlan plan) {
@@ -41,6 +44,7 @@ public final class ShrineWaves implements Objective {
 	@Override
 	public void start(final SiteRun run) {
 		this.wave = 0;
+		this.intermissionTicks = 0;
 		this.finalAssaultTriggered = false;
 		if (!this.plan.waves().isEmpty()) {
 			spawn(run, this.plan.waves().get(0), false);
@@ -58,6 +62,15 @@ public final class ShrineWaves implements Objective {
 		if (this.wave + 1 >= this.plan.waves().size()) {
 			return Progress.COMPLETE;
 		}
+		if (this.intermissionTicks == 0) {
+			this.intermissionTicks = INTERMISSION_TICKS;
+			notifyWaveCleared(run);
+			return Progress.RUNNING;
+		}
+		this.intermissionTicks--;
+		if (this.intermissionTicks > 0) {
+			return Progress.RUNNING;
+		}
 		this.wave++;
 		boolean finalWave = this.wave + 1 == this.plan.waves().size() && this.plan.waves().size() >= 2;
 		boolean twoApproaches = false;
@@ -70,6 +83,14 @@ public final class ShrineWaves implements Objective {
 		return Progress.RUNNING;
 	}
 
+	private static void notifyWaveCleared(final SiteRun run) {
+		run.level().playSound(null, run.core(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.2F, 1.0F);
+		Component notice = Component.literal("✦ Wave cleared! Next wave incoming in 3s...");
+		for (ServerPlayer player : run.playersNear()) {
+			player.sendSystemMessage(notice);
+		}
+	}
+
 	@Override
 	public Hud hud(final SiteRun run) {
 		int totalWaves = Math.max(1, this.plan.waves().size());
@@ -78,6 +99,15 @@ public final class ShrineWaves implements Objective {
 		int waveSize = this.wave < this.plan.waves().size() ? this.plan.waves().get(this.wave).size() : 0;
 		float waveFraction = waveSize > 0 ? Math.clamp(1.0F - (float) alive / waveSize, 0.0F, 1.0F) : 0.0F;
 		float progress = Math.clamp((this.wave + waveFraction) / totalWaves, 0.0F, 1.0F);
+		if (this.intermissionTicks > 0) {
+			int seconds = (this.intermissionTicks + 19) / 20;
+			return new Hud(
+				Component.literal("Wayshrine — Wave " + currentWave + "/" + totalWaves + " Cleared"),
+				Component.literal("Next wave incoming in " + seconds + "s..."),
+				progress,
+				true
+			);
+		}
 		if (this.finalAssaultTriggered) {
 			return new Hud(
 				Component.literal("Wayshrine — Final Assault (Wave " + currentWave + "/" + totalWaves + ")"),
@@ -151,6 +181,7 @@ public final class ShrineWaves implements Objective {
 	public CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
 		tag.putInt("wave", this.wave);
+		tag.putInt("intermissionTicks", this.intermissionTicks);
 		tag.putBoolean("finalAssault", this.finalAssaultTriggered);
 		return tag;
 	}
@@ -158,6 +189,7 @@ public final class ShrineWaves implements Objective {
 	@Override
 	public void load(final CompoundTag tag) {
 		this.wave = tag.getIntOr("wave", 0);
+		this.intermissionTicks = tag.getIntOr("intermissionTicks", 0);
 		this.finalAssaultTriggered = tag.getBooleanOr("finalAssault", false);
 	}
 }
