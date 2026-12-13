@@ -506,6 +506,15 @@ public final class SovereignSpecials {
 		control.active = cast;
 		control.last = cast;
 		control.history.add(special);
+		if (blaze.level() instanceof ServerLevel raid) {
+			if (special == Special.DIVE) {
+				BossTelegraphPayload.sendCircleToNearby(
+					raid, cast.centre.x, cast.centre.y, cast.centre.z, (float) DIVE_HALF_WIDTH, DIVE_RISE_TICKS + DIVE_HOVER_TICKS + 8, 0xFFFFFF);
+			} else if (special == Special.CHARGED_WAVE) {
+				BossTelegraphPayload.sendCircleToNearby(
+					raid, cast.home.x, cast.home.y, cast.home.z, (float) WAVE_RADIUS, (int) (WAVE_RADIUS / WAVE_SPEED), 0xFFFFFF);
+			}
+		}
 		BehaviorLog.info("[NETHER] sovereign special={} target={}", special, target.getScoreboardName());
 		return cast;
 	}
@@ -673,6 +682,8 @@ public final class SovereignSpecials {
 		if (cast.age == 0) {
 			cast.vortexCentre = new Vec3(blaze.getX(), blaze.getY() + blaze.getBbHeight() * 0.5, blaze.getZ());
 			raiseShield(raid, cast);
+			BossTelegraphPayload.sendCircleToNearby(
+				raid, cast.vortexCentre.x, blaze.getY(), cast.vortexCentre.z, (float) VORTEX_RADIUS, VORTEX_TICKS, 0x80D4FF);
 		}
 		holdStill(cast);
 		if (cast.staggeredAt >= 0) {

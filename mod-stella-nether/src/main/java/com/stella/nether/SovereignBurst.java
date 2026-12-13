@@ -223,6 +223,7 @@ public final class SovereignBurst extends Goal {
 			return;
 		}
 		level.playSound(null, this.blaze.blockPosition(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.HOSTILE, 2.0F, 1.2F);
+		BossTelegraphPayload.sendCircleToNearby(level, this.blaze.getX(), this.blaze.getY(), this.blaze.getZ(), 2.5F, WINDUP_TICKS, 0xFFFFFF);
 		this.emitWindupParticles();
 	}
 

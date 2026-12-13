@@ -231,6 +231,12 @@ public final class SovereignCharge {
 		state.made++;
 		blaze.setTarget(target);
 		blaze.setDeltaMovement(Vec3.ZERO);
+		if (blaze.level() instanceof ServerLevel raid && charge.laneLength > 1.0E-4) {
+			float halfWidth = (float) (blaze.getBbWidth() * 0.5 + HIT_INFLATE);
+			float yawDeg = (float) Math.toDegrees(Math.atan2(charge.direction.x, charge.direction.z));
+			BossTelegraphPayload.sendCorridorToNearby(
+				raid, charge.start.x, charge.start.y, charge.start.z, halfWidth, (float) charge.laneLength, yawDeg, MARK_TICKS, 0xFFFFFF);
+		}
 		BehaviorLog.info("[NETHER] sovereign charge mark target={} distance={} made={}", target.getScoreboardName(), (int) blaze.distanceTo(target), state.made);
 		return charge;
 	}
