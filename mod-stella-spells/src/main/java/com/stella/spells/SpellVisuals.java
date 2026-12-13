@@ -31,7 +31,9 @@ public final class SpellVisuals {
 	static final int HELD_OUTER_POINTS = 24;
 	static final int HELD_INNER_POINTS = 8;
 	static final int HELD_GLOW_POINTS = 4;
-	static final int MAX_HELD_PARTICLES_PER_PULSE = HELD_OUTER_POINTS + HELD_INNER_POINTS + HELD_GLOW_POINTS;
+	static final int HELD_STAR_POINTS = 4;
+	static final int MAX_HELD_PARTICLES_PER_PULSE =
+		HELD_OUTER_POINTS + HELD_INNER_POINTS + HELD_GLOW_POINTS + HELD_STAR_POINTS;
 	static final int ACCENT_POINTS = 12;
 	private static final int ARC_MIN_PARTS = 6;
 	private static final int ARC_MAX_PARTS = 10;
@@ -370,10 +372,14 @@ public final class SpellVisuals {
 	) {
 		Vec3 eye = caster.getEyePosition();
 		switch (spell.getPath()) {
-			case "spark_shot" -> SpellBolt.fly(level, caster, spell, Items.FIRE_CHARGE, ParticleTypes.FLAME, eye, center);
+			case "spark_shot" -> {
+				emit(level, caster, ParticleTypes.END_ROD, eye, 2, 0.08, 0.02);
+				SpellBolt.fly(level, caster, spell, Items.FIRE_CHARGE, ParticleTypes.FLAME, eye, center);
+			}
 			case "ice_lance" -> {
 				Vec3 toward = center.subtract(eye);
 				if (toward.lengthSqr() > 1.0e-6) {
+					emit(level, caster, ParticleTypes.END_ROD, eye, 2, 0.08, 0.02);
 					Vec3 end = eye.add(toward.normalize().scale(MoreSpells.ICE_LANCE_RANGE * modifiers.radiusMultiplier()));
 					SpellBolt.fly(level, caster, spell, Items.PACKED_ICE, ParticleTypes.SNOWFLAKE, eye, end);
 				}
@@ -460,8 +466,16 @@ public final class SpellVisuals {
 	) {
 		Vec3 offset = to.subtract(from);
 		int steps = Math.max(1, (int) Math.ceil(offset.length() / BEAM_STEP_BLOCKS));
+		Vec3 side = new Vec3(-offset.z, 0.0, offset.x);
+		side = side.lengthSqr() < 1.0e-6 ? new Vec3(1.0, 0.0, 0.0) : side.normalize();
 		for (int i = 1; i <= steps; i++) {
-			emitRecorded(level, caster, spell, particle, from.add(offset.scale((double) i / steps)));
+			Vec3 point = from.add(offset.scale((double) i / steps));
+			emitRecorded(level, caster, spell, particle, point);
+			if (i % 3 == 0) {
+				double angle = i * 0.9;
+				Vec3 mote = point.add(side.scale(Math.cos(angle) * 0.12)).add(0.0, Math.sin(angle) * 0.12, 0.0);
+				emit(level, caster, ParticleTypes.END_ROD, mote, 1, 0.0, 0.0);
+			}
 		}
 	}
 
@@ -470,6 +484,7 @@ public final class SpellVisuals {
 		final Vec3 at, final double spread
 	) {
 		Emitted emitted = emit(level, caster, particle, at, BURST_PARTICLES, spread / 2.0, 0.05);
+		emit(level, caster, ParticleTypes.END_ROD, at, 4, spread / 3.0, 0.03);
 		recorder.played(caster.getUUID(), spell, particle, at, emitted.particles(), emitted.casterSaw());
 	}
 
@@ -498,6 +513,11 @@ public final class SpellVisuals {
 					center.add(Math.cos(angle) * radius * fraction, 0.14,
 						Math.sin(angle) * radius * fraction));
 			}
+		}
+		for (int i = 0; i < 4; i++) {
+			double angle = 2.0 * Math.PI * i / 4.0;
+			emitRecorded(level, caster, spell, ParticleTypes.END_ROD,
+				center.add(Math.cos(angle) * radius, 0.18, Math.sin(angle) * radius));
 		}
 	}
 
@@ -593,6 +613,12 @@ public final class SpellVisuals {
 				double angle = 2.0 * Math.PI * i / HELD_GLOW_POINTS;
 				Vec3 at = feet.add(Math.cos(angle) * HELD_CIRCLE_RADIUS, 0.12, Math.sin(angle) * HELD_CIRCLE_RADIUS);
 				emitRecorded(level, player, spell, ParticleTypes.GLOW, at);
+			}
+			for (int i = 0; i < HELD_STAR_POINTS; i++) {
+				double angle = Math.PI / 4.0 + 2.0 * Math.PI * i / HELD_STAR_POINTS;
+				Vec3 at = feet.add(Math.cos(angle) * HELD_CIRCLE_RADIUS * 0.85, 0.14,
+					Math.sin(angle) * HELD_CIRCLE_RADIUS * 0.85);
+				emitRecorded(level, player, spell, ParticleTypes.END_ROD, at);
 			}
 		}
 	}

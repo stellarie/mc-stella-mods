@@ -40,5 +40,10 @@ public final class StaffChargeAura implements ClientModInitializer {
 				head.x + Math.cos(angle) * RING_RADIUS, head.y + (player.getRandom().nextDouble() - 0.5) * RING_RADIUS,
 				head.z + Math.sin(angle) * RING_RADIUS, 0.0, 0.01, 0.0);
 		}
+		double orbit = player.tickCount * 0.25;
+		double orbitRadius = RING_RADIUS * 1.15;
+		minecraft.level.addParticle(ParticleTypes.END_ROD,
+			head.x + Math.cos(orbit) * orbitRadius, head.y + Math.sin(orbit * 2.0) * 0.08,
+			head.z + Math.sin(orbit) * orbitRadius, 0.0, 0.005, 0.0);
 	}
 }
