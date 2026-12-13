@@ -216,6 +216,18 @@ final class DragonAttacks {
 		float pitch = state.current == DragonState.Attack.SWOOP ? 1.25F : 0.75F;
 		end.playSound(null, state.committedTarget.x, state.committedTarget.y, state.committedTarget.z, sound, SoundSource.HOSTILE, 2.0F, pitch);
 		windup.telegraphSound = sound.location();
+		int telegraphTicks = (int) Math.max(1L, state.launchAt - now);
+		double groundY = Rooftop.DECK_Y + 1.0;
+		if (state.current == DragonState.Attack.SWOOP) {
+			Vec3 run = state.committedDirection != null ? state.committedDirection : new Vec3(1.0, 0.0, 0.0);
+			Vec3 start = state.committedTarget.subtract(run.scale(RUN_UP));
+			float yawDeg = (float) Math.toDegrees(Math.atan2(run.x, run.z));
+			BossTelegraphPayload.sendCorridorToNearby(
+				end, start.x, groundY, start.z, (float) STRIKE_HALF, (float) (RUN_UP + RUN_OUT), yawDeg, telegraphTicks, 0xFFFFFF);
+		} else {
+			BossTelegraphPayload.sendCircleToNearby(
+				end, state.committedTarget.x, groundY, state.committedTarget.z, (float) DragonRules.DIVE_RADIUS, telegraphTicks, 0xFFFFFF);
+		}
 		emitCueParticles(end, state.current, state.committedTarget, state.committedDirection, windup, true);
 		BehaviorLog.info("[END] dragon {} locked target at={} dest={} sound={}", state.current, now, state.committedTarget, windup.telegraphSound);
 		return true;

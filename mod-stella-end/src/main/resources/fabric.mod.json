@@ -8,6 +8,9 @@
 	"entrypoints": {
 		"main": [
 			"com.stella.end.StellaEnd"
+		],
+		"client": [
+			"com.stella.end.client.EndClient"
 		]
 	},
 	"depends": {

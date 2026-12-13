@@ -374,8 +374,15 @@ public final class UndeadSovereign {
 			prepareRainMarks(end);
 			phaseEndsAt = now + RAIN_TELEGRAPH_TICKS;
 			showRainCircles(end);
+			for (RainMark mark : PENDING_RAIN_MARKS) {
+				Vec3 g = mark.ground();
+				BossTelegraphPayload.sendCircleToNearby(end, g.x, g.y, g.z, 1.6F, RAIN_TELEGRAPH_TICKS, 0xFFFFFF);
+			}
 		} else {
 			phaseEndsAt = now + WINDUP_TICKS;
+			if (chosen == AttackKind.BURST) {
+				BossTelegraphPayload.sendCircleToNearby(end, sovereign.getX(), sovereign.getY(), sovereign.getZ(), 5.0F, WINDUP_TICKS, 0xFFFFFF);
+			}
 		}
 	}
 

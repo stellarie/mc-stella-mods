@@ -26,6 +26,7 @@ public final class StellaEnd implements ModInitializer {
 		WitherDrain.register();
 		BlazeSoul.register();
 		EndDragons.register();
+		BossTelegraphPayload.register();
 		BehaviorLog.info("[END] initialized");
 	}
 

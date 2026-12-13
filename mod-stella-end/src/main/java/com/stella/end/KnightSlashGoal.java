@@ -113,6 +113,17 @@ public final class KnightSlashGoal extends Goal {
 		this.activePattern = this.nextPattern;
 		this.finished = false;
 		this.mob.getNavigation().stop();
+		float yawDeg = (float) Math.toDegrees(Math.atan2(this.aim.x, this.aim.z));
+		BossTelegraphPayload.sendCorridorToNearby(
+			level, this.anchor.x, this.anchor.y, this.anchor.z, 1.0F, LINE_LENGTH, yawDeg, WINDUP, 0xFFFFFF);
+		if (this.activePattern == Pattern.CROSS) {
+			double cx = this.anchor.x + this.aim.x * 4.0;
+			double cz = this.anchor.z + this.aim.z * 4.0;
+			BossTelegraphPayload.sendCorridorToNearby(
+				level, cx, this.anchor.y, cz, 1.0F, 4.0F, yawDeg + 90.0F, WINDUP, 0xFFFFFF);
+			BossTelegraphPayload.sendCorridorToNearby(
+				level, cx, this.anchor.y, cz, 1.0F, 4.0F, yawDeg - 90.0F, WINDUP, 0xFFFFFF);
+		}
 		BehaviorLog.info("[END] knightSlash windup begins mob={} pattern={} aim={} target={}", this.mob.getType().getDescriptionId(), this.activePattern, this.aim, target.getType().getDescriptionId());
 	}
 
