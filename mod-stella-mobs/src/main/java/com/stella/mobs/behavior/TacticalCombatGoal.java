@@ -1,5 +1,6 @@
 package com.stella.mobs.behavior;
 
+import com.stella.mobs.config.CombatRole;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -306,7 +308,7 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 		TacticId best = null;
 		double bestScore = MIN_ACTIVATION_SCORE;
 		for (TacticId candidate : TacticId.values()) {
-			if (!this.isEligible(candidate, situation)) {
+			if (!this.isEligible(candidate, situation, currentTarget)) {
 				continue;
 			}
 			double score = scores.getOrDefault(candidate, 0.0);
@@ -318,7 +320,7 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 		return best;
 	}
 
-	private boolean isEligible(final TacticId tactic, final CombatSituation situation) {
+	private boolean isEligible(final TacticId tactic, final CombatSituation situation, final LivingEntity currentTarget) {
 		if (this.isTacticCoolingDown(tactic)) {
 			return false;
 		}
@@ -333,9 +335,44 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 				&& !(this.mob instanceof Guardian)
 				&& situation.distance() > MELEE_STRIKE_REACH
 				&& situation.distance() <= FLANK_MAX_DISTANCE
-				&& (!holdingFightStance || situation.distance() > 4.0);
+				&& (!holdingFightStance || situation.distance() > 4.0)
+				&& this.hasStraightChargingMeleeAlly(currentTarget);
 			case RETREAT_AND_RALLY -> !holdingFightStance && situation.mobHealthShare() <= LOW_HEALTH_THRESHOLD;
 		};
+	}
+
+	private boolean hasStraightChargingMeleeAlly(final LivingEntity currentTarget) {
+		double radius = CombatSituation.ALLY_RADIUS;
+		double radiusSqr = radius * radius;
+		List<Monster> allies = this.mob.level().getEntitiesOfClass(
+			Monster.class,
+			this.mob.getBoundingBox().inflate(radius),
+			other -> other != this.mob
+				&& other.isAlive()
+				&& other.getTarget() == currentTarget
+				&& this.mob.distanceToSqr(other) <= radiusSqr
+		);
+		for (Monster ally : allies) {
+			if (isStraightChargingMeleeAlly(ally)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isStraightChargingMeleeAlly(final Monster ally) {
+		if (ReactiveState.get(ally).getRole() == CombatRole.RANGED
+			|| ally instanceof RangedAttackMob
+			|| ally instanceof Guardian) {
+			return false;
+		}
+		for (WrappedGoal wrapped : ally.getGoalSelector().getAvailableGoals()) {
+			if (wrapped.getGoal() instanceof TacticalCombatGoal<?> tacticalGoal
+				&& (tacticalGoal.getActiveTactic() != null || tacticalGoal.pendingTactic != null)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private boolean hasShieldUseGoal() {
