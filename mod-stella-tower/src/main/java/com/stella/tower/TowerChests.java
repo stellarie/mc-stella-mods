@@ -58,8 +58,11 @@ public final class TowerChests {
 	/** Floor where the final loot-weight band shift begins (floors 50+). */
 	static final int BAND_DEEP_FLOOR = 50;
 	private static final int[] DIAMOND_GEAR_BONUS = {0, 40, 80, 120};
-	private static final int[] NETHERITE_GEAR_BONUS = {0, 5, 15, 35};
-	private static final int[] ANCIENT_DEBRIS_BONUS = {0, 10, 25, 50};
+	private static final int[] NETHERITE_GEAR_BONUS = {0, 5, 45, 95};
+	private static final int[] ANCIENT_DEBRIS_BONUS = {0, 10, 120, 280};
+	private static final int[] EMERALD_BONUS = {0, 0, 400, 750};
+	private static final int[] FOOD_TRIM = {0, 0, 200, 450};
+	private static final int[] MISC_TRIM = {0, 0, 150, 300};
 	/** The spells mod's id, by name only. */
 	public static final String SPELLS_NAMESPACE = "mod-stella-spells";
 	/** The spells mod's return scroll. */
@@ -268,10 +271,14 @@ public final class TowerChests {
 
 	private static int weightForBand(final Category category, final int band) {
 		return switch (category) {
+			case FOOD -> category.weight - FOOD_TRIM[band];
+			case MISC -> category.weight - MISC_TRIM[band];
+			case EMERALD -> category.weight + EMERALD_BONUS[band];
 			case DIAMOND_GEAR -> category.weight + DIAMOND_GEAR_BONUS[band];
 			case NETHERITE_GEAR -> category.weight + NETHERITE_GEAR_BONUS[band];
 			case ANCIENT_DEBRIS -> category.weight + ANCIENT_DEBRIS_BONUS[band];
-			case NOTHING -> category.weight - (DIAMOND_GEAR_BONUS[band] + NETHERITE_GEAR_BONUS[band] + ANCIENT_DEBRIS_BONUS[band]);
+			case NOTHING -> category.weight - (DIAMOND_GEAR_BONUS[band] + NETHERITE_GEAR_BONUS[band]
+				+ ANCIENT_DEBRIS_BONUS[band] + EMERALD_BONUS[band] - FOOD_TRIM[band] - MISC_TRIM[band]);
 			default -> category.weight;
 		};
 	}

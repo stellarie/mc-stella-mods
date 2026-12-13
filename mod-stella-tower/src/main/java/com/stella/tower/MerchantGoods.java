@@ -60,6 +60,8 @@ public final class MerchantGoods {
 		sale -> FloorKeyItem.forFloor(TowerMerchants.bestFloor(sale.buyer()) + 1 + sale.random().nextInt(KEY_REACH)), () -> true));
 	public static final Good ECTOPLASM_CHARM = register(Good.fixed(StellaTower.id("ectoplasm_charm"), 128, () -> new ItemStack(MerchantItems.ECTOPLASM_CHARM)));
 	public static final Good TOWER_WHETSTONE = register(Good.fixed(StellaTower.id("tower_whetstone"), 192, () -> new ItemStack(MerchantItems.TOWER_WHETSTONE)));
+	/** Utility goods guaranteed to have at least one slot in every merchant roll. */
+	public static final List<Good> UTILITY_GOODS = List.of(TOWER_WHETSTONE, FLOOR_KEY, TOWER_RUNE);
 	/** The mobs mod's block, by id: a merchant offers it only where that mod is present. */
 	public static final Good SHIELD_GENERATOR = register(ofItem(StellaTower.id("shield_generator"), SHIELD_GENERATOR_ID, 192));
 	/** The equips mod's Arcane Shortsword: a weapon of one damage per hit and 100 MATK, so it costs far less than the six. */
@@ -113,11 +115,31 @@ public final class MerchantGoods {
 		return GOODS.get(id);
 	}
 
-	/** The goods one merchant offers: five or six different ones of those in stock. */
+	/** The goods one merchant offers: five or six different ones of those in stock, with at least one utility good. */
 	public static List<Good> roll(final RandomSource random) {
 		List<Good> pool = stocked();
 		Collections.shuffle(pool, new java.util.Random(random.nextLong()));
 		int count = Math.min(pool.size(), MIN_OFFERS + random.nextInt(MAX_OFFERS - MIN_OFFERS + 1));
-		return List.copyOf(pool.subList(0, count));
+		List<Good> picked = new ArrayList<>(pool.subList(0, count));
+		boolean hasUtility = false;
+		for (Good good : picked) {
+			if (UTILITY_GOODS.contains(good)) {
+				hasUtility = true;
+				break;
+			}
+		}
+		if (!hasUtility && !picked.isEmpty()) {
+			List<Good> stockedUtilities = new ArrayList<>();
+			for (Good utility : UTILITY_GOODS) {
+				if (pool.contains(utility)) {
+					stockedUtilities.add(utility);
+				}
+			}
+			if (!stockedUtilities.isEmpty()) {
+				Good guaranteed = stockedUtilities.get(random.nextInt(stockedUtilities.size()));
+				picked.set(picked.size() - 1, guaranteed);
+			}
+		}
+		return List.copyOf(picked);
 	}
 }
