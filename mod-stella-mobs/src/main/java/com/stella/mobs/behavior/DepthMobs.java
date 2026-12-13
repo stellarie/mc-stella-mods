@@ -33,6 +33,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -68,6 +69,13 @@ public final class DepthMobs {
 	public static final int BITE_DARKNESS_TICKS = 100;
 	public static final int BITE_POISON_TICKS = 100;
 	public static final int BITE_POISON_AMPLIFIER = 1;
+	public static final int REVIVE_PARTICLE_COUNT = 30;
+	public static final int SLIP_PARTICLE_COUNT = 16;
+	private static final float REVIVE_SOUND_VOLUME = 1.0F;
+	private static final float REVIVE_SOUND_PITCH = 0.6F;
+	private static final float SLIP_SOUND_VOLUME = 0.9F;
+	private static final float SLIP_DEPARTURE_PITCH = 0.75F;
+	private static final float SLIP_ARRIVAL_PITCH = 1.15F;
 
 	/** Test seam: pins the chance; play always reads the constant. */
 	private static volatile double chance = CHANCE;
@@ -158,10 +166,22 @@ public final class DepthMobs {
 		zombie.removeTag(zombie.entityTags().contains(REVIVE_SECOND_TAG) ? REVIVE_SECOND_TAG : REVIVE_TAG);
 		zombie.setHealth(zombie.getMaxHealth() * REVIVE_SHARE);
 		zombie.clearFire();
-		level.sendParticles(ParticleTypes.SCULK_SOUL, zombie.getX(), zombie.getY(0.5), zombie.getZ(), 30, 0.4, 0.8, 0.4, 0.05);
-		level.playSound(null, zombie.getX(), zombie.getY(), zombie.getZ(), SoundEvents.ZOMBIE_VILLAGER_CURE, zombie.getSoundSource(), 1.0F, 0.6F);
+		emitReviveCue(level, zombie);
 		StellaMobs.LOGGER.info("[BEHAVIOR] test=depthMobs REVIVE zombie={} left={}", zombie.getUUID(), revivesLeft(zombie));
 		return false;
+	}
+
+	private static void emitReviveCue(final ServerLevel level, final Zombie zombie) {
+		level.sendParticles(ParticleTypes.SCULK_SOUL, zombie.getX(), zombie.getY(0.5), zombie.getZ(), REVIVE_PARTICLE_COUNT, 0.4, 0.8, 0.4, 0.05);
+		level.playSound(null, zombie.getX(), zombie.getY(), zombie.getZ(), SoundEvents.ZOMBIE_VILLAGER_CURE, zombie.getSoundSource(), REVIVE_SOUND_VOLUME, REVIVE_SOUND_PITCH);
+	}
+
+	private static void emitSlipCue(final ServerLevel level, final AbstractSkeleton skeleton, final Vec3 departure, final Vec3 arrival) {
+		double halfHeight = skeleton.getBbHeight() * 0.5;
+		level.sendParticles(ParticleTypes.SCULK_SOUL, departure.x, departure.y + halfHeight, departure.z, SLIP_PARTICLE_COUNT, 0.35, 0.6, 0.35, 0.04);
+		level.playSound(null, departure.x, departure.y, departure.z, SoundEvents.ENDERMAN_TELEPORT, skeleton.getSoundSource(), SLIP_SOUND_VOLUME, SLIP_DEPARTURE_PITCH);
+		level.sendParticles(ParticleTypes.SCULK_SOUL, arrival.x, arrival.y + halfHeight, arrival.z, SLIP_PARTICLE_COUNT, 0.35, 0.6, 0.35, 0.04);
+		level.playSound(null, arrival.x, arrival.y, arrival.z, SoundEvents.ENDERMAN_TELEPORT, skeleton.getSoundSource(), SLIP_SOUND_VOLUME, SLIP_ARRIVAL_PITCH);
 	}
 
 	private static void afterDeath(final LivingEntity entity, final DamageSource source) {
@@ -253,8 +273,12 @@ public final class DepthMobs {
 		@Override
 		public void start() {
 			LivingEntity target = this.skeleton.getTarget();
+			Vec3 departure = this.skeleton.position();
 			if (target != null && Blink.around(this.skeleton, target, SAFE_DISTANCE_MIN, SAFE_DISTANCE_MAX)) {
 				this.cooldown = BLINK_COOLDOWN_TICKS;
+				if (this.skeleton.level() instanceof ServerLevel level) {
+					emitSlipCue(level, this.skeleton, departure, this.skeleton.position());
+				}
 				StellaMobs.LOGGER.info("[BEHAVIOR] test=depthMobs SLIP skeleton={} distance={}", this.skeleton.getUUID(), this.skeleton.distanceTo(target));
 			} else {
 				// No safe spot this time: look again shortly.

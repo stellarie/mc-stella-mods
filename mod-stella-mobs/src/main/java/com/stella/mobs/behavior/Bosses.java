@@ -39,14 +39,14 @@ import net.minecraft.world.phys.AABB;
 
 /**
  * The boss class, B01 to B08: a rare spawn marked elite at twice an elite's health, carrying the ten
- * level bonus, in fully enchanted netherite, dropping its kit at 80 percent, with one elite companion
+ * level bonus, in fully enchanted netherite, dropping its kit at 50 percent, with one elite companion
  * of its own kind and a boss bar.
  */
 public final class Bosses {
 	/** B03: the boss base is twice an elite's, and an elite's multiplier is the shared 2.0. */
 	public static final double ELITE_HEALTH_MULTIPLIER = Elite.HEALTH_MULTIPLIER;
 	/** B08: the boss drop rate. */
-	public static final float DROP_CHANCE = 0.05F;
+	public static final float DROP_CHANCE = 0.50F;
 	/** Legacy boss modifiers remain named so saved mobs can remove them during threat migration. */
 	public static final Identifier LEVEL_HEALTH_ID = Identifier.fromNamespaceAndPath(StellaMobs.MOD_ID, "boss_level_health");
 	public static final Identifier LEVEL_DAMAGE_ID = Identifier.fromNamespaceAndPath(StellaMobs.MOD_ID, "boss_level_damage");
@@ -178,7 +178,7 @@ public final class Bosses {
 		);
 	}
 
-	/** The fully enchanted netherite kit: armour, a weapon, and the 0.80 drop on every equipped slot. */
+	/** The fully enchanted netherite kit: armour, a weapon, and the 0.50 drop on every equipped slot. */
 	public static void applyKit(final Mob mob, final Registry<Enchantment> registry) {
 		for (EquipmentSlot slot : GearTier.armorSlots()) {
 			mob.setItemSlot(slot, fullyEnchant(new ItemStack(GearTier.NETHERITE.armorFor(slot)), registry));

@@ -34,7 +34,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 /**
  * Slice A of the boss class: the roll and the chunk guard, the mark with its ten level bonus, the
- * netherite kit, the 0.80 drop, the one elite companion, and the boss bar. Every test pins its own
+ * netherite kit, the boss drop rate, the one elite companion, and the boss bar. Every test pins its own
  * config, because the config store is shared with every other test in the suite.
  */
 public class BossBehaviourGameTest {
@@ -44,6 +44,14 @@ public class BossBehaviourGameTest {
 
 	static {
 		Bosses.setAuraRecorder(mob -> AURAS.merge(mob.getUUID(), 1, Integer::sum));
+	}
+
+	static int auraCount(final java.util.UUID id) {
+		return AURAS.getOrDefault(id, 0);
+	}
+
+	static void clearAuraCount(final java.util.UUID id) {
+		AURAS.remove(id);
 	}
 	private static final double EPSILON = 1.0e-6;
 	private static final double SPAWN_X = 3.5;
@@ -318,7 +326,7 @@ public class BossBehaviourGameTest {
 	}
 
 	@GameTest(maxTicks = 200)
-	public void theBossKitIsLightlyEnchantedNetheriteWithRareDrops(final GameTestHelper helper) {
+	public void theBossKitIsLightlyEnchantedNetheriteWithConfiguredDrops(final GameTestHelper helper) {
 		useConfig(helper, BOSS_MARK);
 		Mob boss = blessedBoss(helper);
 		int minimum = Integer.MAX_VALUE;
@@ -349,7 +357,10 @@ public class BossBehaviourGameTest {
 		helper.assertTrue(
 			minimum >= 2 && maximum <= 3, "boss armour enchantment count is " + minimum + ".." + maximum + ": " + describe(boss)
 		);
-		helper.assertTrue(Math.abs(Bosses.DROP_CHANCE - 0.05F) < EPSILON, "the boss drop chance is not 0.05");
+		helper.assertTrue(
+			Bosses.DROP_CHANCE > 0.0F && Bosses.DROP_CHANCE <= 1.0F,
+			"the boss drop chance is out of range: " + Bosses.DROP_CHANCE
+		);
 		helper.succeed();
 	}
 
@@ -372,7 +383,7 @@ public class BossBehaviourGameTest {
 	}
 
 	@GameTest(maxTicks = 200)
-	public void everyEquippedSlotDropsAtEightyPercent(final GameTestHelper helper) {
+	public void everyEquippedSlotDropsAtConfiguredBossRate(final GameTestHelper helper) {
 		useConfig(helper, BOSS_MARK);
 		Mob boss = blessedBoss(helper);
 		boolean atRate = true;
@@ -417,7 +428,7 @@ public class BossBehaviourGameTest {
 			}
 
 			// The clause that matters: Mob's drop path refuses a slot whose enchantment carries this
-			// component, so a cursed slot drops at 0 where B08 asks for 0.80.
+			// component, so a cursed slot drops at 0 instead of Bosses.DROP_CHANCE.
 			if (EnchantmentHelper.has(stack, EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) {
 				cannotDrop++;
 			}

@@ -1,7 +1,9 @@
 package com.stella.mobs.behavior;
 
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Blaze;
@@ -18,11 +20,16 @@ public class RingOfFireGoal extends Goal {
 	public static final int PRIORITY = 6;
 	public static final int FIREBALLS = 12;
 	public static final int INTERVAL_TICKS = 100;
+	public static final int WINDUP_TICKS = 20;
 	public static final double BURN_RADIUS = 4.0;
 	public static final float BURN_SECONDS = 5.0F;
+	private static final int PARTICLE_INTERVAL_TICKS = 4;
+	private static final int NO_WINDUP = -1;
 
 	private final Blaze blaze;
-	private long nextRingTick;
+	private int nextRingTick = Integer.MIN_VALUE;
+	private int windupStartTick;
+	private int windupReleaseTick = NO_WINDUP;
 
 	public RingOfFireGoal(final Blaze blaze) {
 		this.blaze = blaze;
@@ -39,25 +46,69 @@ public class RingOfFireGoal extends Goal {
 	}
 
 	@Override
+	public void stop() {
+		this.windupReleaseTick = NO_WINDUP;
+	}
+
+	@Override
 	public boolean requiresUpdateEveryTick() {
-		return false;
+		return true;
 	}
 
 	@Override
 	public void tick() {
-		long now = this.blaze.level().getGameTime();
-		if (now < this.nextRingTick) {
+		if (!this.canUse() || !(this.blaze.level() instanceof ServerLevel level)) {
+			this.windupReleaseTick = NO_WINDUP;
 			return;
 		}
 
-		this.nextRingTick = now + INTERVAL_TICKS;
-		this.fireRing();
+		int now = level.getServer().getTickCount();
+		if (this.windupReleaseTick == NO_WINDUP) {
+			if (now < this.nextRingTick) {
+				return;
+			}
+			this.windupStartTick = now;
+			this.windupReleaseTick = now + WINDUP_TICKS;
+			this.emitWarningRing(level);
+			this.playWarnSound(level);
+			return;
+		}
+
+		if (now < this.windupReleaseTick) {
+			if ((now - this.windupStartTick) % PARTICLE_INTERVAL_TICKS == 0) {
+				this.emitWarningRing(level);
+			}
+			return;
+		}
+
+		this.windupReleaseTick = NO_WINDUP;
+		this.nextRingTick = now + INTERVAL_TICKS - WINDUP_TICKS;
+		this.fireRing(level);
 	}
 
-	private void fireRing() {
-		if (!(this.blaze.level() instanceof ServerLevel level)) {
-			return;
+	private void emitWarningRing(final ServerLevel level) {
+		for (int i = 0; i < FIREBALLS; i++) {
+			double angle = 2.0 * Math.PI * i / FIREBALLS;
+			double px = this.blaze.getX() + Math.cos(angle) * BURN_RADIUS;
+			double pz = this.blaze.getZ() + Math.sin(angle) * BURN_RADIUS;
+			level.sendParticles(ParticleTypes.FLAME, px, this.blaze.getY(0.5), pz, 3, 0.15, 0.15, 0.15, 0.02);
 		}
+	}
+
+	private void playWarnSound(final ServerLevel level) {
+		level.playSound(
+			null,
+			this.blaze.getX(),
+			this.blaze.getY(),
+			this.blaze.getZ(),
+			SoundEvents.BLAZE_BURN,
+			this.blaze.getSoundSource(),
+			1.4F,
+			0.9F
+		);
+	}
+
+	private void fireRing(final ServerLevel level) {
 
 		for (int i = 0; i < FIREBALLS; i++) {
 			double angle = 2.0 * Math.PI * i / FIREBALLS;

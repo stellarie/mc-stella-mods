@@ -84,6 +84,10 @@ public class KeepDistanceGoal<T extends PathfinderMob> extends Goal {
 			return false;
 		}
 
+		if (Bosses.isBoss(this.mob) && SkeletonVolleyGoal.bursting(this.mob)) {
+			return false;
+		}
+
 		LivingEntity target = this.mob.getTarget();
 		if (target == null || !target.isAlive()) {
 			return false;
