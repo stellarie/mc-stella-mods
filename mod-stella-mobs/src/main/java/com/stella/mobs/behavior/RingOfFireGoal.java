@@ -1,5 +1,6 @@
 package com.stella.mobs.behavior;
 
+import com.stella.mobs.boss.BossTelegraphPayload;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -71,6 +72,18 @@ public class RingOfFireGoal extends Goal {
 			this.windupReleaseTick = now + WINDUP_TICKS;
 			this.emitWarningRing(level);
 			this.playWarnSound(level);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_CIRCLE,
+				this.blaze.position(),
+				0.0F,
+				(float) BURN_RADIUS,
+				0.0F,
+				0xFF7B1A,
+				WINDUP_TICKS,
+				6,
+				this.blaze.getId()
+			);
 			return;
 		}
 

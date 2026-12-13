@@ -102,6 +102,7 @@ public class StellaMobs implements ModInitializer {
 		RiderSquad.register();
 		BossCompanion.register();
 		Bosses.register();
+		com.stella.mobs.boss.BossTelegraphPayload.register();
 		com.stella.mobs.behavior.BossLook.register();
 		com.stella.mobs.behavior.TrueInvisibility.register();
 		ReinforcementGoal.register();

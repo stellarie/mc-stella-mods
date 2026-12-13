@@ -1,0 +1,291 @@
+package com.stella.mobs.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.stella.mobs.StellaMobs;
+import com.stella.mobs.boss.BossTelegraphPayload;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+
+/** Renders 3D diegetic ground telegraphs for boss AoE windups with 1:1 progress fill and impact flash. */
+public final class BossTelegraphRenderer {
+	private static final double BASE_Y_OFFSET = 0.03;
+	private static final double LAYER_Y_STEP = 0.003;
+	private static final int IMPACT_FLASH_TICKS = 4;
+	private static final int MAX_ACTIVE = 64;
+
+	private static final Identifier TEX_CIRCLE = Identifier.fromNamespaceAndPath(
+		StellaMobs.MOD_ID, "textures/effect/telegraph/circle.png"
+	);
+	private static final Identifier TEX_CORRIDOR = Identifier.fromNamespaceAndPath(
+		StellaMobs.MOD_ID, "textures/effect/telegraph/corridor.png"
+	);
+
+	private static final List<ActiveTelegraph> ACTIVE = new ArrayList<>();
+
+	private BossTelegraphRenderer() {
+	}
+
+	public static void register() {
+		ClientPlayNetworking.registerGlobalReceiver(
+			BossTelegraphPayload.TYPE,
+			(payload, context) -> context.client().execute(() -> addTelegraph(payload))
+		);
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ACTIVE.clear());
+		ClientTickEvents.END_CLIENT_TICK.register(BossTelegraphRenderer::tick);
+		LevelRenderEvents.COLLECT_SUBMITS.register(BossTelegraphRenderer::submit);
+	}
+
+	private static void addTelegraph(final BossTelegraphPayload payload) {
+		if (ACTIVE.size() >= MAX_ACTIVE) {
+			ACTIVE.remove(0);
+		}
+		ACTIVE.add(new ActiveTelegraph(payload));
+	}
+
+	private static void tick(final Minecraft minecraft) {
+		if (minecraft.level == null) {
+			ACTIVE.clear();
+			return;
+		}
+		if (minecraft.isPaused()) {
+			return;
+		}
+		for (Iterator<ActiveTelegraph> it = ACTIVE.iterator(); it.hasNext(); ) {
+			ActiveTelegraph telegraph = it.next();
+			telegraph.ageTicks++;
+			if (telegraph.sourceEntityId != BossTelegraphPayload.NO_SOURCE) {
+				Entity source = minecraft.level.getEntity(telegraph.sourceEntityId);
+				if (source == null || !source.isAlive() || source.isRemoved()) {
+					it.remove();
+					continue;
+				}
+			}
+			if (telegraph.ageTicks >= telegraph.totalTicks) {
+				it.remove();
+			}
+		}
+	}
+
+	private static void submit(final LevelRenderContext context) {
+		if (ACTIVE.isEmpty()) {
+			return;
+		}
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.level == null) {
+			return;
+		}
+		CameraRenderState camera = context.levelState().cameraRenderState;
+		float partial = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		PoseStack poseStack = context.poseStack();
+		SubmitNodeCollector collector = context.submitNodeCollector();
+
+		for (ActiveTelegraph telegraph : ACTIVE) {
+			renderTelegraph(poseStack, collector, camera, telegraph, partial);
+		}
+	}
+
+	private static void renderTelegraph(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final ActiveTelegraph t,
+		final float partial
+	) {
+		float age = t.ageTicks + partial;
+		if (age >= t.totalTicks) {
+			return;
+		}
+		float progress = Mth.clamp(age / t.windupTicks, 0.0F, 1.0F);
+		boolean inImpact = age >= t.windupTicks;
+		float flashBlend = 0.0F;
+		float fadeAlpha = 1.0F;
+		if (inImpact) {
+			float after = age - t.windupTicks;
+			if (after < IMPACT_FLASH_TICKS) {
+				flashBlend = 1.0F - (after / IMPACT_FLASH_TICKS);
+			}
+			float tail = Math.max(1.0F, t.activeTicks + IMPACT_FLASH_TICKS);
+			fadeAlpha = Mth.clamp(1.0F - (after / tail), 0.0F, 1.0F);
+		} else {
+			fadeAlpha = Mth.clamp(age / 3.0F, 0.35F, 1.0F);
+		}
+		if (fadeAlpha <= 0.01F) {
+			return;
+		}
+
+		int color = blendToWhite(t.color, flashBlend * 0.75F);
+		float baseAlpha = (0.48F + 0.38F * progress) * fadeAlpha;
+		float fillAlpha = (0.35F + 0.50F * progress) * fadeAlpha;
+
+		Vec3 rel = new Vec3(t.x - camera.pos.x, t.y - camera.pos.y + BASE_Y_OFFSET, t.z - camera.pos.z);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		if (t.yawDeg != 0.0F) {
+			poseStack.last().pose().rotateY((float) Math.toRadians(t.yawDeg));
+		}
+
+		if (t.shape == BossTelegraphPayload.SHAPE_CORRIDOR) {
+			float length = Math.max(0.5F, t.radiusOrLength);
+			float halfWidth = Math.max(0.25F, t.widthOrHalfAngle * 0.5F);
+			submitRect(poseStack, collector, TEX_CORRIDOR, -halfWidth, halfWidth, 0.0F, length, color, baseAlpha, 0);
+			if (!inImpact || flashBlend > 0.05F) {
+				float fillLen = length * progress;
+				submitRect(poseStack, collector, TEX_CORRIDOR, -halfWidth * 0.92F, halfWidth * 0.92F, 0.0F, fillLen, color, fillAlpha, 1);
+			}
+		} else {
+			float radius = Math.max(0.4F, t.radiusOrLength);
+			submitRotatedSquare(poseStack, collector, TEX_CIRCLE, radius, age * 1.2F, color, baseAlpha, 0);
+			if (!inImpact || flashBlend > 0.05F) {
+				float innerRadius = radius * (0.15F + 0.85F * progress);
+				submitRotatedSquare(poseStack, collector, TEX_CIRCLE, innerRadius, -age * 2.0F, color, fillAlpha, 1);
+			}
+		}
+
+		poseStack.popPose();
+	}
+
+	private static void submitRotatedSquare(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final float halfSize,
+		final float rotationDeg,
+		final int rgb,
+		final float alpha,
+		final int layerIndex
+	) {
+		poseStack.pushPose();
+		poseStack.translate(0.0, layerIndex * LAYER_Y_STEP, 0.0);
+		if (rotationDeg != 0.0F) {
+			poseStack.last().pose().rotateY((float) Math.toRadians(rotationDeg));
+		}
+		submitQuad(poseStack, collector, texture, -halfSize, halfSize, -halfSize, halfSize, rgb, alpha);
+		poseStack.popPose();
+	}
+
+	private static void submitRect(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final float minX,
+		final float maxX,
+		final float minZ,
+		final float maxZ,
+		final int rgb,
+		final float alpha,
+		final int layerIndex
+	) {
+		poseStack.pushPose();
+		poseStack.translate(0.0, layerIndex * LAYER_Y_STEP, 0.0);
+		submitQuad(poseStack, collector, texture, minX, maxX, minZ, maxZ, rgb, alpha);
+		poseStack.popPose();
+	}
+
+	private static void submitQuad(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final float minX,
+		final float maxX,
+		final float minZ,
+		final float maxZ,
+		final int rgb,
+		final float alpha
+	) {
+		int a = Mth.clamp((int) (alpha * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(texture),
+			(pose, consumer) -> emitQuad(pose, consumer, minX, maxX, minZ, maxZ, r, g, b, a)
+		);
+	}
+
+	private static void emitQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minX,
+		final float maxX,
+		final float minZ,
+		final float maxZ,
+		final int r,
+		final int g,
+		final int b,
+		final int a
+	) {
+		consumer.addVertex(pose, minX, 0.0F, minZ).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, minX, 0.0F, maxZ).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, maxX, 0.0F, maxZ).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, maxX, 0.0F, minZ).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+	}
+
+	private static int blendToWhite(final int rgb, final float amount) {
+		if (amount <= 0.0F) {
+			return rgb;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+		int nr = Mth.clamp((int) Mth.lerp(amount, r, 255.0F), 0, 255);
+		int ng = Mth.clamp((int) Mth.lerp(amount, g, 255.0F), 0, 255);
+		int nb = Mth.clamp((int) Mth.lerp(amount, b, 255.0F), 0, 255);
+		return (nr << 16) | (ng << 8) | nb;
+	}
+
+	private static final class ActiveTelegraph {
+		final byte shape;
+		final double x;
+		final double y;
+		final double z;
+		final float yawDeg;
+		final float radiusOrLength;
+		final float widthOrHalfAngle;
+		final int color;
+		final int windupTicks;
+		final int activeTicks;
+		final int totalTicks;
+		final int sourceEntityId;
+		int ageTicks;
+
+		ActiveTelegraph(final BossTelegraphPayload payload) {
+			this.shape = payload.shape();
+			this.x = payload.x();
+			this.y = payload.y();
+			this.z = payload.z();
+			this.yawDeg = payload.yawDeg();
+			this.radiusOrLength = payload.radiusOrLength();
+			this.widthOrHalfAngle = payload.widthOrHalfAngle();
+			this.color = payload.color();
+			this.windupTicks = Math.max(1, payload.windupTicks());
+			this.activeTicks = Math.max(0, payload.activeTicks());
+			this.totalTicks = this.windupTicks + this.activeTicks + IMPACT_FLASH_TICKS;
+			this.sourceEntityId = payload.sourceEntityId();
+		}
+	}
+}

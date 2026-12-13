@@ -1,5 +1,6 @@
 package com.stella.mobs.behavior;
 
+import com.stella.mobs.boss.BossTelegraphPayload;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -259,6 +260,18 @@ public final class BossAbilities {
 				this.phaseStartTick = now;
 				this.phaseEndTick = now + WARNING_TICKS;
 				this.emitWarningParticles(level, landing);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_CIRCLE,
+					landing,
+					0.0F,
+					(float) SLAM_RADIUS,
+					0.0F,
+					0xD8E8F8,
+					WARNING_TICKS,
+					12,
+					this.spider.getId()
+				);
 				level.playSound(
 					null,
 					this.spider.getX(),
@@ -490,6 +503,30 @@ public final class BossAbilities {
 				this.phaseStartTick = now;
 				this.phaseEndTick = now + WARNING_TICKS;
 				this.emitWarningParticles(level, destination, direction);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_CIRCLE,
+					destination,
+					0.0F,
+					1.5F,
+					0.0F,
+					0x9B4DFF,
+					WARNING_TICKS,
+					4,
+					this.enderman.getId()
+				);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_CORRIDOR,
+					destination,
+					BossTelegraphPayload.yawFromDirection(direction),
+					(float) CLEAVE_RANGE,
+					3.2F,
+					0x9B4DFF,
+					WARNING_TICKS,
+					4,
+					this.enderman.getId()
+				);
 				level.playSound(
 					null,
 					destination.x,
