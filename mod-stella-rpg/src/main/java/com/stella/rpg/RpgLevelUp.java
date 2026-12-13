@@ -3,7 +3,9 @@ package com.stella.rpg;
 import com.mojang.serialization.Codec;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -34,6 +36,25 @@ public final class RpgLevelUp {
 			player.setHealth(player.getMaxHealth());
 			player.addEffect(new MobEffectInstance(MobEffects.SPEED, SPEED_TICKS, SPEED_AMPLIFIER));
 			celebrate(player);
+			sendMilestoneHints(player, last, level);
+		}
+	}
+
+	private static void sendMilestoneHints(final ServerPlayer player, final int previousLevel, final int newLevel) {
+		if (previousLevel < 1 && newLevel >= 1) {
+			player.sendSystemMessage(Component.literal("✦ You gained stat points! Open your Stats screen to spend them.")
+				.withStyle(ChatFormatting.GOLD));
+		}
+		if (previousLevel < 10 && newLevel >= 10) {
+			player.sendSystemMessage(Component.literal("✦ Level 10 reached! Visit a Village Trainer to choose your Job (Mage, Fighter, Archer, or Priest) and open your Tome of Knowledge!")
+				.withStyle(ChatFormatting.GOLD));
+		}
+		if (newLevel >= 40) {
+			int latestTrialLevel = 40 + ((newLevel - 40) / 30) * 30;
+			if (latestTrialLevel > previousLevel) {
+				player.sendSystemMessage(Component.literal("✦ A new Job Trial is ready! Speak with any Village Trainer to advance.")
+					.withStyle(ChatFormatting.GOLD));
+			}
 		}
 	}
 
