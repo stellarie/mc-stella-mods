@@ -315,6 +315,13 @@ public final class RefineEffects {
 		}
 		double vanillaDamage = damage / HealthScale.factor();
 		double materialFactor = RefineTier.factor(weapon);
+		if (refine >= Refine.MILESTONE_SECOND) {
+			int sparks = refine >= Refine.ASCENDED_LEVEL ? 6 : 3;
+			level.sendParticles(ParticleTypes.WAX_ON, victim.getX(), victim.getY(0.5), victim.getZ(), sparks, 0.35, 0.35, 0.35, 0.05);
+			if (refine >= Refine.ASCENDED_LEVEL) {
+				level.sendParticles(ParticleTypes.END_ROD, victim.getX(), victim.getY(0.5), victim.getZ(), 4, 0.3, 0.3, 0.3, 0.04);
+			}
+		}
 		for (RefineSpecials.Special special : RefineSpecials.of(weapon, refine)) {
 			switch (special) {
 				case SEARING -> victim.igniteForTicks(ticks(SEARING_TICKS, weapon));
@@ -368,6 +375,9 @@ public final class RefineEffects {
 				mob.hurtServer(level, level.damageSources().magic(), damage * (float) SHOCKWAVE_SHARE);
 			}
 			level.sendParticles(ParticleTypes.SONIC_BOOM, victim.getX(), victim.getY(0.5), victim.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
+			level.sendParticles(ParticleTypes.END_ROD, victim.getX(), victim.getY(0.5), victim.getZ(), 14, SHOCKWAVE_RADIUS * 0.35, 0.4, SHOCKWAVE_RADIUS * 0.35, 0.06);
+			level.sendParticles(ParticleTypes.ENCHANT, victim.getX(), victim.getY(0.7), victim.getZ(), 18, SHOCKWAVE_RADIUS * 0.4, 0.5, SHOCKWAVE_RADIUS * 0.4, 0.2);
+			level.sendParticles(ParticleTypes.WAX_ON, victim.getX(), victim.getY(0.5), victim.getZ(), 10, SHOCKWAVE_RADIUS * 0.35, 0.35, SHOCKWAVE_RADIUS * 0.35, 0.08);
 			StellaEquips.LOGGER.info("[BEHAVIOR] test=refine SHOCKWAVE victim={} struck={}", victim.getUUID(), around.size());
 		} finally {
 			SHOCKING.remove();
@@ -389,6 +399,7 @@ public final class RefineEffects {
 		}
 		if (back > 0.0F) {
 			attacker.hurtServer(level, level.damageSources().thorns(wearer), back);
+			level.sendParticles(ParticleTypes.WAX_ON, attacker.getX(), attacker.getY(0.5), attacker.getZ(), 5, 0.25, 0.3, 0.25, 0.06);
 		}
 	}
 
@@ -406,6 +417,11 @@ public final class RefineEffects {
 		double blessed = weight(wearer, RefineSpecials.Special.BLESSED);
 		if (blessed > 0.0 && wearer.isAlive() && wearer.getHealth() < wearer.getMaxHealth()) {
 			wearer.heal(HealthScale.vanillaMaxHealth(wearer) * (float) (BLESSING_SHARE * blessed));
+			if (wearer.level() instanceof ServerLevel level) {
+				int motes = Math.min(10, Math.max(3, (int) Math.ceil(blessed * 2.0)));
+				level.sendParticles(ParticleTypes.END_ROD, wearer.getX(), wearer.getY(0.6), wearer.getZ(), motes, 0.4, 0.5, 0.4, 0.02);
+				level.sendParticles(ParticleTypes.WAX_ON, wearer.getX(), wearer.getY(0.5), wearer.getZ(), motes, 0.35, 0.4, 0.35, 0.03);
+			}
 		}
 	}
 

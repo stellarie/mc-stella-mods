@@ -87,6 +87,8 @@ public final class Auras {
 			foe.hurtServer(level, frost, damage);
 		}
 		level.sendParticles(ParticleTypes.SNOWFLAKE, wearer.getX(), wearer.getY(0.5), wearer.getZ(), 24, MIST_RADIUS * 0.5, 0.6, MIST_RADIUS * 0.5, 0.01);
+		level.sendParticles(ParticleTypes.GLOW, wearer.getX(), wearer.getY(0.5), wearer.getZ(), 6 + rank * 3, MIST_RADIUS * 0.45, 0.5, MIST_RADIUS * 0.45, 0.02);
+		level.sendParticles(ParticleTypes.END_ROD, wearer.getX(), wearer.getY(0.6), wearer.getZ(), 3 + rank * 2, MIST_RADIUS * 0.4, 0.45, MIST_RADIUS * 0.4, 0.015);
 	}
 
 	private static void blaze(final ServerLevel level, final LivingEntity wearer, final int rank) {
@@ -100,6 +102,8 @@ public final class Auras {
 			}
 		}
 		level.sendParticles(ParticleTypes.FLAME, wearer.getX(), wearer.getY(0.5), wearer.getZ(), 16, BLAZE_RADIUS * 0.5, 0.6, BLAZE_RADIUS * 0.5, 0.01);
+		level.sendParticles(ParticleTypes.WAX_ON, wearer.getX(), wearer.getY(0.5), wearer.getZ(), 5 + rank * 3, BLAZE_RADIUS * 0.45, 0.5, BLAZE_RADIUS * 0.45, 0.04);
+		level.sendParticles(ParticleTypes.ENCHANT, wearer.getX(), wearer.getY(0.7), wearer.getZ(), 6 + rank * 3, BLAZE_RADIUS * 0.4, 0.5, BLAZE_RADIUS * 0.4, 0.15);
 	}
 
 	private static List<LivingEntity> foes(final ServerLevel level, final LivingEntity wearer, final double radius) {
