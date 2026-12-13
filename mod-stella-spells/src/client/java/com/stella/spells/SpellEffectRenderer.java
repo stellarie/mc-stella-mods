@@ -20,13 +20,13 @@ final class SpellEffectRenderer {
 	private static final int CORE_IVORY = 0xFFF7E2;
 	private static final double CHAIN_MAX_DISPLACEMENT = 0.35;
 
-	private static final Identifier TEX_BEAM_CORE = tex("textures/effect/beam_core.png");
-	private static final Identifier TEX_BEAM_BODY = tex("textures/effect/beam_body.png");
-	private static final Identifier TEX_BEAM_HALO = tex("textures/effect/beam_halo.png");
-	private static final Identifier TEX_LIGHTNING_ARC = tex("textures/effect/lightning_arc.png");
-	private static final Identifier TEX_STAR_FLARE = tex("textures/effect/star_flare.png");
-	private static final Identifier TEX_RUNE_PILLAR = tex("textures/effect/rune_pillar.png");
-	private static final Identifier TEX_SHOCKWAVE_RING = tex("textures/effect/shockwave_ring.png");
+	private static final Identifier TEX_BEAM_CORE = tex("textures/effect/vfx/beam_core.png");
+	private static final Identifier TEX_BEAM_BODY = tex("textures/effect/vfx/beam_body.png");
+	private static final Identifier TEX_BEAM_HALO = tex("textures/effect/vfx/beam_halo.png");
+	private static final Identifier TEX_LIGHTNING_ARC = tex("textures/effect/vfx/lightning_arc.png");
+	private static final Identifier TEX_STAR_FLARE = tex("textures/effect/vfx/star_flare.png");
+	private static final Identifier TEX_RUNE_PILLAR = tex("textures/effect/vfx/rune_pillar.png");
+	private static final Identifier TEX_SHOCKWAVE_RING = tex("textures/effect/vfx/shockwave_ring.png");
 
 	private SpellEffectRenderer() {
 	}
