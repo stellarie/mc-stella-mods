@@ -32,7 +32,7 @@ public final class ApprenticeChestplate extends Item {
 	public static final int FULL_LIGHT = 15;
 	public static final float REDUCTION_PER_LIGHT = 0.015F;
 	/** Emeralds granted when a duplicate chestplate reward is recycled. */
-	public static final int DUPLICATE_RECYCLE_EMERALDS = 16;
+	public static final int DUPLICATE_RECYCLE_EMERALDS = 64;
 	private static final Identifier ID = Identifier.fromNamespaceAndPath(McStellaVillages.MOD_ID, "apprentice_chestplate");
 	private static final ResourceKey<Item> KEY = ResourceKey.create(Registries.ITEM, ID);
 	public static final ApprenticeChestplate ITEM = Registry.register(BuiltInRegistries.ITEM, KEY, new ApprenticeChestplate(properties()));
