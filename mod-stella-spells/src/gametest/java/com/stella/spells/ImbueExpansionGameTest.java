@@ -62,8 +62,9 @@ public class ImbueExpansionGameTest {
 		zombie.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(player), HIT);
 		List<Identifier> casts = CASTS.getOrDefault(player.getUUID(), List.of());
 		LOG.info("[SPELLTEST] test=aTwiceImbuedWeaponCastsBothSpellsOnAHit RESULT casts={}", casts);
-		helper.assertTrue(casts.containsAll(List.of(SPARK_SHOT, FROSTBIND)), "the hit cast " + casts);
-		helper.assertTrue(zombie.isOnFire() && zombie.hasEffect(MobEffects.SLOWNESS), "the zombie is not both burning and slowed");
+		helper.assertTrue(casts.size() == 1 && List.of(SPARK_SHOT, FROSTBIND).contains(casts.get(0)), "the hit cast " + casts);
+		boolean matched = casts.get(0).equals(SPARK_SHOT) ? zombie.isOnFire() : zombie.hasEffect(MobEffects.SLOWNESS);
+		helper.assertTrue(matched, "the zombie did not receive the procced spell effect for " + casts.get(0));
 		helper.succeed();
 	}
 

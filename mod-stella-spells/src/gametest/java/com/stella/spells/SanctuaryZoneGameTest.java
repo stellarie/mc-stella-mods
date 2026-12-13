@@ -42,6 +42,11 @@ public class SanctuaryZoneGameTest {
 			public double durationMultiplier(final LivingEntity caster) {
 				return MULTIPLIER;
 			}
+
+			@Override
+			public double skillDurationMultiplier(final LivingEntity caster, final String school) {
+				return MULTIPLIER;
+			}
 		});
 		for (int x = 0; x <= 9; x++) {
 			for (int z = 0; z <= 12; z++) {

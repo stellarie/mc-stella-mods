@@ -62,13 +62,13 @@ public class ImbueProcGameTest {
 		List<Identifier> books = List.of(SPARK_SHOT, FROSTBIND, EMBER_BRAND);
 		Run run = thousandHits(helper, books, 0.0);
 		double chance = SpellImbue.PROC_BASE_CHANCE;
-		LOG.info("[SPELLTEST] test=eachBookOfASwordRollsItsOwnTenPercentAtZeroLuk RESULT hits={} procs={} firstAndSecond={}", HITS, run.procs(), run.firstAndSecond());
+		int total = run.procs().values().stream().mapToInt(Integer::intValue).sum();
+		LOG.info("[SPELLTEST] test=eachBookOfASwordRollsItsOwnTenPercentAtZeroLuk RESULT hits={} total={} procs={} firstAndSecond={}", HITS, total, run.procs(), run.firstAndSecond());
+		assertNear(helper, SPARK_SHOT, total, chance);
 		for (Identifier book : books) {
-			assertNear(helper, book, run.procs().getOrDefault(book, 0), chance);
+			helper.assertTrue(run.procs().getOrDefault(book, 0) > 0, book.getPath() + " never procced in " + HITS + " hits");
 		}
-		// One shared roll would put the pair together on every proc of either; two rolls do so at the product.
-		int together = (int) Math.round(HITS * chance * chance);
-		helper.assertTrue(run.firstAndSecond() <= together * 3, "books 1 and 2 cast together on " + run.firstAndSecond() + " hits, so they share a roll");
+		helper.assertTrue(run.firstAndSecond() == 0, "books 1 and 2 cast together on " + run.firstAndSecond() + " hits, exceeding the single-proc cap");
 		helper.succeed();
 	}
 
@@ -91,8 +91,8 @@ public class ImbueProcGameTest {
 		int missed;
 		int landed;
 		try {
-			// A roll of 0.5 is above the chance at 0 LUK and below it at 50 LUK.
-			SpellImbue.setProcRoll(() -> 0.5);
+			// A roll of 0.45 is above the chance at 0 LUK (0.10) and below the capped chance at 50 LUK (0.50).
+			SpellImbue.setProcRoll(() -> 0.45);
 			SpellImbue.setLukSource((holder, key) -> 0.0);
 			arrowHit(helper, caster, victim, bow);
 			missed = casts(caster).size();

@@ -78,9 +78,20 @@ public final class SpellTooltip {
 		if (Awakening.isAwakened(stack)) {
 			return List.of(Spellbooks.line(Component.translatable("spellbook." + Spellbooks.MOD_ID + ".awakened_state"), ChatFormatting.GOLD));
 		}
+		if (Awakening.readyToAwaken(stack)) {
+			int threshold = Awakening.threshold(stack);
+			return List.of(
+				Spellbooks.line(Component.translatable(
+					"spellbook." + Spellbooks.MOD_ID + ".awakening", Awakening.displayCount(stack), threshold
+				), ChatFormatting.GRAY),
+				Spellbooks.line(Component.translatable(
+					"spellbook." + Spellbooks.MOD_ID + ".awakens_next"
+				), ChatFormatting.GRAY)
+			);
+		}
 		return List.of(
 			Spellbooks.line(Component.translatable(
-				"spellbook." + Spellbooks.MOD_ID + ".awakening", Awakening.count(stack), Awakening.CASTS_TO_AWAKEN
+				"spellbook." + Spellbooks.MOD_ID + ".awakening", Awakening.displayCount(stack), Awakening.threshold(stack)
 			), ChatFormatting.GRAY),
 			Spellbooks.line(Component.translatable(
 				"spellbook." + Spellbooks.MOD_ID + ".awakens_in", Awakening.castsLeft(stack)
@@ -193,6 +204,9 @@ public final class SpellTooltip {
 		double scale = SummonSkeleton.healthScale();
 		double power = modifiers.powerMultiplier();
 		boolean capped = numbers.capTicks() > 0;
+		int amplifier = ("wither_seal".equals(path) || "aegis_of_the_deep".equals(path))
+			? RpgBridge.scaledAmplifier(viewer, numbers.amplifier())
+			: numbers.amplifier();
 		return new String[] {
 			damage(viewer, school, numbers.damage(), power, scale, path),
 			heal(viewer, school, numbers.heal(), power, scale),
@@ -202,7 +216,7 @@ public final class SpellTooltip {
 				: numbers.extra().ticks() > 0 ? duration(numbers.extraTicks(modifiers)) : "0",
 			tenths(numbers.radius(modifiers)),
 			Integer.toString(numbers.targets()),
-			roman(numbers.amplifier() + 1),
+			roman(amplifier + 1),
 			roman(numbers.extraAmplifier() + 1)
 		};
 	}

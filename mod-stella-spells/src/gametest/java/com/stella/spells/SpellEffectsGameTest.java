@@ -713,6 +713,71 @@ public class SpellEffectsGameTest {
 		helper.succeed();
 	}
 
+	@GameTest(maxTicks = 60)
+	public void failureFeedbackThrottlesCooldownAndNoTargetAndSuppressesStoredCasts(final GameTestHelper helper) {
+		SpellTestLog.track(helper, "failureFeedbackThrottlesCooldownAndNoTargetAndSuppressesStoredCasts");
+		helper.setTime(18_000L);
+		ServerPlayer player = addPlayer(helper, 2.5, 2.5);
+		SpellbookItem sparkBook = spellbook(helper, SPARK_SHOT, "Spark Shot");
+		ItemStack sparkStack = sparkBook.getDefaultInstance();
+		player.setItemInHand(InteractionHand.MAIN_HAND, sparkStack);
+
+		List<String> events = new ArrayList<>();
+		SpellCasting.clearFailureFeedback(player.getUUID());
+		SpellCasting.setFailureFeedbackRecorder((caster, result, key) -> {
+			if (caster == player) {
+				events.add(result + ":" + key);
+			}
+		});
+		try {
+			// Direct NO_TARGET sends one cue.
+			SpellCasting.CastResult noTarget = SpellCasting.cast(player, sparkBook, InteractionHand.MAIN_HAND);
+			helper.assertTrue(noTarget == SpellCasting.CastResult.NO_TARGET, "expected NO_TARGET, got " + noTarget);
+			helper.assertTrue(events.size() == 1 && events.get(0).equals("NO_TARGET:spellbook.mod-stella-spells.no_target"),
+				"expected one NO_TARGET feedback cue, got " + events);
+
+			// Immediate COOLDOWN on the same tick is throttled together with NO_TARGET.
+			player.getCooldowns().addCooldown(sparkStack, 40);
+			SpellCasting.CastResult throttledCooldown = SpellCasting.cast(player, sparkBook, InteractionHand.MAIN_HAND);
+			helper.assertTrue(throttledCooldown == SpellCasting.CastResult.COOLDOWN, "expected COOLDOWN, got " + throttledCooldown);
+			helper.assertTrue(events.size() == 1, "expected COOLDOWN to be throttled with NO_TARGET, got " + events);
+
+			// Stored casts never emit failure feedback even when not throttled.
+			SpellCasting.clearFailureFeedback(player.getUUID());
+			boolean storedCast = SpellCasting.castStored(player, sparkBook.definition(), sparkStack);
+			helper.assertFalse(storedCast, "stored cast without target should not land");
+			helper.assertTrue(events.size() == 1, "stored cast emitted failure feedback: " + events);
+
+			// Re-arm throttle and verify it resets after FAILURE_FEEDBACK_INTERVAL_TICKS.
+			SpellCasting.cast(player, sparkBook, InteractionHand.MAIN_HAND);
+			helper.assertTrue(events.size() == 2 && events.get(1).equals("COOLDOWN:spellbook.mod-stella-spells.cooldown_active"),
+				"expected COOLDOWN feedback after clearing throttle, got " + events);
+		} finally {
+			SpellCasting.setFailureFeedbackRecorder(null);
+			SpellCasting.clearFailureFeedback(player.getUUID());
+		}
+
+		helper.runAfterDelay(SpellCasting.FAILURE_FEEDBACK_INTERVAL_TICKS, () -> {
+			List<String> delayedEvents = new ArrayList<>();
+			SpellCasting.setFailureFeedbackRecorder((caster, result, key) -> {
+				if (caster == player) {
+					delayedEvents.add(result + ":" + key);
+				}
+			});
+			try {
+				player.getCooldowns().addCooldown(sparkStack, 40);
+				SpellCasting.CastResult afterWindow = SpellCasting.cast(player, sparkBook, InteractionHand.MAIN_HAND);
+				helper.assertTrue(afterWindow == SpellCasting.CastResult.COOLDOWN, "expected COOLDOWN after window, got " + afterWindow);
+				helper.assertTrue(delayedEvents.size() == 1 && delayedEvents.get(0).equals("COOLDOWN:spellbook.mod-stella-spells.cooldown_active"),
+					"expected COOLDOWN feedback after interval, got " + delayedEvents);
+			} finally {
+				SpellCasting.setFailureFeedbackRecorder(null);
+				SpellCasting.clearFailureFeedback(player.getUUID());
+			}
+			helper.succeed();
+		});
+	}
+
 	private static SpellbookItem spellbook(
 		final GameTestHelper helper, final Identifier id, final String name
 	) {

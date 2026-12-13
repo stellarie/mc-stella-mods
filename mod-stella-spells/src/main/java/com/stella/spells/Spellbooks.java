@@ -42,8 +42,7 @@ public final class Spellbooks implements ModInitializer {
 	public static final CompendiumItem COMPENDIUM = Registry.register(
 		BuiltInRegistries.ITEM, COMPENDIUM_ID, new CompendiumItem(new Item.Properties()
 			.setId(ResourceKey.create(Registries.ITEM, COMPENDIUM_ID)).stacksTo(1)
-			.component(DataComponents.LORE, lore(block("compendium", ChatFormatting.AQUA),
-				line(Component.translatable("spellbook." + MOD_ID + ".cooldown", CompendiumItem.COOLDOWN_TICKS / 20), ChatFormatting.DARK_GRAY))))
+			.component(DataComponents.LORE, new ItemLore(block("compendium", ChatFormatting.AQUA))))
 	);
 	/** Scrolls whose paper-and-material pair is already a vanilla recipe take one more of the material. */
 	public static final java.util.Set<Identifier> SCROLLS_WITH_DOUBLE_MATERIAL = java.util.Set.of(

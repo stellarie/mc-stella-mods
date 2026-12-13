@@ -309,8 +309,9 @@ public final class MoreSpells {
 	}
 
 	static boolean applyPlagueCloud(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		int poisonAmplifier = RpgBridge.scaledAmplifier(caster, SpellNumbers.PLAGUE_CLOUD.amplifier());
 		return point != null && cloud(caster, point, PLAGUE_RADIUS * (float) modifiers.radiusMultiplier(), SpellNumbers.PLAGUE_CLOUD.durationTicks(modifiers),
-			new MobEffectInstance(MobEffects.POISON, PLAGUE_POISON_TICKS, 0));
+			new MobEffectInstance(MobEffects.POISON, PLAGUE_POISON_TICKS, poisonAmplifier));
 	}
 
 	// The caster wears a burning aura: every second it scorches the hostiles close around and never its wearer.

@@ -3,7 +3,12 @@ package com.stella.spells;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -52,7 +57,25 @@ public final class SpellCasting {
 	static final int RIFTWALK_MAX_DROP_BLOCKS = 4;
 	/** A scroll's own cooldown, just long enough that a held button cannot burn a stack in a second. */
 	public static final int SCROLL_COOLDOWN_TICKS = 20;
+	/** Minimum server ticks between failure actionbar/sound cues per player across COOLDOWN and NO_TARGET. */
+	public static final int FAILURE_FEEDBACK_INTERVAL_TICKS = 20;
 	static final float DAMAGE = SpellNumbers.SPARK_SHOT.damage();
+
+	/** Test seam: observes throttled failure cues sent to a player. */
+	@FunctionalInterface
+	public interface FailureFeedbackRecorder {
+		void recorded(ServerPlayer caster, CastResult result, String translationKey);
+	}
+
+	private static final FailureFeedbackRecorder SILENT_FEEDBACK = (caster, result, key) -> {
+	};
+	private static volatile FailureFeedbackRecorder failureFeedbackRecorder = SILENT_FEEDBACK;
+	private static final Map<UUID, Integer> LAST_FAILURE_FEEDBACK_TICK = new ConcurrentHashMap<>();
+
+	static {
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> clearFailureFeedback(handler.player.getUUID()));
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> clearFailureFeedback());
+	}
 
 	/** Doublecast: the chance a cast with a Doublecast helmet or book lands twice. */
 	public static final float DOUBLECAST_CHANCE = 0.5F;
@@ -82,6 +105,18 @@ public final class SpellCasting {
 
 	public static void setDoublecastRoll(final DoublecastRoll roll) {
 		doublecastRoll = roll == null ? FAIR_DOUBLECAST : roll;
+	}
+
+	public static void setFailureFeedbackRecorder(final FailureFeedbackRecorder recorder) {
+		failureFeedbackRecorder = recorder == null ? SILENT_FEEDBACK : recorder;
+	}
+
+	static void clearFailureFeedback(final UUID playerId) {
+		LAST_FAILURE_FEEDBACK_TICK.remove(playerId);
+	}
+
+	static void clearFailureFeedback() {
+		LAST_FAILURE_FEEDBACK_TICK.clear();
 	}
 
 	/** Whether this cast lands twice: a Doublecast item rolls the usual chance, and a staff adds its own to every spell. */
@@ -210,13 +245,11 @@ public final class SpellCasting {
 		// The cooldown applies to every cast of a spell, a summon's recall included, so a recast cannot heal or
 		// move a living servant for free.
 		if (!free && caster.getCooldowns().isOnCooldown(stack)) {
-			log(caster, definition, CastResult.COOLDOWN, target, modifiers, stack);
-			return CastResult.COOLDOWN;
+			return fail(caster, definition, CastResult.COOLDOWN, target, modifiers, stack, true);
 		}
 
 		if (!hasValidTarget(definition.targetMode(), target, point)) {
-			log(caster, definition, CastResult.NO_TARGET, target, modifiers, stack);
-			return CastResult.NO_TARGET;
+			return fail(caster, definition, CastResult.NO_TARGET, target, modifiers, stack, !free);
 		}
 
 		if (caster.hasEffect(MobEffects.NAUSEA) && fizzleRoll.fizzles(caster)) {
@@ -239,8 +272,7 @@ public final class SpellCasting {
 		try {
 			boolean applied = definition.effect().apply(caster, target, point, modifiers);
 			if (!applied) {
-				log(caster, definition, CastResult.NO_TARGET, target, modifiers, stack);
-				return CastResult.NO_TARGET;
+				return fail(caster, definition, CastResult.NO_TARGET, target, modifiers, stack, !free);
 			}
 
 			boolean skip = SKIP_COOLDOWN.get() != null;
@@ -347,7 +379,12 @@ public final class SpellCasting {
 
 	static boolean applyWitherSeal(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		return target != null && target.addEffect(
-			new MobEffectInstance(MobEffects.WITHER, SpellNumbers.WITHER_SEAL.durationTicks(modifiers), SpellNumbers.WITHER_SEAL.amplifier()), caster
+			new MobEffectInstance(
+				MobEffects.WITHER,
+				SpellNumbers.WITHER_SEAL.durationTicks(modifiers),
+				RpgBridge.scaledAmplifier(caster, SpellNumbers.WITHER_SEAL.amplifier())
+			),
+			caster
 		);
 	}
 
@@ -376,7 +413,8 @@ public final class SpellCasting {
 	) {
 		SpellNumbers numbers = SpellNumbers.AEGIS_OF_THE_DEEP;
 		int duration = numbers.durationTicks(modifiers);
-		caster.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, duration, numbers.amplifier()), caster);
+		int absorptionAmplifier = RpgBridge.scaledAmplifier(caster, numbers.amplifier());
+		caster.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, duration, absorptionAmplifier), caster);
 		caster.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, duration, numbers.extraAmplifier()), caster);
 		return true;
 	}
@@ -665,6 +703,39 @@ public final class SpellCasting {
 		}
 
 		return nearest;
+	}
+
+	private static CastResult fail(
+		final ServerPlayer caster,
+		final SpellDefinition definition,
+		final CastResult result,
+		final Mob target,
+		final SpellModifiers.CastModifiers modifiers,
+		final ItemStack book,
+		final boolean notifyPlayer
+	) {
+		log(caster, definition, result, target, modifiers, book);
+		if (notifyPlayer && (result == CastResult.COOLDOWN || result == CastResult.NO_TARGET)) {
+			sendFailureFeedback(caster, result);
+		}
+		return result;
+	}
+
+	private static void sendFailureFeedback(final ServerPlayer caster, final CastResult result) {
+		int tick = caster.level().getServer() != null ? caster.level().getServer().getTickCount() : 0;
+		Integer last = LAST_FAILURE_FEEDBACK_TICK.get(caster.getUUID());
+		if (last != null && tick - last >= 0 && tick - last < FAILURE_FEEDBACK_INTERVAL_TICKS) {
+			return;
+		}
+		LAST_FAILURE_FEEDBACK_TICK.put(caster.getUUID(), tick);
+		String key = result == CastResult.COOLDOWN
+			? "spellbook." + Spellbooks.MOD_ID + ".cooldown_active"
+			: "spellbook." + Spellbooks.MOD_ID + ".no_target";
+		caster.sendSystemMessage(Component.translatable(key), true);
+		if (caster.connection != null) {
+			caster.level().playSound(null, caster.getX(), caster.getY(), caster.getZ(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.5F, 0.9F);
+		}
+		failureFeedbackRecorder.recorded(caster, result, key);
 	}
 
 	private static void log(

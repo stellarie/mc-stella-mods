@@ -43,8 +43,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Spellbook awakening: a book counts the casts that hit something and awakens at 120. Each test drives the
- * real cast path, the real anvil, or the real command, and reads the stack or the probe the cast reached.
+ * Spellbook awakening: a book counts the casts that hit something and awakens at its cooldown-scaled threshold.
+ * Each test drives the real cast path, the real anvil, or the real command, and reads the stack or the probe the
+ * cast reached.
  */
 public class AwakeningGameTest {
 	private static final Logger LOG = LoggerFactory.getLogger("mod-stella-spells-test.AwakeningGameTest");
@@ -419,7 +420,8 @@ public class AwakeningGameTest {
 		CompoundTag tag = new CompoundTag();
 		tag.putInt("refine", 3);
 		book.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
-		book.set(Awakening.COUNT, Awakening.CASTS_TO_AWAKEN - 1);
+		int threshold = Awakening.threshold(book);
+		book.set(Awakening.COUNT, threshold - 1);
 		Map<DataComponentType<?>, Object> before = components(book);
 		before.remove(Awakening.COUNT);
 
@@ -437,9 +439,9 @@ public class AwakeningGameTest {
 		Object count = after.remove(Awakening.COUNT);
 		LOG.info("[SPELLTEST] test=theHundredAndTwentiethLandedCastAwakensTheBookAndKeepsEveryComponent RESULT flipped={} count={} glint={} sameStack={}",
 			flipped, count, glint, held == book);
-		helper.assertTrue(flipped, "the 120th landed cast did not awaken the book");
+		helper.assertTrue(flipped, "the threshold landed cast did not awaken the book");
 		helper.assertTrue(held == book, "the flip replaced the stack in the hand");
-		helper.assertTrue(Integer.valueOf(Awakening.CASTS_TO_AWAKEN).equals(count), "the flip left the count at " + count);
+		helper.assertTrue(Integer.valueOf(threshold).equals(count), "the flip left the count at " + count);
 		helper.assertTrue(Boolean.TRUE.equals(glint), "the flip set no glint: " + glint);
 		helper.assertTrue(before.equals(after), "the flip changed a component: before=" + before + " after=" + after);
 		arena.leave();
@@ -458,7 +460,7 @@ public class AwakeningGameTest {
 		}
 		Map<DataComponentType<?>, Object> after = components(book);
 		LOG.info("[SPELLTEST] test=anAwakenedBookKeepsItsCountAndComponentsOnLaterCasts RESULT count={}", Awakening.count(book));
-		helper.assertTrue(Awakening.count(book) == Awakening.CASTS_TO_AWAKEN, "an awakened book's count moved to " + Awakening.count(book));
+		helper.assertTrue(Awakening.count(book) == Awakening.threshold(book), "an awakened book's count moved to " + Awakening.count(book));
 		helper.assertTrue(before.equals(after), "casts changed an awakened book: before=" + before + " after=" + after);
 		arena.leave();
 		helper.succeed();
@@ -577,15 +579,18 @@ public class AwakeningGameTest {
 		Awakening.setProbe((spell, awakened) -> seen.add(spell.getPath() + ":" + awakened));
 		try {
 			arena.player.setItemInHand(InteractionHand.MAIN_HAND, both);
-			arena.zombie.damageCooldownTime = 0;
-			arena.zombie.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(arena.player), 4.0F);
+			for (int i = 0; i < 30 && !(seen.contains("spark_shot:true") && seen.contains("frostbind:false")); i++) {
+				arena.zombie.setHealth(arena.zombie.getMaxHealth());
+				arena.zombie.damageCooldownTime = 0;
+				arena.zombie.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(arena.player), 4.0F);
+			}
 		} finally {
 			Awakening.setProbe(null);
 		}
 		LOG.info("[SPELLTEST] test=anAwakenedBookImbuesAnAwakenedSpellAndOnlyThatSpellCastsAwakened RESULT imbue={} seen={}", both.get(Awakening.AWAKENED_IMBUE), seen);
 		helper.assertTrue(seen.contains("spark_shot:true"), "the awakened imbue did not cast awakened: " + seen);
 		helper.assertTrue(seen.contains("frostbind:false"), "the plain imbue did not cast plain: " + seen);
-		helper.assertTrue(seen.size() == 2, "the imbued hit cast " + seen);
+		helper.assertTrue(!seen.contains("spark_shot:false") && !seen.contains("frostbind:true"), "wrong awakened state seen: " + seen);
 		arena.leave();
 		helper.succeed();
 	}
@@ -672,7 +677,7 @@ public class AwakeningGameTest {
 		server.getCommands().performPrefixedCommand(
 			arena.player.createCommandSourceStack().withPermission(LevelBasedPermissionSet.GAMEMASTER).withSuppressedOutput(), "spellbook awaken");
 		LOG.info("[SPELLTEST] test=spellbookAwakenSetsTheHeldBookToTheThresholdAndAwakensIt RESULT count={} awakened={}", Awakening.count(book), Awakening.isAwakened(book));
-		helper.assertTrue(Awakening.count(book) == Awakening.CASTS_TO_AWAKEN, "the command set the count to " + Awakening.count(book));
+		helper.assertTrue(Awakening.count(book) == Awakening.threshold(book), "the command set the count to " + Awakening.count(book));
 		helper.assertTrue(Awakening.isAwakened(book), "the command did not awaken the book");
 		helper.assertTrue(arena.player.getMainHandItem() == book, "the command replaced the held stack");
 
@@ -689,28 +694,30 @@ public class AwakeningGameTest {
 	@GameTest
 	public void castsLeftReadsTheCountAndIsZeroOnceAwakened(final GameTestHelper helper) {
 		ItemStack book = book(SPARK_SHOT);
-		helper.assertTrue(Awakening.castsLeft(book) == Awakening.CASTS_TO_AWAKEN, "a new book has " + Awakening.castsLeft(book) + " casts left");
+		int threshold = Awakening.threshold(book);
+		helper.assertTrue(Awakening.castsLeft(book) == threshold, "a new book has " + Awakening.castsLeft(book) + " casts left");
 		book.set(Awakening.COUNT, 0);
-		helper.assertTrue(Awakening.castsLeft(book) == Awakening.CASTS_TO_AWAKEN, "count 0 has " + Awakening.castsLeft(book) + " left");
+		helper.assertTrue(Awakening.castsLeft(book) == threshold, "count 0 has " + Awakening.castsLeft(book) + " left");
 		book.set(Awakening.COUNT, 87);
-		helper.assertTrue(Awakening.castsLeft(book) == Awakening.CASTS_TO_AWAKEN - 87, "count 87 has " + Awakening.castsLeft(book) + " left");
-		book.set(Awakening.COUNT, Awakening.CASTS_TO_AWAKEN);
-		helper.assertTrue(Awakening.castsLeft(book) == 0, "count 120 has " + Awakening.castsLeft(book) + " left");
+		helper.assertTrue(Awakening.castsLeft(book) == threshold - 87, "count 87 has " + Awakening.castsLeft(book) + " left");
+		book.set(Awakening.COUNT, threshold);
+		helper.assertTrue(Awakening.castsLeft(book) == 0, "count " + threshold + " has " + Awakening.castsLeft(book) + " left");
 		helper.succeed();
 	}
 
 	@GameTest
 	public void theTooltipAndNameShowTheAwakeningState(final GameTestHelper helper) {
 		ItemStack plain = book(SPARK_SHOT);
+		int threshold = Awakening.threshold(plain);
 		List<String> fresh = text(SpellTooltip.awakeningLines(plain));
 		plain.set(Awakening.COUNT, 87);
 		List<String> partway = text(SpellTooltip.awakeningLines(plain));
 		ItemStack awake = awakened(SPARK_SHOT);
 		List<String> done = text(SpellTooltip.awakeningLines(awake));
 		ItemStack scroll = new ItemStack(Spellbooks.SCROLLS.get(0));
-		LOG.info("[SPELLTEST] test=theTooltipAndNameShowTheAwakeningState RESULT fresh={} partway={} done={}", fresh, partway, done);
-		helper.assertTrue(fresh.equals(List.of("Awakening 0/120", "Awakens in 120 casts")), "a new book shows " + fresh);
-		helper.assertTrue(partway.equals(List.of("Awakening 87/120", "Awakens in 33 casts")), "an 87 cast book shows " + partway);
+		LOG.info("[SPELLTEST] test=theTooltipAndNameShowTheAwakeningState RESULT threshold={} fresh={} partway={} done={}", threshold, fresh, partway, done);
+		helper.assertTrue(fresh.equals(List.of("Awakening 0/" + threshold, "Awakens in " + threshold + " casts")), "a new book shows " + fresh);
+		helper.assertTrue(partway.equals(List.of("Awakening 87/" + threshold, "Awakens in " + (threshold - 87) + " casts")), "an 87 cast book shows " + partway);
 		helper.assertTrue(done.equals(List.of("Awakened")), "an awakened book shows " + done);
 		helper.assertTrue(SpellTooltip.awakeningLines(scroll).isEmpty(), "a scroll shows awakening lines");
 		Component plainName = plain.getHoverName();
@@ -718,6 +725,51 @@ public class AwakeningGameTest {
 		boolean keyed = awakeName.getContents() instanceof TranslatableContents contents && contents.getKey().equals("item." + Spellbooks.MOD_ID + ".awakened");
 		helper.assertTrue(keyed, "an awakened book's name is " + awakeName);
 		helper.assertTrue(!(plainName.getContents() instanceof TranslatableContents plainContents && plainContents.getKey().contains("awakened")), "a plain book's name is " + plainName);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void awakeningThresholdsScaleInverselyWithBaseCooldownAndClamp(final GameTestHelper helper) {
+		int shortBook = Awakening.threshold(book(SPARK_SHOT));
+		int referenceBook = Awakening.threshold(book(id("tidal_push")));
+		int longBook = Awakening.threshold(book(BERSERK));
+		int clampedLow = Awakening.threshold(book(id("memorize")));
+		LOG.info("[SPELLTEST] test=awakeningThresholdsScaleInverselyWithBaseCooldownAndClamp RESULT short={} reference={} long={} clampedLow={}",
+			shortBook, referenceBook, longBook, clampedLow);
+		helper.assertTrue(Awakening.thresholdForCooldown(0) == Awakening.MAX_CASTS, "cooldown 0 did not clamp to MAX_CASTS");
+		helper.assertTrue(Awakening.thresholdForCooldown(-50) == Awakening.MAX_CASTS, "negative cooldown did not clamp to MAX_CASTS");
+		helper.assertTrue(Awakening.thresholdForCooldown(40) == Awakening.MAX_CASTS, "cooldown 40 did not clamp to MAX_CASTS");
+		helper.assertTrue(Awakening.thresholdForCooldown(140) == 86, "cooldown 140 did not ceil to 86: " + Awakening.thresholdForCooldown(140));
+		helper.assertTrue(Awakening.thresholdForCooldown(Integer.MAX_VALUE) == Awakening.MIN_CASTS, "Integer.MAX_VALUE cooldown did not clamp to MIN_CASTS");
+		helper.assertTrue(shortBook == 200, "Spark Shot (60t) threshold was " + shortBook);
+		helper.assertTrue(referenceBook == Awakening.REFERENCE_CASTS, "Tidal Push (100t) threshold was " + referenceBook);
+		helper.assertTrue(longBook == 30, "Berserk (400t) threshold was " + longBook);
+		helper.assertTrue(clampedLow == Awakening.MIN_CASTS, "Memorize (600t) threshold was " + clampedLow);
+		helper.assertTrue(shortBook > referenceBook && referenceBook > longBook && longBook > clampedLow,
+			"thresholds did not decrease with base cooldown");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void excessStoredCountResolvesOnNextQualifyingCast(final GameTestHelper helper) {
+		Arena arena = arena(helper, 2);
+		ItemStack book = book(BERSERK);
+		int threshold = Awakening.threshold(book);
+		int excess = threshold + 50;
+		book.set(Awakening.COUNT, excess);
+		List<String> beforeTooltip = text(SpellTooltip.awakeningLines(book));
+		helper.assertFalse(Awakening.isAwakened(book), "book awakened before a qualifying cast");
+		helper.assertTrue(Awakening.count(book) == excess, "stored count was not preserved: " + Awakening.count(book));
+		helper.assertTrue(Awakening.castsLeft(book) == 0, "castsLeft with excess count was " + Awakening.castsLeft(book));
+		helper.assertTrue(beforeTooltip.equals(List.of("Awakening " + threshold + "/" + threshold, "Awakens on next cast")),
+			"excess tooltip showed " + beforeTooltip);
+		SpellCasting.CastResult result = arena.cast(book);
+		LOG.info("[SPELLTEST] test=excessStoredCountResolvesOnNextQualifyingCast RESULT result={} awakened={} count={} threshold={}",
+			result, Awakening.isAwakened(book), Awakening.count(book), threshold);
+		helper.assertTrue(result == SpellCasting.CastResult.CAST, "Berserk did not cast: " + result);
+		helper.assertTrue(Awakening.isAwakened(book), "excess progress did not awaken on the next qualifying cast");
+		helper.assertTrue(Awakening.count(book) == threshold, "awakened count was " + Awakening.count(book) + ", not " + threshold);
+		arena.leave();
 		helper.succeed();
 	}
 
@@ -733,7 +785,7 @@ public class AwakeningGameTest {
 
 	private static ItemStack awakened(final Identifier spell) {
 		ItemStack stack = book(spell);
-		stack.set(Awakening.COUNT, Awakening.CASTS_TO_AWAKEN);
+		stack.set(Awakening.COUNT, Awakening.threshold(stack));
 		stack.set(Awakening.AWAKENED, Unit.INSTANCE);
 		stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 		return stack;
