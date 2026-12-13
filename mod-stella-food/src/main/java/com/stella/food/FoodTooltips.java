@@ -46,7 +46,7 @@ public final class FoodTooltips {
 		String description = "effect." + id.getNamespace() + "." + id.getPath() + ".desc";
 		DescriptionLines.addBlock(lines,
 			Component.translatable("tooltip.mod-stella-food.requires").withStyle(ChatFormatting.WHITE),
-			Component.translatable("tooltip.mod-stella-food.desc", duration(40), buff.value().getDisplayName(), duration(ticks),
+			Component.translatable("tooltip.mod-stella-food.desc", duration(FoodBehavior.REGEN_TICKS), buff.value().getDisplayName(), duration(ticks),
 				Component.translatable(description)).withStyle(ChatFormatting.GRAY));
 		if (FoodItems.isDish(stack.getItem())) {
 			PotionContents potion = stack.get(DataComponents.POTION_CONTENTS);
@@ -66,7 +66,7 @@ public final class FoodTooltips {
 					}
 					Component when = source.getEffect().value().isInstantaneous()
 						? Component.translatable("tooltip.mod-stella-food.on_eating")
-						: duration(FoodBehavior.INFUSED_TICKS);
+						: duration(FoodBehavior.INFUSED_POTION_TICKS);
 					DescriptionLines.add(lines, Component.translatable("tooltip.mod-stella-food.potion", name, when)
 						.withStyle(ChatFormatting.GRAY));
 				}

@@ -35,7 +35,7 @@ public final class FoodTooltipGameTest {
 		String apple = tooltip(helper, new ItemStack(Items.APPLE));
 		String cake = tooltip(helper, new ItemStack(Items.CAKE));
 		helper.assertTrue(
-			apple.contains("Regeneration I") && apple.contains("2 seconds")
+			apple.contains("Regeneration I") && apple.contains("5 seconds")
 				&& apple.contains("Quick Step") && apple.contains("5 minutes")
 				&& apple.contains("8%"),
 			"apple tooltip omitted its regeneration, buff, duration, or movement benefit: " + apple
@@ -65,6 +65,15 @@ public final class FoodTooltipGameTest {
 				&& poison.contains("Queasy") && poison.contains("5 minutes") && !poison.contains("Poison")
 				&& !poison.contains("30 minutes") && occurrences(poison, "Queasy") == 1,
 			"infused dish tooltip contradicted its applied effects: " + poison
+		);
+		ItemStack strengthInfused = plain.copy();
+		strengthInfused.set(DataComponents.POTION_CONTENTS, PotionContents.createItemStack(Items.POTION, Potions.STRENGTH)
+			.get(DataComponents.POTION_CONTENTS));
+		String strength = tooltip(helper, strengthInfused);
+		helper.assertTrue(
+			strength.contains("Surefooted") && strength.contains("45 minutes")
+				&& strength.contains("Strength") && strength.contains("6 minutes"),
+			"beneficial infused dish tooltip did not show capped potion duration: " + strength
 		);
 		helper.succeed();
 	}

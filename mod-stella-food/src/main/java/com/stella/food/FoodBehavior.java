@@ -17,6 +17,8 @@ public final class FoodBehavior {
 	public static final int ORDINARY_TICKS = 6_000;
 	public static final int DISH_TICKS = 36_000;
 	public static final int INFUSED_TICKS = 54_000;
+	public static final int INFUSED_POTION_TICKS = 7_200;
+	public static final int REGEN_TICKS = 100;
 	/** A damaging potion in a dish becomes a mild debuff for five minutes. */
 	public static final int MILD_DEBUFF_TICKS = 6_000;
 	private static final Map<Holder<MobEffect>, Holder<MobEffect>> MILD = Map.of(
@@ -33,7 +35,7 @@ public final class FoodBehavior {
 		if (level.isClientSide() || food.get(DataComponents.FOOD) == null) {
 			return;
 		}
-		eater.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40));
+		eater.addEffect(new MobEffectInstance(MobEffects.REGENERATION, REGEN_TICKS));
 		Holder<MobEffect> dishEffect = FoodItems.DISH_EFFECTS.get(food.getItem());
 		if (dishEffect != null) {
 			int dishTicks = food.has(DataComponents.POTION_CONTENTS) ? INFUSED_TICKS : DISH_TICKS;
@@ -49,7 +51,7 @@ public final class FoodBehavior {
 		if (level.isClientSide()) {
 			return;
 		}
-		eater.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 40));
+		eater.addEffect(new MobEffectInstance(MobEffects.REGENERATION, REGEN_TICKS));
 		eater.addEffect(new MobEffectInstance(FoodEffects.SUGAR_RUSH, ORDINARY_TICKS));
 	}
 
@@ -73,7 +75,7 @@ public final class FoodBehavior {
 					1.0
 				);
 			} else {
-				eater.addEffect(new MobEffectInstance(effect, INFUSED_TICKS, source.getAmplifier()));
+				eater.addEffect(new MobEffectInstance(effect, INFUSED_POTION_TICKS, source.getAmplifier()));
 			}
 		}
 	}
