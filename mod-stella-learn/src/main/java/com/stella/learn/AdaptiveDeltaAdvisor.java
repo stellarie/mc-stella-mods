@@ -8,6 +8,8 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -27,9 +29,13 @@ public final class AdaptiveDeltaAdvisor implements TacticWeightProvider {
 	private static final double EPSILON = 1.0E-9;
 	private static final AdaptiveDeltaAdvisor SHARED = new AdaptiveDeltaAdvisor();
 
+	private record ObservedProfile(PlayerProfile profile, long observedAt) {
+		private static final ObservedProfile EMPTY = new ObservedProfile(PlayerProfile.EMPTY, 0L);
+	}
+
 	private final EnumMap<TacticId, Double> reinforced = new EnumMap<>(TacticId.class);
-	private volatile PlayerProfile activeProfile = PlayerProfile.EMPTY;
-	private volatile long activeNow = 0L;
+	private final ConcurrentHashMap<UUID, ObservedProfile> profilesByPlayer = new ConcurrentHashMap<>();
+	private volatile ObservedProfile fallbackProfile = ObservedProfile.EMPTY;
 
 	public AdaptiveDeltaAdvisor() {
 		for (TacticId tactic : TacticId.values()) {
@@ -50,11 +56,24 @@ public final class AdaptiveDeltaAdvisor implements TacticWeightProvider {
 	public double delta(final TacticId tactic, final CombatSituation situation) {
 		Objects.requireNonNull(tactic, "tactic");
 		Objects.requireNonNull(situation, "situation");
-		return delta(tactic, situation, this.activeProfile, this.activeNow, LearnConfigStore.get());
+		ObservedProfile snapshot = this.fallbackProfile;
+		return delta(tactic, situation, snapshot.profile(), snapshot.observedAt(), LearnConfigStore.get());
+	}
+
+	public double delta(final TacticId tactic, final CombatSituation situation, final UUID playerId) {
+		Objects.requireNonNull(tactic, "tactic");
+		Objects.requireNonNull(situation, "situation");
+		Objects.requireNonNull(playerId, "playerId");
+		ObservedProfile snapshot = this.profilesByPlayer.getOrDefault(playerId, ObservedProfile.EMPTY);
+		return delta(tactic, situation, snapshot.profile(), snapshot.observedAt(), LearnConfigStore.get());
 	}
 
 	public double delta(final TacticId tactic, final CombatSituation situation, final ServerPlayer player) {
 		Objects.requireNonNull(player, "player");
+		ObservedProfile snapshot = this.profilesByPlayer.get(player.getUUID());
+		if (snapshot != null) {
+			return delta(tactic, situation, snapshot.profile(), snapshot.observedAt(), LearnConfigStore.get());
+		}
 		return delta(tactic, situation, Profiles.get(player), LearnClock.now(), LearnConfigStore.get());
 	}
 
@@ -122,12 +141,23 @@ public final class AdaptiveDeltaAdvisor implements TacticWeightProvider {
 
 	public void observe(final ServerPlayer player) {
 		Objects.requireNonNull(player, "player");
-		setProfile(Profiles.get(player), LearnClock.now());
+		setProfile(player.getUUID(), Profiles.get(player), LearnClock.now());
+	}
+
+	public void setProfile(final UUID playerId, final PlayerProfile profile, final long now) {
+		Objects.requireNonNull(playerId, "playerId");
+		PlayerProfile safeProfile = profile == null ? PlayerProfile.EMPTY : profile;
+		this.profilesByPlayer.put(playerId, new ObservedProfile(safeProfile, now));
+	}
+
+	public void forgetPlayer(final UUID playerId) {
+		Objects.requireNonNull(playerId, "playerId");
+		this.profilesByPlayer.remove(playerId);
 	}
 
 	public void setProfile(final PlayerProfile profile, final long now) {
-		this.activeProfile = profile == null ? PlayerProfile.EMPTY : profile;
-		this.activeNow = now;
+		PlayerProfile safeProfile = profile == null ? PlayerProfile.EMPTY : profile;
+		this.fallbackProfile = new ObservedProfile(safeProfile, now);
 	}
 
 	/** Moves {@code tactic}'s learned reinforcement delta toward {@code outcome} using the configured learning rate. */
@@ -164,8 +194,8 @@ public final class AdaptiveDeltaAdvisor implements TacticWeightProvider {
 		for (TacticId tactic : TacticId.values()) {
 			this.reinforced.put(tactic, 0.0);
 		}
-		this.activeProfile = PlayerProfile.EMPTY;
-		this.activeNow = 0L;
+		this.profilesByPlayer.clear();
+		this.fallbackProfile = ObservedProfile.EMPTY;
 	}
 
 	private static EnumMap<TacticId, Double> pruneTopK(final EnumMap<TacticId, Double> raw) {

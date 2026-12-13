@@ -4,8 +4,10 @@ import com.stella.mobs.behavior.CombatSituation;
 import com.stella.mobs.behavior.TacticId;
 import com.stella.mobs.behavior.TacticWeightProvider;
 import java.util.Map;
+import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
@@ -152,6 +154,54 @@ public class AdaptiveDeltaGameTest {
 			afterDecay,
 			afterNegative
 		);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void perPlayerProfilesDoNotClobberEachOtherInMultiplayer(final GameTestHelper helper) {
+		AdaptiveDeltaAdvisor advisor = new AdaptiveDeltaAdvisor();
+		LearnConfig config = LearnConfig.defaults();
+		long now = LearnClock.now();
+		long halfLife = config.profileHalfLifeTicks();
+
+		ServerPlayer rushPlayer = helper.makeMockServerPlayerInLevel();
+		ServerPlayer kitePlayer = helper.makeMockServerPlayerInLevel();
+		helper.assertTrue(
+			!rushPlayer.getUUID().equals(kitePlayer.getUUID()),
+			"mock players must have distinct UUIDs"
+		);
+
+		PlayerProfile rushProfile = PlayerProfile.EMPTY.record(Habit.MELEE, config.rushSaturation(), now, halfLife);
+		PlayerProfile kiteProfile = PlayerProfile.EMPTY.record(Habit.KITE, config.moveSaturation(), now, halfLife);
+		Profiles.set(rushPlayer, rushProfile);
+		Profiles.set(kitePlayer, kiteProfile);
+
+		advisor.observe(rushPlayer);
+		advisor.observe(kitePlayer);
+
+		double rushShield = advisor.delta(TacticId.SHIELD_BLOCK, NEUTRAL_SITUATION, rushPlayer.getUUID());
+		double rushPeek = advisor.delta(TacticId.JIGGLE_PEEK, NEUTRAL_SITUATION, rushPlayer.getUUID());
+		double kitePeek = advisor.delta(TacticId.JIGGLE_PEEK, NEUTRAL_SITUATION, kitePlayer.getUUID());
+		double kiteShield = advisor.delta(TacticId.SHIELD_BLOCK, NEUTRAL_SITUATION, kitePlayer.getUUID());
+		double fallbackShield = advisor.delta(TacticId.SHIELD_BLOCK, NEUTRAL_SITUATION);
+		double unknownPeek = advisor.delta(TacticId.JIGGLE_PEEK, NEUTRAL_SITUATION, UUID.randomUUID());
+
+		StellaLearn.LOGGER.info(
+			"[BEHAVIOR] test=perPlayerProfilesDoNotClobberEachOtherInMultiplayer RESULT rushShield={} rushPeek={} kitePeek={} kiteShield={} fallbackShield={} unknownPeek={}",
+			rushShield,
+			rushPeek,
+			kitePeek,
+			kiteShield,
+			fallbackShield,
+			unknownPeek
+		);
+
+		helper.assertTrue(rushShield > 0.0, "rushPlayer SHIELD_BLOCK delta was clobbered: " + rushShield);
+		helper.assertTrue(Math.abs(rushPeek) < EPSILON, "rushPlayer leaked JIGGLE_PEEK delta: " + rushPeek);
+		helper.assertTrue(kitePeek > 0.0, "kitePlayer JIGGLE_PEEK delta was clobbered: " + kitePeek);
+		helper.assertTrue(Math.abs(kiteShield) < EPSILON, "kitePlayer leaked SHIELD_BLOCK delta: " + kiteShield);
+		helper.assertTrue(Math.abs(fallbackShield) < EPSILON, "observe() polluted global fallback profile: " + fallbackShield);
+		helper.assertTrue(Math.abs(unknownPeek) < EPSILON, "unobserved player leaked delta: " + unknownPeek);
 		helper.succeed();
 	}
 
