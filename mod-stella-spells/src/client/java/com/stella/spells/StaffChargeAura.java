@@ -15,6 +15,8 @@ public final class StaffChargeAura implements ClientModInitializer {
 	public void onInitializeClient() {
 		MagicCircleManager.register();
 		MagicCircleRenderer.register();
+		SpellEffectManager.register();
+		SpellEffectRenderer.register();
 	}
 
 	/** Returns true when the local player is holding {@code stack} in their main hand with a fully charged bolt. */

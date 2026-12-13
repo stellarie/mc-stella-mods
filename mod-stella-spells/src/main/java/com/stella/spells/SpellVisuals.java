@@ -444,8 +444,17 @@ public final class SpellVisuals {
 			}
 			case "earthspike" -> {
 				if (point != null) {
-					groundFractures(level, caster, point, Math.max(1.5, radius), 6, 0xC88A3B,
+					double r = Math.max(1.5, radius);
+					groundFractures(level, caster, point, r, 6, 0xC88A3B,
 						new BlockParticleOption(ParticleTypes.BLOCK, Blocks.STONE.defaultBlockState()));
+					SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_PILLAR, "earthspike", point, point.add(0.0, r * 2.5, 0.0),
+						(float) r, 0xC88A3B, 14, level.getRandom().nextInt()
+					);
+					SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_SHOCKWAVE, "earthspike", point, point,
+						(float) r, 0x9A704A, 14, level.getRandom().nextInt()
+					);
 				}
 			}
 			case "plague_cloud" -> {
@@ -468,6 +477,10 @@ public final class SpellVisuals {
 				double r = Math.max(1.5, radius);
 				groundFractures(level, caster, departure, r, 6, 0x74D7FF, ParticleTypes.SNOWFLAKE);
 				orbitalRing(level, caster, departure, r, 0.25, PALETTE_IVORY, 18, 0.0, ParticleTypes.SNOWFLAKE);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "frost_nova", departure, departure,
+					(float) r, 0x74D7FF, 14, level.getRandom().nextInt()
+				);
 			}
 			case "flame_ring" -> {
 				double r = Math.max(1.5, radius);
@@ -479,12 +492,20 @@ public final class SpellVisuals {
 					emit(level, caster, new DustParticleOptions(PALETTE_GOLD, 0.9F), tip, 1, 0.0, 0.0);
 					emit(level, caster, ParticleTypes.FLAME, base.lerp(tip, 0.5), 1, 0.05, 0.02);
 				}
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "flame_ring", departure, departure,
+					(float) r, 0xFF6A3D, 14, level.getRandom().nextInt()
+				);
 			}
 			case "gravity" -> {
 				double r = Math.max(1.5, radius);
 				orbitalRing(level, caster, departure, r, 2.2, PALETTE_VIOLET, 14, 0.0, null);
 				orbitalRing(level, caster, departure, r * 0.8, 1.2, 0x7A4BA5, 12, 0.5, null);
 				orbitalRing(level, caster, departure, r * 0.6, 0.3, PALETTE_GOLD, 10, 1.0, ParticleTypes.REVERSE_PORTAL);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "gravity", departure, departure,
+					(float) r, 0x7A4BA5, 16, level.getRandom().nextInt()
+				);
 			}
 			case "wardens_roar" -> {
 				double r = Math.max(1.5, radius);
@@ -492,6 +513,10 @@ public final class SpellVisuals {
 				orbitalRing(level, caster, departure, r * 0.72, 0.8, 0x46E4C0, 14, 0.2, null);
 				orbitalRing(level, caster, departure, r, 1.0, PALETTE_IVORY, 16, 0.4, ParticleTypes.SCULK_SOUL);
 				emit(level, caster, ParticleTypes.SONIC_BOOM, departure.add(0.0, 1.0, 0.0), 1, 0.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "wardens_roar", departure, departure,
+					(float) r, 0x46E4C0, 14, level.getRandom().nextInt()
+				);
 			}
 			default -> {
 			}
@@ -508,6 +533,10 @@ public final class SpellVisuals {
 		if (length < 1.0E-5) {
 			return;
 		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_BEAM, "helix", from, to,
+			(float) Math.max(0.7, radius * 3.5), helixColor, 12, level.getRandom().nextInt()
+		);
 		Vec3 along = line.scale(1.0 / length);
 		Vec3 helper = Math.abs(along.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
 		Vec3 sideA = along.cross(helper).normalize();
@@ -537,6 +566,10 @@ public final class SpellVisuals {
 		if (length < 1.0E-5) {
 			return;
 		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_BEAM, "twin_ribbon", from, to,
+			1.0F, colorA, 12, level.getRandom().nextInt()
+		);
 		Vec3 along = line.scale(1.0 / length);
 		Vec3 helper = Math.abs(along.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
 		Vec3 sideA = along.cross(helper).normalize();
@@ -565,6 +598,10 @@ public final class SpellVisuals {
 		if (length < 1.0E-5) {
 			return;
 		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_CHAIN, "chain", from, to,
+			0.35F, accentColor, 10, random.nextInt()
+		);
 		Vec3 along = line.scale(1.0 / length);
 		Vec3 helper = Math.abs(along.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
 		Vec3 sideA = along.cross(helper).normalize();
@@ -652,6 +689,10 @@ public final class SpellVisuals {
 	static void crystallineImpactRays(
 		final ServerLevel level, final ServerPlayer caster, final Vec3 center, final int rays, final int color
 	) {
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_FLARE, "ice_lance", center, center,
+			1.1F, color, 12, level.getRandom().nextInt()
+		);
 		DustParticleOptions dust = new DustParticleOptions(color, 0.9F);
 		for (int i = 0; i < rays; i++) {
 			double angle = 2.0 * Math.PI * i / rays;
@@ -664,6 +705,14 @@ public final class SpellVisuals {
 	/** Crimson/flame crown on Dragonfall comet impact. */
 	static void dragonfallImpact(final ServerLevel level, final ServerPlayer caster, final Vec3 point, final double radius) {
 		double r = Math.max(1.5, radius);
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_PILLAR, "dragonfall", point, point.add(0.0, r * 2.5, 0.0),
+			(float) r, 0xD93829, 18, level.getRandom().nextInt()
+		);
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "dragonfall", point, point,
+			(float) r, 0xFF6A3D, 16, level.getRandom().nextInt()
+		);
 		orbitalRing(level, caster, point, r, 0.35, 0xD93829, 16, 0.0, ParticleTypes.FLAME);
 		emit(level, caster, ParticleTypes.ASH, point.add(0.0, 0.9, 0.0), 14, r * 0.45, 0.04);
 		emit(level, caster, ParticleTypes.FLAME, point.add(0.0, 0.5, 0.0), 12, r * 0.35, 0.08);
@@ -806,6 +855,17 @@ public final class SpellVisuals {
 		final ServerLevel level, final ServerPlayer caster, final Identifier spell, final ParticleOptions particle,
 		final Vec3 from, final Vec3 to
 	) {
+		String spellPath = spell.getPath();
+		float width = switch (spellPath) {
+			case "ice_lance" -> 1.15F;
+			case "soul_siphon" -> 0.85F;
+			default -> 0.9F;
+		};
+		int duration = "soul_siphon".equals(spellPath) ? 14 : 10;
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_BEAM, spellPath, from, to,
+			width, heldIconColor(spell), duration, level.getRandom().nextInt()
+		);
 		Vec3 offset = to.subtract(from);
 		int steps = Math.max(1, (int) Math.ceil(offset.length() / BEAM_STEP_BLOCKS));
 		Vec3 side = new Vec3(-offset.z, 0.0, offset.x);
@@ -825,6 +885,10 @@ public final class SpellVisuals {
 		final ServerLevel level, final ServerPlayer caster, final Identifier spell, final ParticleOptions particle,
 		final Vec3 at, final double spread
 	) {
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_FLARE, spell.getPath(), at, at,
+			(float) Math.max(0.5, spread), heldIconColor(spell), 10, level.getRandom().nextInt()
+		);
 		Emitted emitted = emit(level, caster, particle, at, BURST_PARTICLES, spread / 2.0, 0.05);
 		emit(level, caster, ParticleTypes.END_ROD, at, 4, spread / 3.0, 0.03);
 		recorder.played(caster.getUUID(), spell, particle, at, emitted.particles(), emitted.casterSaw());
@@ -882,6 +946,10 @@ public final class SpellVisuals {
 	/** Draws one bounded link to a recipient that the gameplay effect actually changed. */
 	static void linkAffected(final ServerPlayer caster, final String spellPath, final Vec3 from, final Vec3 to) {
 		Identifier spell = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, spellPath);
+		SpellEffectPayload.sendToNearby(
+			caster.level(), SpellEffectPayload.KIND_CHAIN, spellPath, from, to,
+			0.25F, heldIconColor(spell), 10, caster.level().getRandom().nextInt()
+		);
 		Vec3 offset = to.subtract(from);
 		int points = Math.min(MAX_EFFECT_LINK_POINTS, Math.max(2, (int) Math.ceil(offset.length() / EFFECT_LINK_STEP_BLOCKS)));
 		DustParticleOptions dust = new DustParticleOptions(heldIconColor(spell), 1.0F);
