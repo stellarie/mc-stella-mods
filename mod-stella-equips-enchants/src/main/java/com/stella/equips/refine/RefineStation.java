@@ -4,8 +4,10 @@ import com.stella.equips.StellaEquips;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -105,8 +107,19 @@ public final class RefineStation {
 			Refine.setLevel(piece, next);
 			piece.setDamageValue(0);
 			player.level().playSound(null, player.blockPosition(), SoundEvents.ANVIL_USE, SoundSource.PLAYERS, 0.8F, 1.2F);
-			player.sendSystemMessage(Component.literal("Success! ").withStyle(ChatFormatting.GREEN).append(piece.getHoverName())
-				.append(" is now +" + next), true);
+			if (next >= Refine.MAX_LEVEL) {
+				player.level().playSound(null, player.blockPosition(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 0.9F, 1.1F);
+				if (player.level() instanceof ServerLevel serverLevel) {
+					serverLevel.sendParticles(ParticleTypes.END_ROD, player.getX(), player.getY(0.6), player.getZ(), 24, 0.6, 0.7, 0.6, 0.08);
+					serverLevel.sendParticles(ParticleTypes.WAX_ON, player.getX(), player.getY(0.5), player.getZ(), 20, 0.55, 0.6, 0.55, 0.1);
+				}
+				player.sendSystemMessage(Component.literal("✦ Masterwork Forged! Your ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+					.append(piece.getHoverName().copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+					.append(Component.literal(" reached +" + next + "!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)), false);
+			} else {
+				player.sendSystemMessage(Component.literal("Success! ").withStyle(ChatFormatting.GREEN).append(piece.getHoverName())
+					.append(" is now +" + next), true);
+			}
 		} else {
 			// The catalyst is spent only on a failed roll that would lower the level.
 			boolean spared = level >= RefineCatalyst.MIN_LEVEL && Refine.levelAfterFailure(level) < level
