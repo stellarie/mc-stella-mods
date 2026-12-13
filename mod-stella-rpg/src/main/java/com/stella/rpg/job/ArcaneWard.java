@@ -30,8 +30,9 @@ import net.minecraft.world.entity.LivingEntity;
 public final class ArcaneWard {
 	public static final double SHIELD_SHARE = 0.10;
 	public static final double BURST_SHARE = 0.05;
-	public static final int REFILL_TICKS = 300;
+	public static final int REFILL_TICKS = 200;
 	public static final double BURST_RADIUS = 3.0;
+	public static final double MATK_PER_UNIT = 100.0;
 	private static final int RING_TICKS = 4;
 	private static final int RING_POINTS = 10;
 	private static final double RING_RADIUS = 0.8;
@@ -63,21 +64,18 @@ public final class ArcaneWard {
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> STATES.clear());
 	}
 
-	/** MATK per ward unit. 300 MATK equals the old 1.0 (100 INT), so INT 100 keeps its old shield. */
-	private static final double MATK_PER_UNIT = 300.0;
-
 	/** The INT MATK with the percent bonus, divided by {@value #MATK_PER_UNIT}. Flat gear MATK does not count. */
 	public static double matk(final ServerPlayer player) {
 		double fromInt = RpgSpells.matkFromInt(StatBonuses.effective(player, Stat.INT));
 		return fromInt * (1.0 + RpgSpells.matkPercent(player)) / MATK_PER_UNIT;
 	}
 
-	/** The size of the shield in health points, or 0 for a player without the ward. */
+	/** The size of the shield in health points, scaled by completed trials, or 0 for a player without the ward. */
 	public static float capacity(final ServerPlayer player) {
 		if (!JobInnates.has(player, Innate.ARCANE_WARD)) {
 			return 0.0F;
 		}
-		return (float) (SHIELD_SHARE * matk(player) * player.getMaxHealth());
+		return (float) (SHIELD_SHARE * matk(player) * player.getMaxHealth() * JobInnates.effectivenessMultiplier(player));
 	}
 
 	private static void tick(final MinecraftServer server) {

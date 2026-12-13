@@ -55,12 +55,18 @@ public final class Sanctuary {
 		}
 	}
 
+	/** Effective pulse share for this priest, scaled by completed trials. */
+	public static double share(final ServerPlayer priest) {
+		return SHARE * JobInnates.effectivenessMultiplier(priest);
+	}
+
 	private static void pulse(final ServerPlayer priest) {
+		double effectiveShare = share(priest);
 		for (LivingEntity target : InnateTargets.around(priest, RADIUS)) {
 			if (InnateTargets.ally(target)) {
-				InnateTargets.heal(target, SHARE);
+				InnateTargets.heal(target, effectiveShare);
 			} else if (InnateTargets.hostile(target)) {
-				InnateTargets.hurt(priest, target, SHARE);
+				InnateTargets.hurt(priest, target, effectiveShare);
 			}
 		}
 	}

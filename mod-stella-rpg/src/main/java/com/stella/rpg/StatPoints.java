@@ -9,6 +9,8 @@ import net.minecraft.world.item.Items;
 
 public final class StatPoints {
 	public static final int STARTING_POINTS = 12;
+	public static final int RESPEC_MIN_EMERALDS = 20;
+	public static final int RESPEC_EMERALDS_PER_LEVEL = 4;
 	public static final int RESPEC_EMERALDS = 320;
 	public static final String COUNT_SHARE = "mod-stella-equips-enchants:emerald-count";
 	public static final String SPEND_SHARE = "mod-stella-equips-enchants:emerald-spend";
@@ -97,12 +99,22 @@ public final class StatPoints {
 		return result;
 	}
 
+	public static int respecCost(final int level) {
+		long scaled = Math.max(0L, (long) level) * RESPEC_EMERALDS_PER_LEVEL;
+		return (int) Math.max(RESPEC_MIN_EMERALDS, Math.min(RESPEC_EMERALDS, scaled));
+	}
+
+	public static int respecCost(final ServerPlayer player) {
+		return respecCost(player.experienceLevel);
+	}
+
 	public static Result respec(final ServerPlayer player) {
 		StatSheet sheet = sheet(player);
 		if (sheet.allocated() == 0) {
 			return Result.NOTHING_TO_RESET;
 		}
-		if (countEmeralds(player) < RESPEC_EMERALDS || !spendEmeralds(player, RESPEC_EMERALDS)) {
+		int cost = respecCost(player);
+		if (countEmeralds(player) < cost || !spendEmeralds(player, cost)) {
 			return Result.NOT_ENOUGH_EMERALDS;
 		}
 		setSheet(player, StatSheet.EMPTY);

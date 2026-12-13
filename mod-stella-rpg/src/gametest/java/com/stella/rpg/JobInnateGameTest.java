@@ -53,6 +53,39 @@ public final class JobInnateGameTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	@SuppressWarnings("unchecked")
+	public void completedTrialsScaleInnateEffectivenessAndCapAtFive(final GameTestHelper helper) {
+		Function<ServerPlayer, Double> sharedMultiplier = (Function<ServerPlayer, Double>)
+			((Map<String, Object>) FabricLoader.getInstance().getObjectShare().get(JobInnates.SHARE_KEY)).get("multiplier");
+		helper.assertTrue(sharedMultiplier != null, "the innate share has no multiplier function");
+		ServerPlayer archer = InnateTestSupport.player(helper, Job.ARCHER, 200);
+		helper.assertTrue(InnateTestSupport.near(JobInnates.effectivenessMultiplier(archer), 1.0),
+			"zero trials gave multiplier " + JobInnates.effectivenessMultiplier(archer));
+		helper.assertTrue(InnateTestSupport.near(sharedMultiplier.apply(archer), 1.0),
+			"shared zero-trial multiplier was " + sharedMultiplier.apply(archer));
+		Jobs.grantTrial(archer, 40);
+		helper.assertTrue(InnateTestSupport.near(JobInnates.effectivenessMultiplier(archer), 1.05),
+			"one trial gave multiplier " + JobInnates.effectivenessMultiplier(archer));
+		Jobs.grantTrial(archer, 70);
+		Jobs.grantTrial(archer, 100);
+		helper.assertTrue(InnateTestSupport.near(JobInnates.effectivenessMultiplier(archer), 1.15),
+			"three trials gave multiplier " + JobInnates.effectivenessMultiplier(archer));
+		Jobs.grantTrial(archer, 130);
+		Jobs.grantTrial(archer, 160);
+		helper.assertTrue(InnateTestSupport.near(JobInnates.effectivenessMultiplier(archer), 1.25),
+			"five trials gave multiplier " + JobInnates.effectivenessMultiplier(archer));
+		Jobs.grantTrial(archer, 190);
+		helper.assertTrue(InnateTestSupport.near(JobInnates.effectivenessMultiplier(archer), 1.25),
+			"six trials exceeded cap with multiplier " + JobInnates.effectivenessMultiplier(archer));
+		helper.assertTrue(InnateTestSupport.near(sharedMultiplier.apply(archer), 1.25),
+			"shared six-trial multiplier was " + sharedMultiplier.apply(archer));
+		RpgTestSupport.result("completedTrialsScaleInnateEffectivenessAndCapAtFive",
+			"trials=" + Jobs.trialsDone(archer).size() + " multiplier=" + JobInnates.effectivenessMultiplier(archer));
+		InnateTestSupport.retire(archer);
+		helper.succeed();
+	}
+
 	/** How the particles look on a client is seen on a client only: this is the manual item. */
 	@GameTest(required = false, maxTicks = 40)
 	public void theFlamesAndTheSparklesLookRightRequiresManualReview(final GameTestHelper helper) {

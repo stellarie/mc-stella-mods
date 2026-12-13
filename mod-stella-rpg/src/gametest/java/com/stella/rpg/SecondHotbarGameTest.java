@@ -3,8 +3,10 @@ package com.stella.rpg;
 import java.util.HashMap;
 import java.util.Map;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -115,15 +117,60 @@ public final class SecondHotbarGameTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	public void twoSuccessiveSwapsConserveItemCountsComponentsAndSlotContents(final GameTestHelper helper) {
+		ServerPlayer player = RpgTestSupport.realPlayer(helper);
+		Inventory inventory = player.getInventory();
+		inventory.clearContent();
+		SecondHotbar stored = SecondHotbar.of(player);
+		ItemStack[] mainExpected = new ItemStack[SIZE];
+		ItemStack[] storedExpected = new ItemStack[SIZE];
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack main = new ItemStack(i % 2 == 0 ? Items.DIAMOND_SWORD : Items.COBBLESTONE, 1 + i);
+			main.set(DataComponents.CUSTOM_NAME, Component.literal("Main-" + i));
+			inventory.setItem(i, main);
+			mainExpected[i] = main.copy();
+
+			ItemStack second = new ItemStack(i % 2 == 0 ? Items.GOLDEN_APPLE : Items.ARROW, 2 + i);
+			second.set(DataComponents.CUSTOM_NAME, Component.literal("Second-" + i));
+			stored.set(i, second);
+			storedExpected[i] = second.copy();
+		}
+		Map<String, Integer> before = totals(player);
+
+		boolean first = SecondHotbar.swap(player);
+		boolean second = SecondHotbar.swap(player);
+		SecondHotbar afterStored = SecondHotbar.of(player);
+		int matched = 0;
+		for (int i = 0; i < SIZE; i++) {
+			ItemStack actualMain = inventory.getItem(i);
+			ItemStack actualSecond = afterStored.get(i);
+			boolean mainOk = ItemStack.isSameItemSameComponents(actualMain, mainExpected[i])
+				&& actualMain.getCount() == mainExpected[i].getCount();
+			boolean secondOk = ItemStack.isSameItemSameComponents(actualSecond, storedExpected[i])
+				&& actualSecond.getCount() == storedExpected[i].getCount();
+			if (mainOk && secondOk) {
+				matched++;
+			}
+		}
+		Map<String, Integer> after = totals(player);
+		RpgTestSupport.result("twoSuccessiveSwapsConserveItemCountsComponentsAndSlotContents",
+			"first=" + first + " second=" + second + " matched=" + matched + " before=" + before + " after=" + after);
+		helper.assertTrue(first && second, "expected both swaps to succeed: first=" + first + " second=" + second);
+		helper.assertTrue(matched == SIZE, "only " + matched + " of " + SIZE + " slots conserved components and counts");
+		helper.assertTrue(before.equals(after), "before " + before + " after " + after);
+		helper.succeed();
+	}
+
 	/**
-	 * The second row has one way in, the toggle at the right end of the inventory screen's hotbar row, and the
-	 * HUD carries the selected row alone. Both are drawn by the client, which this harness does not run, so the
-	 * check is by hand in play.
+	 * The second row can be swapped in play via its configurable gameplay key without opening a screen, or via
+	 * the toggle on the inventory screen, and the HUD carries the selected row alone. Both are driven by the
+	 * client, which this harness does not run, so the check is by hand in play.
 	 */
 	@GameTest(required = false)
 	public void theToggleStandsInTheInventoryAndTheHudShowsOneRowRequiresManualTest(final GameTestHelper helper) {
-		helper.assertTrue(false, "in play: no key opens the second row, the inventory screen shows one toggle at the"
-			+ " right of the hotbar row, pressing it exchanges the rows, and the HUD carries one row");
+		helper.assertTrue(false, "in play: pressing the configurable second-hotbar key swaps rows without opening a"
+			+ " screen, the inventory screen toggle also exchanges the rows, and the HUD carries one row");
 	}
 
 	/** The main row: slot i holds the odd item on an even index, so a swap that does nothing is visible. */

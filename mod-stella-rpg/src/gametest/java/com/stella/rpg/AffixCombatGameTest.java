@@ -143,6 +143,29 @@ public final class AffixCombatGameTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	public void reductionPctIsCapped(final GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ServerPlayer player = RpgTestSupport.realPlayer(helper);
+		RpgTestSupport.bare(player);
+		RpgTestSupport.setStat(player, Stat.VIT, 100);
+		float k = RpgScale.kf();
+		DamageSource generic = level.damageSources().generic();
+		player.setItemSlot(EquipmentSlot.CHEST, RpgTestSupport.withAffixes(Items.IRON_CHESTPLATE, Map.of("reduction_pct", 450)));
+		player.setItemSlot(EquipmentSlot.LEGS, RpgTestSupport.withAffixes(Items.IRON_LEGGINGS, Map.of("reduction_pct", 450)));
+		float worn = RpgCombat.scaleIncoming(player, generic, 10.0F);
+		float vit = (float) RpgCurve.damageTakenMultiplier(StatBonuses.effective(player, Stat.VIT));
+		float cap = (float) RpgCombat.REDUCTION_PCT_CAP;
+		float expected = 10.0F * vit * (1.0F - cap) - DefenseBonuses.flat(player);
+		float uncapped = 10.0F * vit * (1.0F - 0.90F) - DefenseBonuses.flat(player);
+		float loss = healthLoss(helper, player, 10.0F);
+		RpgTestSupport.result("reductionPctIsCapped", "cap=" + cap + " worn=" + worn + " expected=" + expected + " loss=" + loss);
+		helper.assertTrue(near(worn, expected), "worn " + worn + " expected " + expected);
+		helper.assertTrue(worn > uncapped, "reduction_pct exceeded cap: " + worn + " vs uncapped " + uncapped);
+		helper.assertTrue(Math.abs(loss - expected * k) < 0.01F, "health loss " + loss + " expected " + expected * k);
+		helper.succeed();
+	}
+
 	private static float healthLoss(final GameTestHelper helper, final ServerPlayer player, final float damage) {
 		player.damageCooldownTime = 0;
 		player.setHealth(player.getMaxHealth());

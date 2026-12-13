@@ -50,6 +50,10 @@ public final class RpgCombat {
 
 	private static final Roller FAIR = (attacker, random, chance) -> chance > 0.0 && random.nextDouble() < chance;
 	private static volatile Roller roller = FAIR;
+	/** The share of armor and toughness a critical hit ignores. */
+	public static final double CRIT_ARMOR_PEN_CAP = 0.55;
+	/** The maximum combined damage reduction share from REDUCTION_PCT affixes. */
+	public static final double REDUCTION_PCT_CAP = 0.75;
 	/** An attacker with Nausea misses this share of its attacks, for no damage. */
 	public static final double NAUSEA_FUMBLE_CHANCE = 0.70;
 	private static volatile Roller fumbleRoller = FAIR;
@@ -216,10 +220,10 @@ public final class RpgCombat {
 		return CRIT_VICTIM.get() == victim;
 	}
 
-	/** The share of armor and toughness a hit ignores. A crit ignores all of it. A mob uses the mobs mod piercing. */
+	/** The share of armor and toughness a hit ignores. A crit ignores up to {@link #CRIT_ARMOR_PEN_CAP}. A mob uses the mobs mod piercing. */
 	public static double armorIgnored(final LivingEntity victim, final DamageSource source) {
 		if (isCrit(victim, source)) {
-			return 1.0;
+			return CRIT_ARMOR_PEN_CAP;
 		}
 		if (!(source.getEntity() instanceof LivingEntity attacker) || attacker instanceof Mob
 			|| !(isMelee(source) || source.is(DamageTypeTags.IS_PROJECTILE))) {
@@ -287,7 +291,7 @@ public final class RpgCombat {
 		if (isCrit(entity, source)) {
 			reduced *= RpgCurve.critDamageTakenMultiplier(StatBonuses.effective(entity, Stat.LUK));
 		}
-		reduced *= 1.0 - Math.min(1.0, Affixes.total(entity, Affix.REDUCTION_PCT));
+		reduced *= 1.0 - Math.min(REDUCTION_PCT_CAP, Affixes.total(entity, Affix.REDUCTION_PCT));
 		reduced *= JobItems.incomingFactor(entity, source);
 		double flat = DefenseBonuses.flat(entity) + Affixes.total(entity, Affix.REDUCTION_FLAT) / RpgScale.k();
 		return (float) Math.max(0.0, reduced - flat);

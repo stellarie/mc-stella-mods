@@ -15,6 +15,9 @@ import com.stella.rpg.Stat;
 import com.stella.rpg.StatBonuses;
 import com.stella.rpg.StatPoints;
 import com.stella.rpg.StatSheet;
+import com.stella.rpg.job.Innate;
+import com.stella.rpg.job.Job;
+import com.stella.rpg.job.Jobs;
 import com.stella.rpg.net.AllocateBatchPayload;
 import com.stella.rpg.net.RespecPayload;
 import com.stella.rpg.net.StatsSyncPayload;
@@ -41,30 +44,45 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 @Environment(EnvType.CLIENT)
 public final class StatsScreen extends Screen {
 	private static final int PANEL_WIDTH = 256;
-	private static final int PANEL_HEIGHT = 200;
+	private static final int PANEL_HEIGHT = 240;
+	private static final int COMPACT_PANEL_HEIGHT = 208;
 	private static final int MARGIN = 8;
 	private static final int ROWS_Y = 24;
+	private static final int COMPACT_ROWS_Y = 18;
 	private static final int ROW_STEP = 22;
+	private static final int COMPACT_ROW_STEP = 18;
 	private static final int ROW_TEXT_WIDTH = 100;
 	private static final int STEP_BUTTON = 14;
 	private static final int MINUS_X = 112;
 	private static final int PLUS_X = 128;
 	private static final int RIGHT_X = 152;
 	private static final int RIGHT_Y = 27;
+	private static final int COMPACT_RIGHT_Y = 19;
 	private static final int RIGHT_STEP = 13;
+	private static final int COMPACT_RIGHT_STEP = 11;
 	/** Atk, Matk, M.Res, M.Pen, A.Pen, Def, Crit, Aspd. */
 	private static final int DERIVED_LINES = 8;
 	private static final int POINTS_GAP = 3;
 	private static final int MESSAGE_Y = 154;
+	private static final int COMPACT_MESSAGE_Y = 126;
 	private static final int MESSAGE_WIDTH = 124;
 	private static final int ACTION_WIDTH = 110;
 	private static final int ACTION_HEIGHT = 20;
+	private static final int COMPACT_ACTION_HEIGHT = 18;
 	private static final int ADD_Y = 152;
+	private static final int COMPACT_ADD_Y = 126;
 	private static final int RESET_Y = 174;
+	private static final int COMPACT_RESET_Y = 146;
+	private static final int PROGRESSION_Y = 200;
+	private static final int COMPACT_PROGRESSION_Y = 172;
+	private static final int PROGRESSION_STEP = 12;
+	private static final int COMPACT_PROGRESSION_STEP = 11;
 	private static final long CONFIRM_MILLIS = 5000L;
 	private static final int SHIFT_AMOUNT = 10;
 	private static final int TEXT = 0xFF404040;
 	private static final int ERROR = 0xFFAA0000;
+	private static final int OVERDUE = 0xFF9E3B00;
+	private static final int DIVIDER = 0xFF8B8B8B;
 
 	private final Button[] minus = new Button[Stat.values().length];
 	private final Button[] plus = new Button[Stat.values().length];
@@ -73,7 +91,10 @@ public final class StatsScreen extends Screen {
 	private Button reset;
 	private int leftPos;
 	private int topPos;
+	private boolean compact;
+	private int panelHeight = PANEL_HEIGHT;
 	private long confirmUntil;
+	private int confirmCost = -1;
 	private StatsSyncPayload seen;
 	private boolean sent;
 
@@ -83,10 +104,14 @@ public final class StatsScreen extends Screen {
 
 	@Override
 	protected void init() {
+		this.compact = this.height < PANEL_HEIGHT + StatsTabs.SIZE;
+		this.panelHeight = this.compact ? COMPACT_PANEL_HEIGHT : PANEL_HEIGHT;
 		this.leftPos = (this.width - PANEL_WIDTH) / 2;
-		this.topPos = (this.height - PANEL_HEIGHT) / 2;
+		this.topPos = Math.max(StatsTabs.SIZE, StatsTabs.SIZE + (this.height - StatsTabs.SIZE - this.panelHeight) / 2);
+		int rowsY = this.compact ? COMPACT_ROWS_Y : ROWS_Y;
+		int rowStep = this.compact ? COMPACT_ROW_STEP : ROW_STEP;
 		for (Stat stat : Stat.values()) {
-			int y = this.topPos + ROWS_Y + stat.ordinal() * ROW_STEP;
+			int y = this.topPos + rowsY + stat.ordinal() * rowStep;
 			this.minus[stat.ordinal()] = this.addRenderableWidget(Button.builder(Component.literal("-"), button -> this.remove(stat))
 				.bounds(this.leftPos + MINUS_X, y, STEP_BUTTON, STEP_BUTTON)
 				.tooltip(Tooltip.create(Component.translatable("screen.mod-stella-rpg.minus_help", SHIFT_AMOUNT)))
@@ -97,17 +122,22 @@ public final class StatsScreen extends Screen {
 				.build());
 		}
 		int actionX = this.leftPos + PANEL_WIDTH - MARGIN - ACTION_WIDTH;
+		int actionHeight = this.compact ? COMPACT_ACTION_HEIGHT : ACTION_HEIGHT;
+		int addY = this.compact ? COMPACT_ADD_Y : ADD_Y;
+		int resetY = this.compact ? COMPACT_RESET_Y : RESET_Y;
 		this.add = this.addRenderableWidget(Button.builder(Component.translatable("screen.mod-stella-rpg.add"), button -> this.addClicked())
-			.bounds(actionX, this.topPos + ADD_Y, ACTION_WIDTH, ACTION_HEIGHT)
+			.bounds(actionX, this.topPos + addY, ACTION_WIDTH, actionHeight)
 			.build());
 		this.reset = this.addRenderableWidget(Button.builder(this.resetLabel(), button -> this.resetClicked())
-			.bounds(actionX, this.topPos + RESET_Y, ACTION_WIDTH, ACTION_HEIGHT)
+			.bounds(actionX, this.topPos + resetY, ACTION_WIDTH, actionHeight)
 			.build());
 	}
 
 	@Override
 	public void removed() {
 		this.pending.clear();
+		this.confirmUntil = 0L;
+		this.confirmCost = -1;
 		super.removed();
 	}
 
@@ -120,13 +150,13 @@ public final class StatsScreen extends Screen {
 	) {
 		super.extractBackground(graphics, mouseX, mouseY, partialTick);
 		int right = this.leftPos + PANEL_WIDTH;
-		int bottom = this.topPos + PANEL_HEIGHT;
+		int bottom = this.topPos + this.panelHeight;
 		graphics.fill(this.leftPos, this.topPos, right, bottom, 0xFFC6C6C6);
 		graphics.fill(this.leftPos, this.topPos, right, this.topPos + 2, 0xFFFFFFFF);
 		graphics.fill(this.leftPos, this.topPos, this.leftPos + 2, bottom, 0xFFFFFFFF);
 		graphics.fill(this.leftPos, bottom - 2, right, bottom, 0xFF555555);
 		graphics.fill(right - 2, this.topPos, right, bottom, 0xFF555555);
-		graphics.outline(this.leftPos - 1, this.topPos - 1, PANEL_WIDTH + 2, PANEL_HEIGHT + 2, 0xFF000000);
+		graphics.outline(this.leftPos - 1, this.topPos - 1, PANEL_WIDTH + 2, this.panelHeight + 2, 0xFF000000);
 	}
 
 	@Override
@@ -145,24 +175,31 @@ public final class StatsScreen extends Screen {
 		this.updateWidgets(data);
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		StatsTabs.draw(graphics, this.font, this.leftPos, this.topPos, StatsTabs.STATS, mouseX, mouseY);
-		graphics.text(this.font, this.title, this.leftPos + MARGIN, this.topPos + 8, TEXT, false);
+		graphics.text(this.font, this.title, this.leftPos + MARGIN, this.topPos + (this.compact ? 6 : 8), TEXT, false);
 		this.drawRows(graphics, data);
 		this.drawDerived(graphics, data);
+		this.drawProgression(graphics, data);
+		int rightY = this.compact ? COMPACT_RIGHT_Y : RIGHT_Y;
+		int rightStep = this.compact ? COMPACT_RIGHT_STEP : RIGHT_STEP;
+		int messageY = this.compact ? COMPACT_MESSAGE_Y : MESSAGE_Y;
 		graphics.text(
 			this.font,
 			Component.translatable("screen.mod-stella-rpg.points", data.unspent() - this.pending.total()),
 			this.leftPos + RIGHT_X,
-			this.topPos + RIGHT_Y + DERIVED_LINES * RIGHT_STEP + POINTS_GAP,
+			this.topPos + rightY + DERIVED_LINES * rightStep + POINTS_GAP,
 			TEXT,
 			false
 		);
 		StatPoints.Result failure = ClientStats.failure();
 		if (failure != StatPoints.Result.OK) {
+			Component message = failure == StatPoints.Result.NOT_ENOUGH_EMERALDS
+				? Component.translatable("screen.mod-stella-rpg.result.not_enough_emeralds", data.respecCost())
+				: Component.translatable("screen.mod-stella-rpg.result." + failure.name().toLowerCase(Locale.ROOT));
 			graphics.textWithWordWrap(
 				this.font,
-				Component.translatable("screen.mod-stella-rpg.result." + failure.name().toLowerCase(Locale.ROOT)),
+				message,
 				this.leftPos + MARGIN,
-				this.topPos + MESSAGE_Y,
+				this.topPos + messageY,
 				MESSAGE_WIDTH,
 				ERROR
 			);
@@ -211,10 +248,11 @@ public final class StatsScreen extends Screen {
 			this.minus[row].active = this.pending.get(stat) > 0;
 		}
 		this.add.active = this.pending.total() > 0 && !this.sent;
-		if (this.confirmUntil != 0L && Util.getMillis() >= this.confirmUntil) {
+		if (this.confirmUntil != 0L && (Util.getMillis() >= this.confirmUntil || data.respecCost() != this.confirmCost)) {
 			this.confirmUntil = 0L;
+			this.confirmCost = -1;
 		}
-		this.reset.setMessage(this.resetLabel());
+		this.reset.setMessage(this.resetLabel(data));
 	}
 
 	private void spend(final Stat stat) {
@@ -236,10 +274,14 @@ public final class StatsScreen extends Screen {
 	}
 
 	private void resetClicked() {
-		if (this.confirmUntil != 0L && Util.getMillis() < this.confirmUntil) {
+		StatsSyncPayload data = ClientStats.get();
+		int cost = data != null ? data.respecCost() : StatPoints.RESPEC_EMERALDS;
+		if (this.confirmUntil != 0L && Util.getMillis() < this.confirmUntil && cost == this.confirmCost) {
 			this.confirmUntil = 0L;
+			this.confirmCost = -1;
 			ClientPlayNetworking.send(new RespecPayload());
 		} else {
+			this.confirmCost = cost;
 			this.confirmUntil = Util.getMillis() + CONFIRM_MILLIS;
 		}
 	}
@@ -253,9 +295,68 @@ public final class StatsScreen extends Screen {
 	}
 
 	private Component resetLabel() {
+		return this.resetLabel(ClientStats.get());
+	}
+
+	private Component resetLabel(final StatsSyncPayload data) {
+		int cost = data != null ? data.respecCost() : StatPoints.RESPEC_EMERALDS;
 		return this.confirmUntil != 0L
 			? Component.translatable("screen.mod-stella-rpg.reset_confirm")
-			: Component.translatable("screen.mod-stella-rpg.reset", StatPoints.RESPEC_EMERALDS);
+			: Component.translatable("screen.mod-stella-rpg.reset", cost);
+	}
+
+	private void drawProgression(final GuiGraphicsExtractor graphics, final StatsSyncPayload data) {
+		Job job = data.job();
+		Component jobValue = job == Job.NONE
+			? Component.translatable("screen.mod-stella-rpg.job.unassigned")
+			: Component.translatable("screen.mod-stella-rpg.job." + job.key());
+		Innate innate = job.innate();
+		Component innateValue = job == Job.NONE || innate == Innate.NONE
+			? Component.translatable("screen.mod-stella-rpg.innate.none")
+			: Component.translatable("screen.mod-stella-rpg.innate." + innate.key());
+		boolean overdue = false;
+		Component trialValue;
+		if (job == Job.NONE) {
+			trialValue = Component.translatable("screen.mod-stella-rpg.trial.unassigned");
+		} else {
+			int nextTrial = nextTrialLevel(data.completedTrials());
+			overdue = data.level() >= nextTrial;
+			trialValue = overdue
+				? Component.translatable("screen.mod-stella-rpg.trial.overdue", nextTrial)
+				: Component.translatable("screen.mod-stella-rpg.trial.level", nextTrial);
+		}
+		int progressionY = this.compact ? COMPACT_PROGRESSION_Y : PROGRESSION_Y;
+		int progressionStep = this.compact ? COMPACT_PROGRESSION_STEP : PROGRESSION_STEP;
+		int dividerY = this.topPos + progressionY - 4;
+		graphics.fill(this.leftPos + MARGIN, dividerY, this.leftPos + PANEL_WIDTH - MARGIN, dividerY + 1, DIVIDER);
+		int maxWidth = PANEL_WIDTH - MARGIN * 2;
+		List<Component> lines = List.of(
+			Component.translatable("screen.mod-stella-rpg.job", jobValue),
+			Component.translatable("screen.mod-stella-rpg.innate", innateValue),
+			Component.translatable("screen.mod-stella-rpg.next_trial", trialValue)
+		);
+		for (int i = 0; i < lines.size(); i++) {
+			Component line = this.fitWidth(lines.get(i), maxWidth);
+			int color = i == 2 && overdue ? OVERDUE : TEXT;
+			graphics.text(this.font, line, this.leftPos + MARGIN, this.topPos + progressionY + i * progressionStep, color, false);
+		}
+	}
+
+	private Component fitWidth(final Component text, final int maxWidth) {
+		if (this.font.width(text) <= maxWidth) {
+			return text;
+		}
+		String ellipsis = "...";
+		int available = Math.max(0, maxWidth - this.font.width(ellipsis));
+		return Component.literal(this.font.plainSubstrByWidth(text.getString(), available) + ellipsis);
+	}
+
+	static int nextTrialLevel(final List<Integer> completedTrials) {
+		int milestone = Jobs.FIRST_TRIAL_LEVEL;
+		while (completedTrials.contains(milestone)) {
+			milestone += Jobs.TRIAL_STEP;
+		}
+		return milestone;
 	}
 
 	private int effective(final StatsSyncPayload data, final Stat stat) {
@@ -280,7 +381,9 @@ public final class StatsScreen extends Screen {
 				stagedText,
 				bonusText
 			);
-			int y = this.topPos + ROWS_Y + stat.ordinal() * ROW_STEP + 3;
+			int rowsY = this.compact ? COMPACT_ROWS_Y : ROWS_Y;
+			int rowStep = this.compact ? COMPACT_ROW_STEP : ROW_STEP;
+			int y = this.topPos + rowsY + stat.ordinal() * rowStep + 3;
 			graphics.text(this.font, row, this.leftPos + MARGIN, y, TEXT, false);
 		}
 	}
@@ -324,8 +427,10 @@ public final class StatsScreen extends Screen {
 			),
 			Component.translatable("screen.mod-stella-rpg.aspd", String.format(Locale.ROOT, "%.2f", this.previewSpeed(data)))
 		);
+		int rightY = this.compact ? COMPACT_RIGHT_Y : RIGHT_Y;
+		int rightStep = this.compact ? COMPACT_RIGHT_STEP : RIGHT_STEP;
 		for (int line = 0; line < lines.size(); line++) {
-			graphics.text(this.font, lines.get(line), this.leftPos + RIGHT_X, this.topPos + RIGHT_Y + line * RIGHT_STEP, TEXT, false);
+			graphics.text(this.font, lines.get(line), this.leftPos + RIGHT_X, this.topPos + rightY + line * rightStep, TEXT, false);
 		}
 	}
 
@@ -352,8 +457,10 @@ public final class StatsScreen extends Screen {
 	}
 
 	private void drawStatTooltip(final GuiGraphicsExtractor graphics, final StatsSyncPayload data, final int mouseX, final int mouseY) {
+		int rowsY = this.compact ? COMPACT_ROWS_Y : ROWS_Y;
+		int rowStep = this.compact ? COMPACT_ROW_STEP : ROW_STEP;
 		for (Stat stat : Stat.values()) {
-			int top = this.topPos + ROWS_Y + stat.ordinal() * ROW_STEP;
+			int top = this.topPos + rowsY + stat.ordinal() * rowStep;
 			boolean over = mouseX >= this.leftPos + MARGIN && mouseX < this.leftPos + MARGIN + ROW_TEXT_WIDTH
 				&& mouseY >= top && mouseY < top + STEP_BUTTON;
 			if (over) {

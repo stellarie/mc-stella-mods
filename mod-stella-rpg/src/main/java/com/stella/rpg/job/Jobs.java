@@ -7,6 +7,7 @@ import com.stella.rpg.SpellsBridge;
 import com.stella.rpg.Stat;
 import com.stella.rpg.StatBonuses;
 import com.stella.rpg.StellaRpg;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,16 +21,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * The job of a player. A player chooses once, from level {@link #MIN_LEVEL}, and the job is permanent. The first change to a job adds {@link #CHANGE_BONUS} to each of three stats of that job; changing to the same job again adds nothing. The stat bonus
- * counts every level the player has, also the levels before the choice. A boss trial at level 40, 70, 100, and so on
- * adds a fixed bonus once. Another mod reaches this through the object share {@link #SHARE_KEY}, a
- * {@code Map<String, Object>} of functions: {@code get}, {@code choose}, {@code grantItems}, {@code grantTrial},
- * {@code trialsDone}, and {@code innate}, which answers the key of the innate skill of the job, such as
- * {@code falcon_guard}.
+ * The job of a player. A player chooses once from level {@link #MIN_LEVEL}, and may change jobs from level
+ * {@link #CHANGE_MIN_LEVEL}. The first change to a job adds {@link #CHANGE_BONUS} to each of three stats of that job;
+ * changing to the same job again adds nothing. The stat bonus counts every level the player has, also the levels before
+ * the choice. A boss trial at level 40, 70, 100, and so on adds a fixed bonus once. Another mod reaches this through
+ * the object share {@link #SHARE_KEY}, a {@code Map<String, Object>} of functions: {@code get}, {@code choose},
+ * {@code grantItems}, {@code grantTrial}, {@code trialsDone}, and {@code innate}, which answers the key of the innate
+ * skill of the job, such as {@code falcon_guard}.
  */
 public final class Jobs implements StatBonuses.Provider {
 	public static final String SHARE_KEY = "mod-stella-rpg:jobs";
 	public static final int MIN_LEVEL = 10;
+	public static final int CHANGE_MIN_LEVEL = 100;
 	public static final int FIRST_TRIAL_LEVEL = 40;
 	public static final int TRIAL_STEP = 30;
 	public static final int TRIAL_MAIN_BONUS = 5;
@@ -74,19 +77,38 @@ public final class Jobs implements StatBonuses.Provider {
 		return Set.copyOf(state(player).trials());
 	}
 
+	public static List<String> bonusJobs(final ServerPlayer player) {
+		return List.copyOf(state(player).bonusJobs());
+	}
+
 	/** Sets the job once. False below level 10, for NONE, or when a job is already set. */
 	public static boolean choose(final ServerPlayer player, final Job job) {
 		if (job == Job.NONE || player.experienceLevel < MIN_LEVEL || of(player) != Job.NONE) {
 			return false;
 		}
 		State before = state(player);
-		List<String> bonusJobs = new java.util.ArrayList<>(before.bonusJobs());
-		if (!bonusJobs.contains(job.key())) {
-			bonusJobs.add(job.key());
-		}
+		Set<String> bonusJobs = new LinkedHashSet<>(before.bonusJobs());
+		bonusJobs.add(job.key());
 		player.setAttached(ATTACHMENT, new State(job, before.trials(), List.copyOf(bonusJobs)));
 		RpgAttributes.refresh(player);
 		StellaRpg.LOGGER.info("{} chose the job {}", player.getGameProfile().name(), job.key());
+		return true;
+	}
+
+	/** Changes an assigned job from level 100, preserving trials and deduplicating bonusJobs without granting starter kits. */
+	public static boolean changeJob(final ServerPlayer player, final Job job) {
+		if (job == null || job == Job.NONE || player.experienceLevel < CHANGE_MIN_LEVEL) {
+			return false;
+		}
+		State before = state(player);
+		if (before.job() == Job.NONE || before.job() == job) {
+			return false;
+		}
+		Set<String> bonusJobs = new LinkedHashSet<>(before.bonusJobs());
+		bonusJobs.add(job.key());
+		player.setAttached(ATTACHMENT, new State(job, before.trials(), List.copyOf(bonusJobs)));
+		RpgAttributes.refresh(player);
+		StellaRpg.LOGGER.info("{} changed job from {} to {}", player.getGameProfile().name(), before.job().key(), job.key());
 		return true;
 	}
 
@@ -161,9 +183,10 @@ public final class Jobs implements StatBonuses.Provider {
 		BiFunction<ServerPlayer, Integer, Boolean> grantTrial = (player, level) -> level != null && grantTrial(player, level);
 		Function<ServerPlayer, Set<Integer>> trialsDone = Jobs::trialsDone;
 		Function<ServerPlayer, String> innate = player -> of(player).innate().key();
+		Function<ServerPlayer, Double> innateMultiplier = JobInnates::effectivenessMultiplier;
 		return Map.of(
 			"get", get, "choose", choose, "grantItems", grantItems, "grantTrial", grantTrial, "trialsDone", trialsDone,
-			"innate", innate
+			"innate", innate, "innateMultiplier", innateMultiplier
 		);
 	}
 }

@@ -87,9 +87,11 @@ public final class JobItems {
 	private static final RpgCombat.Roller FAIR = (attacker, random, chance) -> chance > 0.0 && random.nextDouble() < chance;
 	private static volatile RpgCombat.Roller roller = FAIR;
 
-	/** The healer of this game tick, so the garbs perks reach the target of the heal that follows. */
-	private static ServerPlayer healer;
-	private static long healerTick = -1L;
+	/** One-shot pending heal attribution for 2-arg spell/skill heal callers that invoke vanilla {@code heal()}. */
+	private static final ThreadLocal<PendingHeal> PENDING_HEAL = new ThreadLocal<>();
+
+	private record PendingHeal(ServerPlayer caster, long tick, double amount) {
+	}
 
 	private JobItems() {
 	}
@@ -193,24 +195,59 @@ public final class JobItems {
 		return 1.0 - JobPerks.garbsUndeadReduction(refine);
 	}
 
-	/** The factor on the healing a wearer of the garbs does. Also marks the healer for the target perks. */
+	/** The factor on the healing a wearer of the garbs does. */
 	public static double healingFactor(final LivingEntity healerEntity) {
 		int refine = garbs(healerEntity);
 		if (refine < 0) {
+			PENDING_HEAL.remove();
 			return 1.0;
-		}
-		if (healerEntity instanceof ServerPlayer player && (JobPerks.garbsCleanse(refine) || JobPerks.garbsRegeneration(refine))) {
-			healer = player;
-			healerTick = player.level().getGameTime();
 		}
 		return 1.0 + JobPerks.garbsHealing(refine);
 	}
 
-	/** Runs when an entity heals. A heal in the tick of a garbs healer, near that healer, gets the target perks. */
-	public static void onHeal(final LivingEntity target) {
-		ServerPlayer source = healer;
-		if (source == null || healerTick != target.level().getGameTime() || source.level() != target.level()
-			|| source.distanceToSqr(target) > HEALER_RANGE_SQR) {
+	/** Records a one-shot pending heal for 2-arg heal callers that follow up with vanilla {@code target.heal(amount)}. */
+	public static void rememberPendingHeal(final LivingEntity caster, final double amount) {
+		if (caster instanceof ServerPlayer player && amount > 0.0 && Double.isFinite(amount)) {
+			int refine = garbs(player);
+			if (refine >= 0 && (JobPerks.garbsCleanse(refine) || JobPerks.garbsRegeneration(refine))) {
+				PENDING_HEAL.set(new PendingHeal(player, player.level().getGameTime(), amount));
+				return;
+			}
+		}
+		PENDING_HEAL.remove();
+	}
+
+	/** Consumes a matching one-shot pending heal when vanilla {@code LivingEntity.heal(float)} runs. */
+	public static void onHeal(final LivingEntity target, final float amount) {
+		PendingHeal pending = PENDING_HEAL.get();
+		if (pending == null) {
+			return;
+		}
+		PENDING_HEAL.remove();
+		if (pending.tick() != target.level().getGameTime()) {
+			return;
+		}
+		if (amount < pending.amount() * 0.25 || amount > pending.amount() * 4.0) {
+			return;
+		}
+		applyHealPerks(pending.caster(), target);
+	}
+
+	/** Heals the target on behalf of the caster and applies garbs perks only within that heal. */
+	public static double healTarget(final LivingEntity caster, final LivingEntity target, final double amount) {
+		PENDING_HEAL.remove();
+		if (target == null || !target.isAlive() || amount <= 0.0 || !Double.isFinite(amount)) {
+			return 0.0;
+		}
+		target.heal((float) amount);
+		applyHealPerks(caster, target);
+		return amount;
+	}
+
+	/** Applies the garbs cleanse and regeneration perks for an explicit caster-to-target heal. */
+	public static void applyHealPerks(final LivingEntity caster, final LivingEntity target) {
+		if (!(caster instanceof ServerPlayer source) || target == null || !target.isAlive()
+			|| source.level() != target.level() || source.distanceToSqr(target) > HEALER_RANGE_SQR) {
 			return;
 		}
 		int refine = garbs(source);

@@ -4,6 +4,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.stella.rpg.job.Job;
+import com.stella.rpg.job.Jobs;
 import com.stella.rpg.net.RpgNet;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,6 +38,13 @@ public final class RpgCommand {
 			.then(Commands.literal("dmgcounter")
 				.then(Commands.literal("on").executes(command -> damageLog(command, true)))
 				.then(Commands.literal("off").executes(command -> damageLog(command, false)))));
+		dispatcher.register(Commands.literal("rpg")
+			.then(Commands.literal("job")
+				.then(Commands.literal("change")
+					.then(Commands.argument("job", StringArgumentType.word())
+						.suggests((command, builder) -> SharedSuggestionProvider.suggest(
+							Arrays.stream(Job.values()).filter(job -> job != Job.NONE).map(Job::key), builder))
+						.executes(RpgCommand::changeJob)))));
 	}
 
 	public static String statusLine(final ServerPlayer player, final Stat stat) {
@@ -62,11 +71,15 @@ public final class RpgCommand {
 	}
 
 	public static String message(final StatPoints.Result result) {
+		return message(result, StatPoints.RESPEC_EMERALDS);
+	}
+
+	public static String message(final StatPoints.Result result, final int respecCost) {
 		return switch (result) {
 			case OK -> "Done.";
 			case NOT_ENOUGH_POINTS -> "Not enough unspent points.";
 			case ABOVE_CEILING -> "A stat cannot go above " + StatSheet.CEILING + ".";
-			case NOT_ENOUGH_EMERALDS -> "A respec needs " + StatPoints.RESPEC_EMERALDS + " emeralds.";
+			case NOT_ENOUGH_EMERALDS -> "A respec needs " + respecCost + " emeralds.";
 			case NOTHING_TO_RESET -> "No points are allocated.";
 			case INVALID_AMOUNT -> "The amount must be at least 1.";
 			case INVALID_STAT -> "Unknown stat.";
@@ -123,14 +136,50 @@ public final class RpgCommand {
 		if (player == null) {
 			return 0;
 		}
+		int cost = StatPoints.respecCost(player);
 		StatPoints.Result result = StatPoints.respec(player);
 		if (result != StatPoints.Result.OK) {
-			command.getSource().sendFailure(Component.literal(message(result)));
+			command.getSource().sendFailure(Component.literal(message(result, cost)));
 			return 0;
 		}
 		RpgNet.sync(player);
 		command.getSource().sendSuccess(
-			() -> Component.literal("Respec done. Cost: " + StatPoints.RESPEC_EMERALDS + " emeralds."), false);
+			() -> Component.literal("Respec done. Cost: " + cost + " emeralds."), false);
+		return 1;
+	}
+
+	private static int changeJob(final CommandContext<CommandSourceStack> command) {
+		ServerPlayer player = player(command);
+		if (player == null) {
+			return 0;
+		}
+		String key = StringArgumentType.getString(command, "job");
+		Job target = Job.byKey(key).orElse(null);
+		if (target == null || target == Job.NONE) {
+			command.getSource().sendFailure(Component.literal("Unknown job: " + key));
+			return 0;
+		}
+		Job current = Jobs.of(player);
+		if (current == Job.NONE) {
+			command.getSource().sendFailure(Component.literal("You must choose a job before changing jobs."));
+			return 0;
+		}
+		if (current == target) {
+			command.getSource().sendFailure(Component.literal("You are already a " + target.key() + "."));
+			return 0;
+		}
+		if (player.experienceLevel < Jobs.CHANGE_MIN_LEVEL) {
+			command.getSource().sendFailure(
+				Component.literal("Changing jobs requires RPG level " + Jobs.CHANGE_MIN_LEVEL + "."));
+			return 0;
+		}
+		if (!Jobs.changeJob(player, target)) {
+			command.getSource().sendFailure(Component.literal("Could not change job to " + target.key() + "."));
+			return 0;
+		}
+		RpgNet.sync(player);
+		command.getSource().sendSuccess(
+			() -> Component.literal("Changed job from " + current.key() + " to " + target.key() + "."), false);
 		return 1;
 	}
 

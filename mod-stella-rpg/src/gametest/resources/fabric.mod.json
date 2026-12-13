@@ -97,7 +97,8 @@
 			"com.stella.rpg.ArcaneWardGameTest",
 			"com.stella.rpg.SanctuaryGameTest",
 			"com.stella.rpg.CooldownReductionGameTest",
-			"com.stella.rpg.StatStaffGameTest"
+			"com.stella.rpg.StatStaffGameTest",
+			"com.stella.rpg.TrackOneIntegrationGameTest"
 		]
 	},
 	"depends": {
