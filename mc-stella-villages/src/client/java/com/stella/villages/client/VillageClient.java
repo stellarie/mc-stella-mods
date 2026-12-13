@@ -9,6 +9,7 @@ public final class VillageClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		BossTelegraphRenderer.register();
 		LOGGER.info("mc-stella-villages client initialized");
 	}
 }

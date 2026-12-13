@@ -2,6 +2,7 @@ package com.stella.villages.mission;
 
 import com.stella.villages.McStellaVillages;
 import com.stella.villages.data.VillageWorldData;
+import com.stella.villages.network.BossTelegraphPayload;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -38,6 +39,9 @@ public final class NemesisEnrage {
 		if (!NemesisState.startEnrageWarning(nemesis, WARNING_TICKS)) {
 			return false;
 		}
+		BossTelegraphPayload.sendToNearby(
+			level, nemesis.position(), 3.2F, 0xFF3322, WARNING_TICKS, nemesis.getId()
+		);
 		level.playSound(null, nemesis.getX(), nemesis.getY(), nemesis.getZ(),
 			SoundEvents.RAVAGER_ROAR, SoundSource.HOSTILE, 1.2F, 0.85F);
 		level.sendParticles(ParticleTypes.ANGRY_VILLAGER,

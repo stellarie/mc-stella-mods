@@ -5,6 +5,7 @@ import com.stella.villages.McStellaVillages;
 import com.stella.villages.data.VillageWorldData;
 import com.stella.villages.data.VillageWorldData.MissionKind;
 import com.stella.villages.data.VillageWorldData.MissionRecord;
+import com.stella.villages.network.BossTelegraphPayload;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -126,6 +127,9 @@ public final class SlayerChoreography {
 			return;
 		}
 		transition(runtime, Phase.SQUASH);
+		BossTelegraphPayload.sendToNearby(
+			level, boss.position(), (float) SHOCKWAVE_RADIUS * 0.85F, 0xE89B3C, SQUASH_TICKS, boss.getId()
+		);
 		level.playSound(null, boss.getX(), boss.getY(), boss.getZ(), SoundEvents.SLIME_SQUISH, SoundSource.HOSTILE, 1.1F, 0.7F);
 		level.sendParticles(ParticleTypes.ITEM_SLIME, boss.getX(), boss.getY() + 0.25, boss.getZ(), 10, 0.45, 0.15, 0.45, 0.05);
 	}
@@ -143,6 +147,9 @@ public final class SlayerChoreography {
 			boss.needsSync = true;
 			level.playSound(null, boss.getX(), boss.getY(), boss.getZ(), SoundEvents.SLIME_JUMP, SoundSource.HOSTILE, 1.2F, 0.85F);
 			level.sendParticles(ParticleTypes.CLOUD, boss.getX(), boss.getY() + 0.2, boss.getZ(), 8, 0.35, 0.1, 0.35, 0.05);
+			BossTelegraphPayload.sendToNearby(
+				level, boss.position(), (float) SHOCKWAVE_RADIUS, 0xFF4438, 22, boss.getId()
+			);
 			transition(runtime, Phase.LEAP);
 		}
 	}
@@ -288,6 +295,7 @@ public final class SlayerChoreography {
 			}
 		}
 		SlayerState.markSplit(boss, spawnedIds);
+		BossTelegraphPayload.sendToNearby(level, boss.position(), 3.5F, 0xE03030, 20);
 		level.playSound(null, boss.getX(), boss.getY(), boss.getZ(), SoundEvents.SLIME_SQUISH, SoundSource.HOSTILE, 1.3F, 0.9F);
 		level.sendParticles(ParticleTypes.ITEM_SLIME, boss.getX(), boss.getY() + 0.5, boss.getZ(), 20, 0.8, 0.4, 0.8, 0.1);
 		McStellaVillages.LOGGER.info(
