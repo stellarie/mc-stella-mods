@@ -7,6 +7,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /**
  * What a tower mob pays for its floor: its drops come a thousandth more often per floor, and its experience
@@ -15,6 +16,8 @@ import net.minecraft.world.item.ItemStack;
 public final class TowerRewards {
 	public static final double DROPS_PER_FLOOR = 0.001;
 	public static final double EXPERIENCE_PER_FLOOR = 0.01;
+	public static final int MOB_EMERALDS_MIN = 6;
+	public static final int MOB_EMERALDS_MAX = 8;
 
 	private TowerRewards() {
 	}
@@ -27,6 +30,8 @@ public final class TowerRewards {
 				TowerMobs.State state = TowerMobs.stateOf(mob);
 				if (state != null) {
 					scale(drops, dropFactor(state.floor()), context.getRandom());
+					int emeralds = MOB_EMERALDS_MIN + mob.getRandom().nextInt(MOB_EMERALDS_MAX - MOB_EMERALDS_MIN + 1);
+					drops.add(new ItemStack(Items.EMERALD, emeralds));
 				}
 			}
 		});
