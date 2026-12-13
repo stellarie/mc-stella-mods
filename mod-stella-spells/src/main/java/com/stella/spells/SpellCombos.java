@@ -89,6 +89,11 @@ public final class SpellCombos {
 		CRUSHING_VERDICT, IRON_BULWARK, PINNING_VOLLEY, HAWKEYE_FOCUS, SACRED_JUDGMENT, RADIANT_BLESSING
 	);
 
+	private static final int COMBO_VFX_COLOR = 0xFFD86B;
+	private static final float COMBO_FLARE_RADIUS = 2.6F;
+	private static final float COMBO_SHOCKWAVE_RADIUS = 3.0F;
+	private static final int COMBO_VFX_TICKS = 16;
+
 	private SpellCombos() {
 	}
 
@@ -135,13 +140,24 @@ public final class SpellCombos {
 			LivingEntity struck = land(caster, combo, target, point, modifiers);
 			recorder.landed(caster, combo, struck);
 			caster.sendSystemMessage(
-				Component.translatable("spellbook." + Spellbooks.MOD_ID + ".combo.activated", combo.displayName()).withStyle(ChatFormatting.LIGHT_PURPLE),
+				Component.literal("✦ Elemental Combo! ")
+					.withStyle(ChatFormatting.GOLD)
+					.append(combo.displayName().copy().withStyle(ChatFormatting.LIGHT_PURPLE)),
 				true
 			);
 			ServerLevel level = caster.level();
 			Vec3 at = struck.position().add(0.0, struck.getBbHeight() / 2.0, 0.0);
+			int seed = level.getRandom().nextInt();
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_FLARE, "combo_overdrive",
+				at, at, COMBO_FLARE_RADIUS, COMBO_VFX_COLOR, COMBO_VFX_TICKS, seed
+			);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "combo_overdrive",
+				at, at, COMBO_SHOCKWAVE_RADIUS, COMBO_VFX_COLOR, COMBO_VFX_TICKS, seed ^ 0x5F3759DF
+			);
 			level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, at.x, at.y, at.z, 30, 0.5, 0.6, 0.5, 0.3);
-			level.playSound(null, struck.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 1.0F, 1.2F);
+			level.playSound(null, struck.blockPosition(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 1.0F, 1.4F);
 			Spellbooks.LOGGER.info("[SPELL] combo={} caster={} target={}", combo.name(), caster.getUUID(), struck.getUUID());
 		} finally {
 			ACTIVATING.set(Boolean.FALSE);

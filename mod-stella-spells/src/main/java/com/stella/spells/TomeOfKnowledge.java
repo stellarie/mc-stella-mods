@@ -10,18 +10,22 @@ import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Unit;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,6 +36,8 @@ public final class TomeOfKnowledge extends Item {
 	private static final String JOBS_SHARE = "mod-stella-rpg:jobs";
 	private static final int CHECK_INTERVAL_TICKS = 20;
 	private static final int LEVELS_PER_TOME = 10;
+	private static final double AWAKENED_JACKPOT_CHANCE = 0.10;
+	private static final int JACKPOT_VFX_COLOR = 0xFFD86B;
 
 	public static final AttachmentType<Integer> MILESTONE = AttachmentRegistry.create(
 		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "tome_milestone"),
@@ -112,16 +118,47 @@ public final class TomeOfKnowledge extends Item {
 		}
 
 		ItemStack reward = new ItemStack(chosen);
+		boolean jackpot = serverPlayer.getRandom().nextDouble() < AWAKENED_JACKPOT_CHANCE;
+		if (jackpot) {
+			reward.set(Awakening.COUNT, Awakening.threshold(reward));
+			reward.set(Awakening.AWAKENED, Unit.INSTANCE);
+			reward.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+		}
 		giveOrDrop(serverPlayer, reward);
-		serverPlayer.level().playSound(
-			null, serverPlayer.getX(), serverPlayer.getY(), serverPlayer.getZ(),
-			SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.9F, 1.1F
-		);
-		serverPlayer.sendSystemMessage(
-			Component.literal("The Tome of Knowledge reveals: ")
-				.withStyle(ChatFormatting.AQUA)
-				.append(reward.getHoverName().copy().withStyle(ChatFormatting.GOLD))
-		);
+		if (jackpot) {
+			ServerLevel serverLevel = serverPlayer.level();
+			Vec3 base = serverPlayer.position();
+			Vec3 center = base.add(0.0, serverPlayer.getBbHeight() * 0.5, 0.0);
+			int seed = serverPlayer.getRandom().nextInt();
+			SpellEffectPayload.sendToNearby(
+				serverLevel, SpellEffectPayload.KIND_PILLAR, "tome_jackpot",
+				base, base.add(0.0, 5.5, 0.0), 1.4F, JACKPOT_VFX_COLOR, 22, seed
+			);
+			SpellEffectPayload.sendToNearby(
+				serverLevel, SpellEffectPayload.KIND_FLARE, "tome_jackpot",
+				center, center, 2.4F, JACKPOT_VFX_COLOR, 18, seed ^ 0x5F3759DF
+			);
+			serverLevel.playSound(
+				null, serverPlayer.getX(), serverPlayer.getY(), serverPlayer.getZ(),
+				SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F
+			);
+			serverPlayer.sendSystemMessage(
+				Component.literal("✦ Astral Jackpot! The Tome revealed an Awakened ")
+					.withStyle(ChatFormatting.GOLD)
+					.append(reward.getHoverName().copy().withStyle(ChatFormatting.LIGHT_PURPLE))
+					.append(Component.literal("!").withStyle(ChatFormatting.GOLD))
+			);
+		} else {
+			serverPlayer.level().playSound(
+				null, serverPlayer.getX(), serverPlayer.getY(), serverPlayer.getZ(),
+				SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.9F, 1.1F
+			);
+			serverPlayer.sendSystemMessage(
+				Component.literal("The Tome of Knowledge reveals: ")
+					.withStyle(ChatFormatting.AQUA)
+					.append(reward.getHoverName().copy().withStyle(ChatFormatting.GOLD))
+			);
+		}
 		return InteractionResult.SUCCESS;
 	}
 
