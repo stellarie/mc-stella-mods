@@ -87,6 +87,11 @@ public final class ArcaneWard {
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			if (player.isAlive() && !player.isSpectator() && JobInnates.has(player, Innate.ARCANE_WARD)) {
 				tick(player, STATES.computeIfAbsent(player.getUUID(), id -> new State()));
+			} else {
+				State removed = STATES.remove(player.getUUID());
+				if (removed != null && removed.held) {
+					WardVisualPayload.sendToNearby(player.level(), player, false, false);
+				}
 			}
 		}
 		if (server.getTickCount() % PRUNE_TICKS == 0) {
@@ -100,9 +105,12 @@ public final class ArcaneWard {
 		} else if (state.sinceHit < REFILL_TICKS) {
 			state.sinceHit++;
 		}
+		boolean wasHeld = state.held;
+		boolean broke = false;
 		float absorption = player.getAbsorptionAmount();
 		if (state.held && absorption <= EMPTY && state.hit) {
 			burst(player);
+			broke = true;
 		}
 		state.hit = false;
 		float capacity = capacity(player);
@@ -110,21 +118,26 @@ public final class ArcaneWard {
 			player.setAbsorptionAmount(capacity);
 			absorption = player.getAbsorptionAmount();
 			renderHexWard(player.level(), player.position(), state.age * RING_TURN);
+			WardVisualPayload.sendToNearby(player.level(), player, true, false);
 			StellaRpg.LOGGER.info("[BEHAVIOR] mod={} event=arcane_ward_refill owner={} shield={}", StellaRpg.MOD_ID, player.getUUID(), absorption);
 		}
 		state.held = absorption > EMPTY;
 		if (state.held && state.age % RING_TICKS == 0) {
 			renderHexWard(player.level(), player.position(), state.age * RING_TURN);
+			WardVisualPayload.sendToNearby(player.level(), player, true, false);
+		} else if (wasHeld && !state.held && !broke) {
+			WardVisualPayload.sendToNearby(player.level(), player, false, false);
 		}
 		state.age++;
 	}
 
 	private static void burst(final ServerPlayer player) {
+		ServerLevel level = player.level();
 		double matk = matk(player);
 		if (matk <= 0.0) {
+			WardVisualPayload.sendToNearby(level, player, false, true);
 			return;
 		}
-		ServerLevel level = player.level();
 		double damage = matk * BURST_SHARE * player.getMaxHealth();
 		int hurt = 0;
 		for (LivingEntity target : InnateTargets.around(player, BURST_RADIUS)) {
@@ -133,6 +146,7 @@ public final class ArcaneWard {
 			}
 		}
 		renderShatterNova(level, player);
+		WardVisualPayload.sendToNearby(level, player, false, true);
 		level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.8F, 1.4F);
 		StellaRpg.LOGGER.info("[BEHAVIOR] mod={} event=arcane_ward_break owner={} matk={} hurt={}", StellaRpg.MOD_ID, player.getUUID(), matk, hurt);
 	}
