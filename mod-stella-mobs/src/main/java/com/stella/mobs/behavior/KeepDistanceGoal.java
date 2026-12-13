@@ -31,17 +31,19 @@ import org.jspecify.annotations.Nullable;
  * mob's own ticks.
  */
 public class KeepDistanceGoal<T extends PathfinderMob> extends Goal {
-	public static final int WINDOW_TICKS = 60;
-	/** KITE: move 30 ticks, then rest 30. */
-	public static final int KITE_WINDOW_TICKS = 30;
-	public static final int KITE_REST_TICKS = 30;
-	/** Longer than one bow draw, so a shot fits in. */
-	public static final int REST_TICKS = 40;
+	public static final int WINDOW_TICKS = 20;
+	/** KITE: move 15 ticks, then rest 60 so ranged units spend most of their time firing. */
+	public static final int KITE_WINDOW_TICKS = 15;
+	public static final int KITE_REST_TICKS = 60;
+	/** Longer than multiple bow draws, so ranged units stay aggressive after repositioning. */
+	public static final int REST_TICKS = 80;
 	public static final int CORNERED_REST_TICKS = 60;
 	public static final int PROGRESS_TICKS = 20;
 	public static final double PROGRESS_BLOCKS = 0.5;
 	/** A kiting retreat walks this far, then stops to shoot. */
 	public static final double STEP_BLOCKS = 3.0;
+	/** Inside this melee range, ranged units stand their ground and shoot instead of endlessly backing away. */
+	public static final double STAND_GROUND_DISTANCE = 4.0;
 	/** Covers the weapon goal's restart before its draw. */
 	public static final int SHOT_MARGIN_TICKS = 8;
 
@@ -95,7 +97,7 @@ public class KeepDistanceGoal<T extends PathfinderMob> extends Goal {
 
 		double distance = this.mob.distanceTo(target);
 
-		if (distance < StanceBands.near(this.mob, state.getNearDistance())) {
+		if (distance >= STAND_GROUND_DISTANCE && distance < StanceBands.near(this.mob, state.getNearDistance())) {
 			this.retreating = true;
 			return true;
 		}
@@ -132,7 +134,8 @@ public class KeepDistanceGoal<T extends PathfinderMob> extends Goal {
 		}
 
 		if (this.retreating) {
-			if (this.mob.distanceTo(target) >= StanceBands.near(this.mob, state.getNearDistance())) {
+			double distance = this.mob.distanceTo(target);
+			if (distance < STAND_GROUND_DISTANCE || distance >= StanceBands.near(this.mob, state.getNearDistance())) {
 				return false;
 			}
 
@@ -169,7 +172,7 @@ public class KeepDistanceGoal<T extends PathfinderMob> extends Goal {
 		}
 	}
 
-	/** No rest when the goal reached its band. */
+	/** Always rest after a retreat so ranged units spend most of their time firing. */
 	private int restTicks() {
 		if (this.cornered) {
 			return CORNERED_REST_TICKS;
@@ -179,7 +182,7 @@ public class KeepDistanceGoal<T extends PathfinderMob> extends Goal {
 			return this.shotRestTicks();
 		}
 
-		if (this.ticksRunning < this.windowTicks()) {
+		if (!this.retreating && this.ticksRunning < this.windowTicks()) {
 			return 0;
 		}
 
