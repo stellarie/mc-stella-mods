@@ -134,6 +134,9 @@ public final class MoreSpells {
 		for (Mob mob : struck) {
 			hurt(caster, mob, RpgBridge.damage(caster, ICE_LANCE_DAMAGE, modifiers.powerMultiplier()));
 			freeze(mob, SpellNumbers.ICE_LANCE.controlTicks(mob, SpellNumbers.ICE_LANCE.durationTicks(modifiers)));
+			if (mob != target) {
+				SpellVisuals.crystallineImpactRays(level, caster, mob.getBoundingBox().getCenter(), 6, 0x74D7FF);
+			}
 		}
 		int puffs = 0;
 		double length = from.distanceTo(to);

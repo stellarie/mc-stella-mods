@@ -95,10 +95,19 @@ public final class ArcherSkills {
 	static final float PIERCING_STEP = 0.25F;
 	/** Every archer skill reaches this far, in blocks, and no further. */
 	static final int SKILL_RANGE_BLOCKS = 24;
-	/** Arrow Shower: how many arrows it looses, over how many ticks, and what the cast costs in arrows. */
-	static final int ARROW_SHOWER_ARROWS = 64;
-	static final int AWAKENED_ARROW_SHOWER_ARROWS = 128;
-	static final int ARROW_SHOWER_TICKS = 80;
+	/** Seraph's Volley (arrow_rain): 3 volleys of 9 arrows at ticks 0, 5, 10; awakened adds a 4th volley of 12 at tick 15. */
+	static final int SERAPH_VOLLEY_COUNT = 3;
+	static final int SERAPH_VOLLEY_ARROWS = 9;
+	static final int SERAPH_AWAKENED_VOLLEY_ARROWS = 12;
+	static final int SERAPH_VOLLEY_INTERVAL_TICKS = 5;
+	static final double SERAPH_CONE_DEGREES = 60.0;
+	static final double SERAPH_RANGE_BLOCKS = 16.0;
+	static final float SERAPH_VOLLEY_ATK_FACTOR = 0.70F;
+	static final float SERAPH_AWAKENED_VOLLEY_ATK_FACTOR = 1.00F;
+	static final double SERAPH_THIRD_VOLLEY_KNOCKBACK = 1.5;
+	static final int ARROW_SHOWER_ARROWS = SERAPH_VOLLEY_COUNT * SERAPH_VOLLEY_ARROWS;
+	static final int AWAKENED_ARROW_SHOWER_ARROWS = ARROW_SHOWER_ARROWS + SERAPH_AWAKENED_VOLLEY_ARROWS;
+	static final int ARROW_SHOWER_TICKS = SERAPH_VOLLEY_INTERVAL_TICKS * SERAPH_VOLLEY_COUNT;
 	static final int ARROW_SHOWER_COST = 4;
 	/** The side, in blocks, of the square around the aimed point that the arrows come down on, and their loosing speed. */
 	static final double ARROW_SHOWER_SIDE = 3.0;
@@ -109,11 +118,15 @@ public final class ArcherSkills {
 	static final String RPG_FIXED_HIT_TAG = "mod-stella-rpg.fixed_hit";
 	/** The damage a shower arrow deals, in health points. It replaces the damage the arrow itself would deal. */
 	private static final AttachmentType<Float> SHOWER_DAMAGE = AttachmentRegistry.create(SpellStatus.id("arrow_shower_damage"));
+	/** The volley key an arrow belongs to, so each victim is hit at most once per volley. */
+	private static final AttachmentType<String> SHOWER_VOLLEY = AttachmentRegistry.create(SpellStatus.id("arrow_shower_volley"));
 	/** The speed of an arrow from a fully drawn bow, and from a loaded crossbow: the plain damage of a shower arrow. */
 	private static final double FULL_DRAW_SPEED = 3.0;
 	private static final double CROSSBOW_ARROW_SPEED = 3.15;
 	/** Marks an arrow the shower loosed, so the damage seam and the friendly-fire rule can find it. */
 	static final String SHOWER_TAG = Spellbooks.MOD_ID + ".arrow_shower";
+	/** Marks an arrow from Seraph's Volley 3rd volley, which applies a 1.5-block knockback. */
+	static final String SHOWER_VOLLEY_3_TAG = Spellbooks.MOD_ID + ".arrow_shower_v3";
 	/** Where an arrow leaves: behind the caster, to one side, at shoulder height. All in blocks. */
 	static final double SHOWER_BEHIND_MIN = 1.0;
 	static final double SHOWER_BEHIND_MAX = 2.0;
@@ -203,6 +216,8 @@ public final class ArcherSkills {
 	private static final Map<UUID, List<UUID>> SHOWER_ARROWS = new ConcurrentHashMap<>();
 	/** Where those arrows left, in the same order. The test seam for the volley's shape. */
 	private static final Map<UUID, List<Vec3>> SHOWER_ORIGINS = new ConcurrentHashMap<>();
+	/** Victims already hit by each Seraph's Volley wave, so each victim takes at most one hit per volley. */
+	private static final Map<String, java.util.Set<UUID>> VOLLEY_HITS = new ConcurrentHashMap<>();
 	/** The server tick a player last struck a blow of their own, which holds the idle falcon back. */
 	private static final Map<UUID, Integer> LAST_BLOW = new ConcurrentHashMap<>();
 	/** The server tick the idle falcon may next attack a player's foe. */
@@ -243,6 +258,7 @@ public final class ArcherSkills {
 		SHOWERS.clear();
 		SHOWER_ARROWS.clear();
 		SHOWER_ORIGINS.clear();
+		VOLLEY_HITS.clear();
 		LAST_BLOW.clear();
 		PARROT_READY.clear();
 		PULSES_RUN.clear();
@@ -263,6 +279,7 @@ public final class ArcherSkills {
 		SHOWERS.remove(caster.getUUID());
 		SHOWER_ARROWS.remove(caster.getUUID());
 		SHOWER_ORIGINS.remove(caster.getUUID());
+		VOLLEY_HITS.keySet().removeIf(key -> key.startsWith(caster.getUUID() + ":"));
 		LAST_BLOW.remove(caster.getUUID());
 		PARROT_READY.remove(caster.getUUID());
 		PULSES_RUN.remove(caster.getUUID());
@@ -608,8 +625,14 @@ public final class ArcherSkills {
 			|| !(projectile.getOwner() instanceof ServerPlayer shooter) || !(victim.level() instanceof ServerLevel level)) {
 			return;
 		}
-		if (projectile.entityTags().contains(SHOWER_TAG)) {
-			victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, SHOWER_SLOW_TICKS, SHOWER_SLOW_AMPLIFIER), shooter);
+		if (projectile.entityTags().contains(SHOWER_VOLLEY_3_TAG)) {
+			Vec3 away = victim.position().subtract(shooter.position());
+			Vec3 horizontal = new Vec3(away.x, 0.0, away.z);
+			if (horizontal.lengthSqr() > 1.0E-6) {
+				horizontal = horizontal.normalize();
+				Vec3 push = horizontal.scale(0.55 * SERAPH_THIRD_VOLLEY_KNOCKBACK);
+				victim.push(push.x, 0.25, push.z);
+			}
 		}
 		Shot shot = SPENT.remove(shooter.getUUID());
 		if (shot == null) {
@@ -668,11 +691,10 @@ public final class ArcherSkills {
 	}
 
 	/**
-	 * Arrow Shower: real arrows leave from behind the caster, left and right in turn, and fly a low arc past it onto
-	 * a square {@link #ARROW_SHOWER_SIDE} blocks wide around the ground it looks at. The cast costs {@link #ARROW_SHOWER_COST}
-	 * arrows, from the quiver first and then the pack, and each spent arrow lends its kind to its share of the
-	 * shower. An imbued cast and a Spectral Quiver pay nothing. A caster who cannot pay casts nothing. Each arrow
-	 * deals the caster's average ranged roll when the RPG mod gives one, and slows the foe it hits.
+	 * Seraph's Volley (arrow_rain): mobile 60-degree forward cone with 16-block range and no self-root.
+	 * Fires 3 volleys of 9 arrows at ticks 0, 5, and 10 (70% ranged ATK per volley, hitting each victim at most
+	 * once per volley) with a 1.5-block knockback on the 3rd volley. Awakened unfolds into a 4-wing astral halo
+	 * firing a converging 4th volley of 12 arrows at 100% ranged ATK at tick 15.
 	 */
 	static boolean applyArrowRain(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
@@ -684,16 +706,20 @@ public final class ArcherSkills {
 		if (ammo == null) {
 			return false;
 		}
-		int count = modifiers.awakened() ? AWAKENED_ARROW_SHOWER_ARROWS : ARROW_SHOWER_ARROWS;
+		boolean awakened = modifiers.awakened();
+		int totalVolleys = awakened ? SERAPH_VOLLEY_COUNT + 1 : SERAPH_VOLLEY_COUNT;
+		int count = awakened ? AWAKENED_ARROW_SHOWER_ARROWS : ARROW_SHOWER_ARROWS;
 		RandomSource random = showerRandom != null ? showerRandom : caster.getRandom();
-		Shower shower = new Shower(showerSpots(point, count, random), ammo, weaponOf(caster), clock, averageRoll(caster), random);
+		String castPrefix = caster.getUUID() + ":" + clock + ":";
+		VOLLEY_HITS.keySet().removeIf(key -> key.startsWith(caster.getUUID() + ":"));
+		Shower shower = new Shower(ammo, weaponOf(caster), clock, averageRoll(caster), random, awakened, totalVolleys, castPrefix);
 		SHOWERS.put(caster.getUUID(), shower);
 		SHOWER_ARROWS.put(caster.getUUID(), new ArrayList<>());
 		SHOWER_ORIGINS.put(caster.getUUID(), new ArrayList<>());
 		ArcherVisuals.note(caster, ammo.get(0));
 		loosenDue(caster, shower, clock);
-		Spellbooks.LOGGER.info("[SPELL] event=ARROW_SHOWER caster={} arrows={} ticks={} cost={} damage={} at={} awakened={}",
-			caster.getUUID(), count, ARROW_SHOWER_TICKS, ammo.size(), shower.damage, point, modifiers.awakened());
+		Spellbooks.LOGGER.info("[SPELL] event=ARROW_SHOWER caster={} arrows={} volleys={} cost={} damage={} at={} awakened={}",
+			caster.getUUID(), count, totalVolleys, ammo.size(), shower.damage, point, awakened);
 		return true;
 	}
 
@@ -859,28 +885,86 @@ public final class ArcherSkills {
 		return arrow;
 	}
 
-	// Looses every arrow whose time has come: arrow k leaves at tick k times the shower's length over its size.
+	// Looses every due Seraph's Volley wave at ticks 0, 5, 10 (and 15 when awakened).
 	private static void loosenDue(final ServerPlayer caster, final Shower shower, final int now) {
-		int size = shower.spots.size();
-		while (shower.loosed < size && now - shower.startedAt >= (long) shower.loosed * ARROW_SHOWER_TICKS / size) {
-			Vec3 spot = shower.spots.get(shower.loosed);
-			Vec3 from = showerOrigin(caster, shower.loosed, shower.random);
-			ItemStack ammo = shower.ammo.get(shower.loosed % shower.ammo.size());
-			AbstractArrow arrow = spawnShowerArrow(caster, ammo, shower.weapon, from, showerVelocity(from, spot), shower.damage);
-			SHOWER_ARROWS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(arrow.getUUID());
-			SHOWER_ORIGINS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(from);
-			((ServerLevel) caster.level()).playSound(null, from.x, from.y, from.z, SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.5F,
-				0.8F + caster.getRandom().nextFloat() * 0.5F);
-			shower.loosed++;
+		while (shower.volleysFired < shower.totalVolleys
+			&& now - shower.startedAt >= shower.volleysFired * SERAPH_VOLLEY_INTERVAL_TICKS) {
+			int volleyIndex = shower.volleysFired;
+			boolean isAwakenedFinisher = volleyIndex == SERAPH_VOLLEY_COUNT;
+			int arrowCount = isAwakenedFinisher ? SERAPH_AWAKENED_VOLLEY_ARROWS : SERAPH_VOLLEY_ARROWS;
+			float atkFactor = isAwakenedFinisher ? SERAPH_AWAKENED_VOLLEY_ATK_FACTOR : SERAPH_VOLLEY_ATK_FACTOR;
+			float volleyDamage = Float.isNaN(shower.damage) ? NO_FIXED_DAMAGE : shower.damage * atkFactor;
+			String volleyKey = shower.castPrefix + volleyIndex;
+
+			SpellVisuals.seraphWings((ServerLevel) caster.level(), caster, shower.awakened, volleyIndex);
+
+			double baseYaw = Math.toRadians(caster.getYRot());
+			double halfCone = Math.toRadians(SERAPH_CONE_DEGREES * 0.5);
+			Vec3 eye = caster.getEyePosition();
+			Vec3 convergeTarget = eye.add(caster.getLookAngle().normalize().scale(SERAPH_RANGE_BLOCKS));
+
+			for (int i = 0; i < arrowCount; i++) {
+				double fraction = arrowCount == 1 ? 0.5 : (double) i / (arrowCount - 1);
+				double yawOffset = (fraction - 0.5) * 2.0 * halfCone;
+				Vec3 from = seraphWingOrigin(caster, i, arrowCount, isAwakenedFinisher);
+				Vec3 targetSpot;
+				if (isAwakenedFinisher) {
+					// Converging 4th volley: arrows arc from the 4-wing halo toward a tight forward cone.
+					double tightOffset = yawOffset * 0.35;
+					double yaw = baseYaw + tightOffset;
+					Vec3 dir = new Vec3(-Math.sin(yaw), Math.clamp(convergeTarget.subtract(eye).normalize().y, -0.35, 0.35), Math.cos(yaw)).normalize();
+					targetSpot = eye.add(dir.scale(SERAPH_RANGE_BLOCKS));
+				} else {
+					double yaw = baseYaw + yawOffset;
+					Vec3 dir = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw));
+					targetSpot = new Vec3(
+						caster.getX() + dir.x * SERAPH_RANGE_BLOCKS,
+						caster.getY() + 0.5,
+						caster.getZ() + dir.z * SERAPH_RANGE_BLOCKS
+					);
+				}
+				ItemStack ammo = shower.ammo.get(shower.loosed % shower.ammo.size());
+				AbstractArrow arrow = spawnShowerArrow(caster, ammo, shower.weapon, from, showerVelocity(from, targetSpot), volleyDamage);
+				((AttachmentTarget) arrow).setAttached(SHOWER_VOLLEY, volleyKey);
+				if (volleyIndex == 2) {
+					arrow.addTag(SHOWER_VOLLEY_3_TAG);
+				}
+				SHOWER_ARROWS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(arrow.getUUID());
+				SHOWER_ORIGINS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(from);
+				shower.loosed++;
+			}
+			((ServerLevel) caster.level()).playSound(null, caster.getX(), caster.getY() + SHOWER_SHOULDER, caster.getZ(),
+				SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.7F, isAwakenedFinisher ? 1.25F : 0.9F + volleyIndex * 0.1F);
+			shower.volleysFired++;
 		}
 	}
 
-	// A shower ends when its last arrow is loosed or its caster is gone; its arrows are taken out of the world when old.
+	// Origin along the twin golden wings (or 4-wing astral halo when awakened) behind the archer's shoulders.
+	private static Vec3 seraphWingOrigin(final ServerPlayer caster, final int index, final int total, final boolean halo) {
+		double yaw = Math.toRadians(caster.getYRot());
+		double forwardX = -Math.sin(yaw);
+		double forwardZ = Math.cos(yaw);
+		double sideSign = index % 2 == 0 ? 1.0 : -1.0;
+		double wingT = (double) (index / 2) / Math.max(1, (total - 1) / 2);
+		double behind = SHOWER_BEHIND_MIN + wingT * (SHOWER_BEHIND_MAX - SHOWER_BEHIND_MIN);
+		double aside = (SHOWER_SIDE_MIN + wingT * (SHOWER_SIDE_MAX - SHOWER_SIDE_MIN) * 1.4) * sideSign;
+		double lift = SHOWER_SHOULDER + Math.sin(wingT * Math.PI) * 0.65 + (halo && index >= total / 2 ? 0.65 : 0.0);
+		Vec3 origin = new Vec3(
+			caster.getX() - forwardX * behind - forwardZ * aside,
+			caster.getY() + lift,
+			caster.getZ() - forwardZ * behind + forwardX * aside
+		);
+		Vec3 eye = caster.getEyePosition();
+		ClipContext clip = new ClipContext(eye, origin, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster);
+		return caster.level().clip(clip).getType() == HitResult.Type.MISS ? origin : eye;
+	}
+
+	// A shower ends when its last volley is loosed or its caster is gone; its arrows are taken out of the world when old.
 	private static void tickShowers(final MinecraftServer server, final int now) {
 		for (Map.Entry<UUID, Shower> entry : List.copyOf(SHOWERS.entrySet())) {
 			ServerPlayer caster = server.getPlayerList().getPlayer(entry.getKey());
 			Shower shower = entry.getValue();
-			if (caster == null || !caster.isAlive() || shower.loosed >= shower.spots.size()) {
+			if (caster == null || !caster.isAlive() || shower.volleysFired >= shower.totalVolleys) {
 				SHOWERS.remove(entry.getKey());
 			} else {
 				loosenDue(caster, shower, now);
@@ -1193,10 +1277,17 @@ public final class ArcherSkills {
 		if (source.getEntity() instanceof ServerPlayer player && victim != player && FALCON_STRIKING.get() == null) {
 			LAST_BLOW.put(player.getUUID(), clock);
 		}
-		// A shower arrow bounces off its own caster and off anyone the skills help.
+		// A shower arrow bounces off its own caster, off anyone the skills help, and off a victim already hit by its volley.
 		if (source.getDirectEntity() instanceof AbstractArrow arrow && arrow.entityTags().contains(SHOWER_TAG)
 			&& arrow.getOwner() instanceof LivingEntity owner) {
-			return victim != owner && !SkillTargeting.isAlly(owner, victim);
+			if (victim == owner || SkillTargeting.isAlly(owner, victim)) {
+				return false;
+			}
+			String volleyKey = ((AttachmentTarget) arrow).getAttached(SHOWER_VOLLEY);
+			if (volleyKey != null && !VOLLEY_HITS.computeIfAbsent(volleyKey, k -> ConcurrentHashMap.newKeySet()).add(victim.getUUID())) {
+				return false;
+			}
+			return true;
 		}
 		return true;
 	}
@@ -1568,26 +1659,31 @@ public final class ArcherSkills {
 	private record Shot(ShotKind kind, SpellModifiers.CastModifiers modifiers, int expiresAt) {
 	}
 
-	/** One running Arrow Shower: where its arrows aim, what they are made of, and how many have left. */
+	/** One running Seraph's Volley: its ammo, damage base, and how many volleys have fired. */
 	private static final class Shower {
-		final List<Vec3> spots;
 		final List<ItemStack> ammo;
 		final ItemStack weapon;
 		final int startedAt;
 		final float damage;
 		final RandomSource random;
+		final boolean awakened;
+		final int totalVolleys;
+		final String castPrefix;
+		int volleysFired;
 		int loosed;
 
 		Shower(
-			final List<Vec3> spots, final List<ItemStack> ammo, final ItemStack weapon, final int startedAt, final float damage,
-			final RandomSource random
+			final List<ItemStack> ammo, final ItemStack weapon, final int startedAt, final float damage,
+			final RandomSource random, final boolean awakened, final int totalVolleys, final String castPrefix
 		) {
-			this.random = random;
-			this.spots = spots;
 			this.ammo = ammo;
 			this.weapon = weapon;
 			this.startedAt = startedAt;
 			this.damage = damage;
+			this.random = random;
+			this.awakened = awakened;
+			this.totalVolleys = totalVolleys;
+			this.castPrefix = castPrefix;
 		}
 	}
 

@@ -466,6 +466,9 @@ public final class SpellCasting {
 			chained.hurt(damage, RpgBridge.damage(caster, numbers.damage(), power) * SpellStatusApi.lightningFactor(chained));
 			SpellVisuals.linkAffected(caster, "static_lash",
 				primary.getBoundingBox().getCenter(), chained.getBoundingBox().getCenter());
+			SpellVisuals.jaggedForkBeam(caster.level(), caster,
+				primary.getBoundingBox().getCenter(), chained.getBoundingBox().getCenter(),
+				SpellVisuals.PALETTE_IVORY, SpellVisuals.PALETTE_VIOLET, 1, caster.level().getRandom());
 		}
 		return true;
 	}
@@ -571,6 +574,7 @@ public final class SpellCasting {
 		// The hit lands after the cast ends, so the book's awakening credit is claimed now and paid on the hit.
 		CastHits.PendingCredit credit = CastHits.deferred(caster);
 		DragonCharge.fall(level, caster, point, () -> {
+			SpellVisuals.dragonfallImpact(level, caster, point, radius);
 			boolean struck = false;
 			for (Mob hostile : level.getEntitiesOfClass(
 				Mob.class,

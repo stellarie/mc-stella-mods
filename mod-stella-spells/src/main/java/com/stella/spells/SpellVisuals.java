@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -20,11 +21,16 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /** Each spell draws its own particles where it lands, sent from the server so any client sees them. */
 public final class SpellVisuals {
 	static final double BEAM_STEP_BLOCKS = 0.5;
+	/** 1 + 4 Hybrid palette accents: antique gold, midnight violet, and luminous ivory. */
+	static final int PALETTE_GOLD = 0xD8AF62;
+	static final int PALETTE_VIOLET = 0x7356B8;
+	static final int PALETTE_IVORY = 0xFFF1CE;
 	static final double VIEW_RADIUS_BLOCKS = 32.0;
 	static final double HELD_CIRCLE_RADIUS = 0.9;
 	static final int HELD_CIRCLE_INTERVAL_TICKS = 10;
@@ -361,8 +367,344 @@ public final class SpellVisuals {
 		if (definition.school() == School.ARCHER) {
 			ArcherVisuals.cast(level, caster, spell, departure, animationCenter);
 		}
+		playSignature(level, caster, spell, target, point, departure, radius, modifiers);
 		accent(level, caster, spell, visual, animationCenter, departure, 0);
 		scheduleAnimations(level, caster, spell, visual, circleColor, animationCenter, radius);
+	}
+
+	// Flashy per-spell signature VFX using lag-safe geometry helpers in the 1 + 4 Hybrid palette.
+	private static void playSignature(
+		final ServerLevel level, final ServerPlayer caster, final Identifier spell, final Mob target,
+		final Vec3 point, final Vec3 departure, final double radius, final SpellModifiers.CastModifiers modifiers
+	) {
+		Vec3 eye = caster.getEyePosition();
+		Vec3 targetCenter = target != null ? target.getBoundingBox().getCenter() : null;
+		switch (spell.getPath()) {
+			case "ice_lance" -> {
+				if (targetCenter != null) {
+					Vec3 dir = targetCenter.subtract(eye);
+					Vec3 end = dir.lengthSqr() > 1.0E-6
+						? eye.add(dir.normalize().scale(MoreSpells.ICE_LANCE_RANGE * modifiers.radiusMultiplier()))
+						: targetCenter;
+					helixBeam(level, caster, eye, end, ParticleTypes.END_ROD, 0x74D7FF, 0.24, 3.0, 24);
+					crystallineImpactRays(level, caster, targetCenter, 6, 0x74D7FF);
+				}
+			}
+			case "spark_shot" -> {
+				if (targetCenter != null) {
+					jaggedForkBeam(level, caster, eye, targetCenter, PALETTE_IVORY, 0xF5D35E, 2, level.getRandom());
+					emit(level, caster, ParticleTypes.ELECTRIC_SPARK, targetCenter, 10, 0.25, 0.08);
+				}
+			}
+			case "venom_dart" -> {
+				if (targetCenter != null) {
+					twinRibbonBeam(level, caster, eye, targetCenter, 0xA0D84B, PALETTE_VIOLET, 0.32, 0.05, 2.5, 20);
+				}
+			}
+			case "soul_siphon" -> {
+				if (targetCenter != null) {
+					tetherPulses(level, caster, targetCenter, caster.position().add(0.0, 1.1, 0.0), 0x46E4C0, PALETTE_IVORY, 3);
+				}
+			}
+			case "ember_brand" -> {
+				if (targetCenter != null) {
+					helixBeam(level, caster, eye, targetCenter, ParticleTypes.SMALL_FLAME, 0xFF6A3D, 0.20, 2.0, 18);
+					orbitalRing(level, caster, target.position(), 0.85, 0.18, 0xFF6A3D, 12, 0.0, ParticleTypes.FLAME);
+					orbitalRing(level, caster, target.position(), 0.55, 0.22, PALETTE_GOLD, 8, Math.PI / 4.0, null);
+				}
+			}
+			case "static_lash" -> {
+				if (targetCenter != null) {
+					jaggedForkBeam(level, caster, eye, targetCenter, PALETTE_IVORY, PALETTE_VIOLET, 1, level.getRandom());
+				}
+			}
+			case "chainstorm" -> {
+				if (point != null) {
+					double r = Math.max(1.5, radius);
+					orbitalRing(level, caster, point, r, 0.22, PALETTE_GOLD, 16, 0.0, ParticleTypes.END_ROD);
+					Vec3 sky = point.add(0.0, 6.0, 0.0);
+					jaggedForkBeam(level, caster, sky, point, PALETTE_IVORY, PALETTE_GOLD, 2, level.getRandom());
+				}
+			}
+			case "void_well" -> {
+				if (point != null) {
+					double r = Math.max(1.5, radius);
+					orbitalRing(level, caster, point, r, 0.25, PALETTE_VIOLET, 16, 0.0, ParticleTypes.REVERSE_PORTAL);
+					orbitalRing(level, caster, point, r * 0.55, 0.45, 0x7A4BA5, 12, -Math.PI / 3.0, null);
+					emit(level, caster, ParticleTypes.REVERSE_PORTAL, point.add(0.0, 0.4, 0.0), 12, 0.4, 0.04);
+				}
+			}
+			case "dragonfall" -> {
+				if (point != null) {
+					double r = Math.max(1.5, radius);
+					orbitalRing(level, caster, point, r, 0.16, 0xD93829, 16, 0.0, ParticleTypes.FLAME);
+					helixBeam(level, caster, point.add(0.0, 9.0, 0.0), point.add(0.0, 0.4, 0.0),
+						ParticleTypes.FLAME, 0xD93829, 0.35, 2.0, 16);
+				}
+			}
+			case "earthspike" -> {
+				if (point != null) {
+					groundFractures(level, caster, point, Math.max(1.5, radius), 6, 0xC88A3B,
+						new BlockParticleOption(ParticleTypes.BLOCK, Blocks.STONE.defaultBlockState()));
+				}
+			}
+			case "plague_cloud" -> {
+				if (point != null) {
+					double r = Math.max(1.5, radius);
+					DustParticleOptions green = new DustParticleOptions(0x78C846, 1.0F);
+					for (int i = 0; i < 16; i++) {
+						if (i % 4 == 3) {
+							continue; // broken alchemical seal
+						}
+						double angle = 2.0 * Math.PI * i / 16.0;
+						Vec3 at = point.add(Math.cos(angle) * r, 0.16, Math.sin(angle) * r);
+						emit(level, caster, green, at, 1, 0.0, 0.0);
+					}
+					orbitalRing(level, caster, point, r * 0.65, 0.6, PALETTE_VIOLET, 8, 0.0, ParticleTypes.WITCH);
+					emit(level, caster, ParticleTypes.SPORE_BLOSSOM_AIR, point.add(0.0, 0.8, 0.0), 10, r * 0.45, 0.02);
+				}
+			}
+			case "frost_nova" -> {
+				double r = Math.max(1.5, radius);
+				groundFractures(level, caster, departure, r, 6, 0x74D7FF, ParticleTypes.SNOWFLAKE);
+				orbitalRing(level, caster, departure, r, 0.25, PALETTE_IVORY, 18, 0.0, ParticleTypes.SNOWFLAKE);
+			}
+			case "flame_ring" -> {
+				double r = Math.max(1.5, radius);
+				for (int i = 0; i < 8; i++) {
+					double angle = 2.0 * Math.PI * i / 8.0;
+					Vec3 base = departure.add(Math.cos(angle) * r * 0.85, 0.25, Math.sin(angle) * r * 0.85);
+					Vec3 tip = departure.add(Math.cos(angle + 0.18) * r * 1.12, 0.85, Math.sin(angle + 0.18) * r * 1.12);
+					emit(level, caster, new DustParticleOptions(0xFF6A3D, 1.1F), base, 1, 0.0, 0.0);
+					emit(level, caster, new DustParticleOptions(PALETTE_GOLD, 0.9F), tip, 1, 0.0, 0.0);
+					emit(level, caster, ParticleTypes.FLAME, base.lerp(tip, 0.5), 1, 0.05, 0.02);
+				}
+			}
+			case "gravity" -> {
+				double r = Math.max(1.5, radius);
+				orbitalRing(level, caster, departure, r, 2.2, PALETTE_VIOLET, 14, 0.0, null);
+				orbitalRing(level, caster, departure, r * 0.8, 1.2, 0x7A4BA5, 12, 0.5, null);
+				orbitalRing(level, caster, departure, r * 0.6, 0.3, PALETTE_GOLD, 10, 1.0, ParticleTypes.REVERSE_PORTAL);
+			}
+			case "wardens_roar" -> {
+				double r = Math.max(1.5, radius);
+				orbitalRing(level, caster, departure, r * 0.4, 0.6, 0x46E4C0, 10, 0.0, null);
+				orbitalRing(level, caster, departure, r * 0.72, 0.8, 0x46E4C0, 14, 0.2, null);
+				orbitalRing(level, caster, departure, r, 1.0, PALETTE_IVORY, 16, 0.4, ParticleTypes.SCULK_SOUL);
+				emit(level, caster, ParticleTypes.SONIC_BOOM, departure.add(0.0, 1.0, 0.0), 1, 0.0, 0.0);
+			}
+			default -> {
+			}
+		}
+	}
+
+	/** Straight core with a spiraling dust helix around the ray. */
+	static void helixBeam(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 from, final Vec3 to,
+		final ParticleOptions core, final int helixColor, final double radius, final double turns, final int maxSteps
+	) {
+		Vec3 line = to.subtract(from);
+		double length = line.length();
+		if (length < 1.0E-5) {
+			return;
+		}
+		Vec3 along = line.scale(1.0 / length);
+		Vec3 helper = Math.abs(along.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
+		Vec3 sideA = along.cross(helper).normalize();
+		Vec3 sideB = along.cross(sideA);
+		DustParticleOptions dust = new DustParticleOptions(helixColor, 0.95F);
+		int steps = Math.min(maxSteps, Math.max(4, (int) Math.ceil(length / BEAM_STEP_BLOCKS)));
+		for (int i = 1; i <= steps; i++) {
+			double t = (double) i / steps;
+			Vec3 base = from.add(line.scale(t));
+			if (i % 2 == 0) {
+				emit(level, caster, core, base, 1, 0.0, 0.0);
+			}
+			double angle = 2.0 * Math.PI * turns * t;
+			Vec3 helix = base.add(sideA.scale(Math.cos(angle) * radius)).add(sideB.scale(Math.sin(angle) * radius));
+			emit(level, caster, dust, helix, 1, 0.0, 0.0);
+		}
+	}
+
+	/** Two opposite-phase ribbons that converge or expand along a ray. */
+	static void twinRibbonBeam(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 from, final Vec3 to,
+		final int colorA, final int colorB, final double startRadius, final double endRadius,
+		final double turns, final int maxSteps
+	) {
+		Vec3 line = to.subtract(from);
+		double length = line.length();
+		if (length < 1.0E-5) {
+			return;
+		}
+		Vec3 along = line.scale(1.0 / length);
+		Vec3 helper = Math.abs(along.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
+		Vec3 sideA = along.cross(helper).normalize();
+		Vec3 sideB = along.cross(sideA);
+		DustParticleOptions dustA = new DustParticleOptions(colorA, 0.95F);
+		DustParticleOptions dustB = new DustParticleOptions(colorB, 0.95F);
+		int steps = Math.min(maxSteps, Math.max(4, (int) Math.ceil(length / BEAM_STEP_BLOCKS)));
+		for (int i = 1; i <= steps; i++) {
+			double t = (double) i / steps;
+			double r = startRadius + (endRadius - startRadius) * t;
+			double angle = 2.0 * Math.PI * turns * t;
+			Vec3 base = from.add(line.scale(t));
+			Vec3 offset = sideA.scale(Math.cos(angle) * r).add(sideB.scale(Math.sin(angle) * r));
+			emit(level, caster, dustA, base.add(offset), 1, 0.0, 0.0);
+			emit(level, caster, dustB, base.subtract(offset), 1, 0.0, 0.0);
+		}
+	}
+
+	/** Jagged electric arc with optional branching side forks. */
+	static void jaggedForkBeam(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 from, final Vec3 to,
+		final int coreColor, final int accentColor, final int forks, final RandomSource random
+	) {
+		Vec3 line = to.subtract(from);
+		double length = line.length();
+		if (length < 1.0E-5) {
+			return;
+		}
+		Vec3 along = line.scale(1.0 / length);
+		Vec3 helper = Math.abs(along.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
+		Vec3 sideA = along.cross(helper).normalize();
+		Vec3 sideB = along.cross(sideA);
+		DustParticleOptions coreDust = new DustParticleOptions(coreColor, 0.9F);
+		DustParticleOptions accentDust = new DustParticleOptions(accentColor, 0.85F);
+		int segments = 6;
+		Vec3 prev = from;
+		for (int i = 1; i <= segments; i++) {
+			double t = (double) i / segments;
+			Vec3 next = i == segments ? to : from.add(line.scale(t))
+				.add(sideA.scale((random.nextDouble() - 0.5) * 0.65))
+				.add(sideB.scale((random.nextDouble() - 0.5) * 0.65));
+			emit(level, caster, coreDust, prev.lerp(next, 0.5), 1, 0.0, 0.0);
+			emit(level, caster, accentDust, next, 1, 0.0, 0.0);
+			if (forks > 0 && i >= 2 && i < 2 + forks) {
+				Vec3 forkEnd = next.add(along.scale(0.6))
+					.add(sideA.scale((random.nextDouble() - 0.5) * 1.1))
+					.add(sideB.scale((random.nextDouble() - 0.5) * 1.1));
+				emit(level, caster, accentDust, next.lerp(forkEnd, 0.5), 1, 0.0, 0.0);
+				emit(level, caster, ParticleTypes.ELECTRIC_SPARK, forkEnd, 1, 0.0, 0.0);
+			}
+			prev = next;
+		}
+	}
+
+	/** Tether with luminous pulses flowing from victim to caster. */
+	static void tetherPulses(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 from, final Vec3 to,
+		final int tetherColor, final int pulseColor, final int pulseCount
+	) {
+		DustParticleOptions tether = new DustParticleOptions(tetherColor, 0.85F);
+		DustParticleOptions pulse = new DustParticleOptions(pulseColor, 1.15F);
+		int steps = 12;
+		for (int i = 1; i < steps; i++) {
+			Vec3 at = from.lerp(to, (double) i / steps);
+			emit(level, caster, tether, at, 1, 0.0, 0.0);
+		}
+		for (int p = 1; p <= pulseCount; p++) {
+			double t = (double) p / (pulseCount + 1);
+			Vec3 at = from.lerp(to, t);
+			emit(level, caster, pulse, at, 1, 0.05, 0.0);
+			emit(level, caster, ParticleTypes.END_ROD, at, 1, 0.02, 0.01);
+		}
+	}
+
+	/** Horizontal orbital ring for expanding, contracting, or descending AoEs. */
+	static void orbitalRing(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 center, final double radius,
+		final double yOffset, final int color, final int points, final double phaseOffset, final ParticleOptions accent
+	) {
+		DustParticleOptions dust = new DustParticleOptions(color, 1.0F);
+		for (int i = 0; i < points; i++) {
+			double angle = 2.0 * Math.PI * i / points + phaseOffset;
+			Vec3 at = center.add(Math.cos(angle) * radius, yOffset, Math.sin(angle) * radius);
+			emit(level, caster, dust, at, 1, 0.0, 0.0);
+			if (accent != null && i % 4 == 0) {
+				emit(level, caster, accent, at.add(0.0, 0.08, 0.0), 1, 0.0, 0.0);
+			}
+		}
+	}
+
+	/** Radial ground fractures with optional eruption particles at the tips. */
+	static void groundFractures(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 center, final double radius,
+		final int rays, final int color, final ParticleOptions eruption
+	) {
+		DustParticleOptions dust = new DustParticleOptions(color, 1.0F);
+		for (int r = 0; r < rays; r++) {
+			double angle = 2.0 * Math.PI * r / rays;
+			double cos = Math.cos(angle);
+			double sin = Math.sin(angle);
+			for (int step = 1; step <= 3; step++) {
+				double dist = radius * step / 3.0;
+				Vec3 at = center.add(cos * dist, 0.12, sin * dist);
+				emit(level, caster, dust, at, 1, 0.0, 0.0);
+				if (eruption != null && step == 3) {
+					emit(level, caster, eruption, at.add(0.0, 0.25, 0.0), 2, 0.15, 0.08);
+				}
+			}
+		}
+	}
+
+	/** Six crystalline impact rays for Ice Lance hits. */
+	static void crystallineImpactRays(
+		final ServerLevel level, final ServerPlayer caster, final Vec3 center, final int rays, final int color
+	) {
+		DustParticleOptions dust = new DustParticleOptions(color, 0.9F);
+		for (int i = 0; i < rays; i++) {
+			double angle = 2.0 * Math.PI * i / rays;
+			Vec3 tip = center.add(Math.cos(angle) * 0.9, (i % 2 == 0 ? 0.35 : -0.2), Math.sin(angle) * 0.9);
+			emit(level, caster, dust, center.lerp(tip, 0.55), 1, 0.0, 0.0);
+			emit(level, caster, ParticleTypes.SNOWFLAKE, tip, 1, 0.0, 0.0);
+		}
+	}
+
+	/** Crimson/flame crown on Dragonfall comet impact. */
+	static void dragonfallImpact(final ServerLevel level, final ServerPlayer caster, final Vec3 point, final double radius) {
+		double r = Math.max(1.5, radius);
+		orbitalRing(level, caster, point, r, 0.35, 0xD93829, 16, 0.0, ParticleTypes.FLAME);
+		emit(level, caster, ParticleTypes.ASH, point.add(0.0, 0.9, 0.0), 14, r * 0.45, 0.04);
+		emit(level, caster, ParticleTypes.FLAME, point.add(0.0, 0.5, 0.0), 12, r * 0.35, 0.08);
+	}
+
+	/** Seraph's Volley wings behind the archer's shoulders; 4-wing astral halo when awakened. */
+	static void seraphWings(final ServerLevel level, final ServerPlayer caster, final boolean awakened, final int volleyIndex) {
+		double yaw = Math.toRadians(caster.getYRot());
+		double forwardX = -Math.sin(yaw);
+		double forwardZ = Math.cos(yaw);
+		DustParticleOptions gold = new DustParticleOptions(PALETTE_GOLD, 1.05F);
+		DustParticleOptions violet = new DustParticleOptions(PALETTE_VIOLET, 1.05F);
+		int feathers = 6;
+		for (int side = -1; side <= 1; side += 2) {
+			for (int i = 0; i < feathers; i++) {
+				double t = (double) i / (feathers - 1);
+				double behind = 0.7 + t * 0.9;
+				double aside = (0.45 + t * 1.45) * side;
+				double lift = 1.25 + Math.sin(t * Math.PI * 0.85) * 0.95;
+				Vec3 at = new Vec3(
+					caster.getX() - forwardX * behind - forwardZ * aside,
+					caster.getY() + lift,
+					caster.getZ() - forwardZ * behind + forwardX * aside
+				);
+				emit(level, caster, gold, at, 1, 0.0, 0.0);
+				if (i == feathers - 1 || i == feathers - 2) {
+					emit(level, caster, ParticleTypes.END_ROD, at.add(0.0, 0.08, 0.0), 1, 0.0, 0.0);
+				}
+				if (awakened) {
+					Vec3 haloAt = new Vec3(
+						caster.getX() - forwardX * (behind + 0.35) - forwardZ * (aside * 1.2),
+						caster.getY() + lift + 0.65 + (volleyIndex == 3 ? 0.2 : 0.0),
+						caster.getZ() - forwardZ * (behind + 0.35) + forwardX * (aside * 1.2)
+					);
+					emit(level, caster, i % 2 == 0 ? violet : gold, haloAt, 1, 0.0, 0.0);
+					if (i == feathers - 1) {
+						emit(level, caster, ParticleTypes.END_ROD, haloAt, 1, 0.0, 0.0);
+					}
+				}
+			}
+		}
 	}
 
 	// Spark Shot and Ice Lance show a body in flight. The hit has already landed, so this changes no rule.
