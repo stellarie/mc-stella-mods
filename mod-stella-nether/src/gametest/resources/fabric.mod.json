@@ -40,7 +40,9 @@
 			"com.stella.nether.RaidLevelGameTest",
 			"com.stella.nether.SovereignFactoryGameTest",
 			"com.stella.nether.SovereignTameGameTest",
-			"com.stella.nether.RuinedGatewayGameTest"
+			"com.stella.nether.RuinedGatewayGameTest",
+			"com.stella.nether.SovereignPhaseGameTest",
+			"com.stella.nether.InfernalTributeGameTest"
 		],
 		"main": [
 			"com.stella.nether.NetherGameTestInit"

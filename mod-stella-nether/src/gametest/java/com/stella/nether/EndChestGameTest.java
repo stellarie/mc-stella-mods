@@ -194,4 +194,21 @@ public class EndChestGameTest {
 				placed.size() + " chests, " + frames + " frames within reach, standing=" + standing + " floored=" + floored);
 		});
 	}
+
+	/** AC12: A player holding exactly one (final) Blaze Core can still activate an unfilled sealed chest and open the End. */
+	@GameTest(maxTicks = 20)
+	public void singleFinalBlazeCoreStillOpensSealedChestAndEndPortal(final GameTestHelper helper) {
+		frame(helper);
+		helper.setBlock(CHEST, NetherBlocks.SEALED_CHEST);
+		ServerPlayer player = NetherTestSupport.join(helper, 7.5, 5.5);
+		lastEye(helper, player);
+		player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(NetherItems.BLAZE_CORE, 1));
+		offer(helper, player, CHEST);
+		int portal = portalBlocks(helper);
+		boolean consumed = player.getMainHandItem().isEmpty();
+		NetherTestSupport.result("finalCoreEndChest", "portal=" + portal + " consumed=" + consumed);
+		NetherTestSupport.leave(helper, player);
+		helper.assertTrue(portal == 9 && consumed, "single final Blaze Core opened " + portal + " portal blocks, consumed=" + consumed);
+		helper.succeed();
+	}
 }

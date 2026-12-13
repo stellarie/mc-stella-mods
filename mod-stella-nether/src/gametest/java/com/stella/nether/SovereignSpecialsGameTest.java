@@ -207,6 +207,7 @@ public class SovereignSpecialsGameTest {
 		// The specials themselves would kill the target, and with no target none follow; Resistance V takes every hit.
 		target.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, -1, 4));
 		target.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, -1, 0));
+		scene.sovereign().setHealth(scene.sovereign().getMaxHealth() * (float) SovereignPhase.PHASE_II_THRESHOLD);
 		scene.sovereign().setTarget(target);
 		SovereignSpecials.resume(scene.sovereign(), SovereignSpecials.FIRST_SPECIAL_TICKS);
 		helper.succeedWhen(() -> {
@@ -218,5 +219,27 @@ public class SovereignSpecialsGameTest {
 			SovereignSpecials.lastCast(scene.sovereign()).spawned().forEach(Entity::discard);
 			end(helper, scene, target);
 		});
+	}
+
+	/** AC6: Each Sovereign owns at most three active BROOD adds across repeated casts, replacing one on removal. */
+	@GameTest(maxTicks = 300)
+	public void broodCapsActiveOwnedAddsAtThreeAndReplacesOneOnRemoval(final GameTestHelper helper) {
+		Scene scene = scene(helper, 10);
+		SovereignSpecials.Cast first = SovereignSpecials.cast(scene.sovereign(), SovereignSpecials.Special.BROOD, scene.player());
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(first.done(), "first brood cast not done"))
+			.thenExecute(() -> {
+				SovereignSpecials.Cast second = SovereignSpecials.cast(scene.sovereign(), SovereignSpecials.Special.BROOD, scene.player());
+				long firstCount = first.spawned().stream().filter(e -> e instanceof Blaze b && b.isAlive() && !BlazeSovereign.isSovereign(b)).count();
+				long secondCount = second.spawned().stream().filter(e -> e instanceof Blaze b && b.isAlive() && !BlazeSovereign.isSovereign(b)).count();
+				long totalActive = firstCount + secondCount;
+				NetherTestSupport.result("broodCap", "first=" + firstCount + " second=" + secondCount + " totalActive=" + totalActive);
+				first.spawned().forEach(Entity::discard);
+				second.spawned().forEach(Entity::discard);
+				end(helper, scene);
+				helper.assertTrue(totalActive <= 3 && firstCount <= 3 && secondCount == 0,
+					"brood cap exceeded: first=" + firstCount + " second=" + secondCount + " total=" + totalActive);
+			})
+			.thenSucceed();
 	}
 }

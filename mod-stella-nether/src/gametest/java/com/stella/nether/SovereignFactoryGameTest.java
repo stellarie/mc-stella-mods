@@ -87,6 +87,7 @@ public class SovereignFactoryGameTest {
 	public void aFactorySovereignRunsItsSpecialsOutsideTheRaid(final GameTestHelper helper) {
 		helper.assertTrue(!helper.getLevel().dimension().equals(RaidTravel.RAID), "the test level is the raid");
 		Blaze blaze = place(helper, new Vec3(2.0, 1.0, 2.0), LEVEL);
+		blaze.setHealth(blaze.getMaxHealth() * (float) SovereignPhase.PHASE_II_THRESHOLD);
 		ServerPlayer foe = foe(helper, new Vec3(6.0, 1.0, 6.0));
 		blaze.setTarget(foe);
 		helper.succeedWhen(() -> {
@@ -106,9 +107,12 @@ public class SovereignFactoryGameTest {
 		ServerPlayer secondFoe = foe(helper, new Vec3(6.0, 1.0, 40.0));
 		first.setTarget(firstFoe);
 		second.setTarget(secondFoe);
-		// The first one's timers are held and its health is cut; the second must run on, untouched.
+		// The first one's timers are held and its health is cut; the second enters Phase II then heals to full so it casts while keeping a full bar.
 		SovereignSpecials.pause(first);
 		first.setHealth(first.getMaxHealth() / 4.0F);
+		second.setHealth(second.getMaxHealth() * (float) SovereignPhase.PHASE_II_THRESHOLD);
+		SovereignSpecials.phase(second);
+		second.setHealth(second.getMaxHealth());
 		helper.succeedWhen(() -> {
 			ServerBossEvent firstBar = SovereignFactory.barOf(first);
 			ServerBossEvent secondBar = SovereignFactory.barOf(second);
@@ -141,6 +145,7 @@ public class SovereignFactoryGameTest {
 		MinecraftServer server = helper.getLevel().getServer();
 		RaidState before = RaidInstance.state(server, RaidMode.NORMAL);
 		Blaze blaze = place(helper, new Vec3(2.0, 1.0, 2.0), LEVEL);
+		blaze.setHealth(blaze.getMaxHealth() * (float) SovereignPhase.PHASE_II_THRESHOLD);
 		ServerPlayer foe = foe(helper, new Vec3(6.0, 1.0, 6.0));
 		blaze.setTarget(foe);
 		helper.runAfterDelay(150, () -> {

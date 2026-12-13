@@ -276,7 +276,7 @@ public final class RaidInstance {
 	/** Closes one mode's running raid and moves its next run to fresh land. */
 	public static void reset(final MinecraftServer server, final RaidMode mode, final String reason) {
 		RaidState old = state(server, mode);
-		set(server, new RaidState(old.run() + 1, false, Optional.empty(), mode, 0L, false));
+		set(server, new RaidState(old.run() + 1, false, Optional.empty(), mode, 0L, false, false));
 		BlazeSovereign.closeBar(mode);
 		BlazeSovereign.forget(mode);
 		BehaviorLog.info("[NETHER] raid reset mode={} run={} next={} reason={}", mode, old.run(), old.run() + 1, reason);
@@ -294,7 +294,7 @@ public final class RaidInstance {
 		MinecraftServer server = player.level().getServer();
 		RaidState state = state(server, mode);
 		if (!state.active()) {
-			state = new RaidState(state.run(), true, Optional.of(player.getUUID()), mode, 0L, false);
+			state = new RaidState(state.run(), true, Optional.of(player.getUUID()), mode, 0L, false, false);
 			set(server, state);
 			BehaviorLog.info("[NETHER] raid opened mode={} run={} host={}", mode, state.run(), player.getScoreboardName());
 		} else {

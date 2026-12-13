@@ -44,4 +44,45 @@ public class SovereignBurstGameTest {
 			})
 			.thenSucceed();
 	}
+
+	/** AC5: Each burst has an observable 18-tick wind-up (within 15-20 ticks) before any projectile appears. */
+	@GameTest(maxTicks = 400)
+	public void burstHasEighteenTickWindUpBeforeFirstProjectile(final GameTestHelper helper) {
+		SovereignSpecialsGameTest.Scene scene = SovereignSpecialsGameTest.scene(helper, 10);
+		Zombie target = SovereignSpecialsGameTest.standIn(helper, scene, scene.floor().add(6.0, 0.0, 0.0));
+		target.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, -1, 4));
+		target.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, -1, 0));
+		int[] ticks = new int[1];
+		int[] firstShotTick = new int[] {-1};
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(SovereignSpecialsGameTest.ready(scene, target), "the arena's entities are not loaded"))
+			.thenExecute(() -> {
+				scene.sovereign().setNoAi(false);
+				scene.sovereign().setTarget(target);
+				StellaNether.LOGGER.info("[BEHAVIOR] test=burstWindUp state=targeting");
+			})
+			.thenWaitUntil(() -> {
+				SovereignSpecialsGameTest.ready(scene, target);
+				scene.sovereign().setTarget(target);
+				ticks[0]++;
+				List<Integer> shots = SovereignBurst.shotsOf(scene.sovereign().getUUID());
+				if (firstShotTick[0] < 0 && !shots.isEmpty()) {
+					firstShotTick[0] = ticks[0];
+				}
+				if (ticks[0] % 5 == 0) {
+					StellaNether.LOGGER.info("[BEHAVIOR] test=burstWindUp tick={} shots={}", ticks[0], shots.size());
+				}
+				helper.assertTrue(shots.size() >= SovereignBurst.BURST_SIZE, "first burst has not finished");
+			})
+			.thenExecute(() -> {
+				List<Integer> shots = SovereignBurst.shotsOf(scene.sovereign().getUUID());
+				int firstGoalTick = shots.get(0);
+				// Initial cooldown is 20 ticks; with an 18-tick wind-up (15-20), first shot must appear at >= 35 goal ticks.
+				boolean hasWindUp = firstGoalTick >= 20 + 15 && firstGoalTick <= 20 + 25;
+				NetherTestSupport.result("burstWindUp", "firstGoalTick=" + firstGoalTick + " firstWallTick=" + firstShotTick[0] + " hasWindUp=" + hasWindUp);
+				SovereignSpecialsGameTest.end(helper, scene, target);
+				helper.assertTrue(hasWindUp, "first burst shot fired at goal tick " + firstGoalTick + " without 15-20 tick wind-up");
+			})
+			.thenSucceed();
+	}
 }

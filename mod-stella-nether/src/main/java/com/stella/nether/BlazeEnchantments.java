@@ -35,6 +35,10 @@ public final class BlazeEnchantments {
 	/** Each earlier hit in a row on the same enemy adds this much to the next. */
 	public static final double OVERCLOCK_STEP = 0.10;
 	public static final int OVERCLOCK_MAX_STACKS = 10;
+	/** Maximum rank for Blaze Core enchantments (I, II, III). */
+	public static final int MAX_RANK = 3;
+	/** Per-rank gain multiplier step over rank I: 1.0, 1.25, 1.5 for ranks I, II, III. */
+	public static final double RANK_SCALE_STEP = 0.25;
 	/** Levels a Blaze Core costs at the anvil, besides the core. */
 	public static final int ANVIL_LEVELS = 10;
 
@@ -70,16 +74,18 @@ public final class BlazeEnchantments {
 				return;
 			}
 			LivingEntity attacker = source.getEntity() instanceof LivingEntity living && living != victim ? living : null;
-			if (attacker != null && overclocked(level, attacker, source)) {
+			if (attacker != null && overclockRank(level, attacker, source) > 0) {
 				Chain chain = CHAINS.get(attacker.getUUID());
 				int stacks = chain != null && chain.target().equals(victim.getUUID()) ? Math.min(chain.stacks() + 1, OVERCLOCK_MAX_STACKS) : 1;
 				CHAINS.put(attacker.getUUID(), new Chain(victim.getUUID(), stacks));
 				attacker.addEffect(new MobEffectInstance(OVERCLOCK_EFFECT, MobEffectInstance.INFINITE_DURATION, stacks - 1, false, false, true));
 			}
 			// A Sovereign's hit is two halves; the fire half is no hit of its own, so one hit hardens the armor once.
-			if (magmaWorn(level, victim) && !source.is(SovereignHits.FLAME)) {
+			int magmaRank = magmaRank(level, victim);
+			if (magmaRank > 0 && !source.is(SovereignHits.FLAME)) {
 				Magma magma = MAGMA.get(victim.getUUID());
-				double reduction = Math.min(MAGMA_CAP, (magma == null ? 0.0 : magma.reduction()) + MAGMA_PER_HIT);
+				double gain = MAGMA_PER_HIT * rankScale(magmaRank);
+				double reduction = Math.min(MAGMA_CAP, (magma == null ? 0.0 : magma.reduction()) + gain);
 				MAGMA.put(victim.getUUID(), new Magma(reduction, level.getServer().getTickCount()));
 				show(victim, reduction);
 			}
@@ -93,13 +99,16 @@ public final class BlazeEnchantments {
 			return amount;
 		}
 		float scaled = amount;
-		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim && overclocked(level, attacker, source)) {
-			Chain chain = CHAINS.get(attacker.getUUID());
-			int stacks = chain != null && chain.target().equals(victim.getUUID()) ? chain.stacks() : 0;
-			scaled *= (float) (1.0 + OVERCLOCK_STEP * stacks);
+		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim) {
+			int overclockRank = overclockRank(level, attacker, source);
+			if (overclockRank > 0) {
+				Chain chain = CHAINS.get(attacker.getUUID());
+				int stacks = chain != null && chain.target().equals(victim.getUUID()) ? chain.stacks() : 0;
+				scaled *= (float) (1.0 + OVERCLOCK_STEP * rankScale(overclockRank) * stacks);
+			}
 		}
 		Magma magma = MAGMA.get(victim.getUUID());
-		if (magma != null && magmaWorn(level, victim)) {
+		if (magma != null && magmaRank(level, victim) > 0) {
 			scaled *= (float) (1.0 - magma.reduction());
 		}
 		return scaled;
@@ -114,6 +123,14 @@ public final class BlazeEnchantments {
 	public static int overclockStacks(final LivingEntity attacker) {
 		Chain chain = CHAINS.get(attacker.getUUID());
 		return chain == null ? 0 : chain.stacks();
+	}
+
+	/** Per-hit gain scale for an enchantment rank: 1.0, 1.25 and 1.5 for ranks I, II and III. */
+	public static double rankScale(final int rank) {
+		if (rank <= 0) {
+			return 0.0;
+		}
+		return 1.0 + RANK_SCALE_STEP * (Math.min(rank, MAX_RANK) - 1);
 	}
 
 	private static void cool(final MinecraftServer server) {
@@ -156,21 +173,22 @@ public final class BlazeEnchantments {
 		}
 	}
 
-	private static boolean overclocked(final ServerLevel level, final LivingEntity attacker, final DamageSource source) {
+	private static int overclockRank(final ServerLevel level, final LivingEntity attacker, final DamageSource source) {
 		ItemStack weapon = source.getWeaponItem();
 		if (weapon == null || weapon.isEmpty()) {
 			weapon = attacker.getMainHandItem();
 		}
-		return level(level, OVERCLOCK, weapon) > 0;
+		return level(level, OVERCLOCK, weapon);
 	}
 
-	private static boolean magmaWorn(final ServerLevel level, final LivingEntity wearer) {
+	private static int magmaRank(final ServerLevel level, final LivingEntity wearer) {
+		int best = 0;
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
-			if (slot.isArmor() && level(level, MAGMA_ARMOR, wearer.getItemBySlot(slot)) > 0) {
-				return true;
+			if (slot.isArmor()) {
+				best = Math.max(best, level(level, MAGMA_ARMOR, wearer.getItemBySlot(slot)));
 			}
 		}
-		return false;
+		return best;
 	}
 
 	private static int level(final ServerLevel level, final ResourceKey<Enchantment> key, final ItemStack stack) {
@@ -178,15 +196,22 @@ public final class BlazeEnchantments {
 			.map(holder -> EnchantmentHelper.getItemEnchantmentLevel(holder, stack)).orElse(0);
 	}
 
-	/** What a Blaze Core makes of an item at an anvil: Overclock on a weapon, Magma Armor on armor, else nothing. */
+	/** What a Blaze Core makes of an item at an anvil: advances Overclock on a weapon or Magma Armor on armor by one rank up to III, else nothing. */
 	public static ItemStack imbue(final ServerLevel level, final ItemStack item) {
+		if (item.isEmpty()) {
+			return ItemStack.EMPTY;
+		}
 		var enchantments = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
 		for (ResourceKey<Enchantment> key : new ResourceKey[] {OVERCLOCK, MAGMA_ARMOR}) {
 			Holder<Enchantment> holder = enchantments.getOrThrow(key);
-			if (holder.value().canEnchant(item) && EnchantmentHelper.getItemEnchantmentLevel(holder, item) == 0) {
-				ItemStack result = item.copy();
-				result.enchant(holder, 1);
-				return result;
+			if (holder.value().canEnchant(item)) {
+				int current = EnchantmentHelper.getItemEnchantmentLevel(holder, item);
+				int maxLevel = Math.min(MAX_RANK, holder.value().getMaxLevel());
+				if (current < maxLevel) {
+					ItemStack result = item.copy();
+					result.enchant(holder, current + 1);
+					return result;
+				}
 			}
 		}
 		return ItemStack.EMPTY;

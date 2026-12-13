@@ -235,4 +235,52 @@ public class BlazeEnchantmentGameTest {
 		helper.assertTrue(!inTable && !inLoot, "a Blaze Core enchantment is in the table=" + inTable + " or loot=" + inLoot);
 		helper.succeed();
 	}
+
+	/** AC8: Anvil upgrades Overclock and Magma Armor from 0 -> I -> II -> III and stops at III. */
+	@GameTest(maxTicks = 40)
+	public void anvilUpgradesOverclockAndMagmaArmorThroughRankThree(final GameTestHelper helper) {
+		ItemStack sword1 = anvil(helper, new ItemStack(Items.DIAMOND_SWORD));
+		ItemStack sword2 = anvil(helper, sword1);
+		ItemStack sword3 = anvil(helper, sword2);
+		ItemStack sword4 = anvil(helper, sword3);
+		ItemStack chest1 = anvil(helper, new ItemStack(Items.DIAMOND_CHESTPLATE));
+		ItemStack chest2 = anvil(helper, chest1);
+		ItemStack chest3 = anvil(helper, chest2);
+		ItemStack chest4 = anvil(helper, chest3);
+		int s1 = EnchantmentHelper.getItemEnchantmentLevel(holder(helper, BlazeEnchantments.OVERCLOCK), sword1);
+		int s2 = EnchantmentHelper.getItemEnchantmentLevel(holder(helper, BlazeEnchantments.OVERCLOCK), sword2);
+		int s3 = EnchantmentHelper.getItemEnchantmentLevel(holder(helper, BlazeEnchantments.OVERCLOCK), sword3);
+		int c1 = EnchantmentHelper.getItemEnchantmentLevel(holder(helper, BlazeEnchantments.MAGMA_ARMOR), chest1);
+		int c2 = EnchantmentHelper.getItemEnchantmentLevel(holder(helper, BlazeEnchantments.MAGMA_ARMOR), chest2);
+		int c3 = EnchantmentHelper.getItemEnchantmentLevel(holder(helper, BlazeEnchantments.MAGMA_ARMOR), chest3);
+		NetherTestSupport.result("coreAnvilRankThree", "sword=" + s1 + "," + s2 + "," + s3 + ",over=" + sword4.isEmpty()
+			+ " chest=" + c1 + "," + c2 + "," + c3 + ",over=" + chest4.isEmpty());
+		helper.assertTrue(s1 == 1 && s2 == 2 && s3 == 3 && sword4.isEmpty() && c1 == 1 && c2 == 2 && c3 == 3 && chest4.isEmpty(),
+			"sword ranks=" + s1 + "," + s2 + "," + s3 + " overEmpty=" + sword4.isEmpty()
+				+ " chest ranks=" + c1 + "," + c2 + "," + c3 + " overEmpty=" + chest4.isEmpty());
+		helper.succeed();
+	}
+
+	/** AC9: Overclock ranks II and III increase per-hit gain by 25% and 50% over rank I. */
+	@GameTest(maxTicks = 40)
+	public void overclockRanksTwoAndThreeScalePerHitGain(final GameTestHelper helper) {
+		double[] secondHitLoss = new double[3];
+		for (int rank = 1; rank <= 3; rank++) {
+			ItemStack sword = new ItemStack(Items.IRON_SWORD);
+			sword.enchant(holder(helper, BlazeEnchantments.OVERCLOCK), rank);
+			ServerPlayer player = wielder(helper, sword);
+			Zombie target = dummy(helper, 3);
+			strike(helper, player, target);
+			secondHitLoss[rank - 1] = strike(helper, player, target);
+			target.discard();
+			NetherTestSupport.leave(helper, player);
+		}
+		double gain1 = secondHitLoss[0] - HIT;
+		double gain2 = secondHitLoss[1] - HIT;
+		double gain3 = secondHitLoss[2] - HIT;
+		NetherTestSupport.result("overclockRanks", "gain1=" + gain1 + " gain2=" + gain2 + " gain3=" + gain3);
+		helper.assertTrue(Math.abs(gain2 - gain1 * 1.25) < 0.01 && Math.abs(gain3 - gain1 * 1.50) < 0.01,
+			"overclock gains: r1=" + gain1 + " r2=" + gain2 + " r3=" + gain3);
+		helper.succeed();
+	}
 }

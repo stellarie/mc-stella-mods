@@ -17,7 +17,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public class SovereignVortexGameTest {
 	/** The approved specification of the absorption phase, pinned here so a retune cannot pass unnoticed. */
-	static final double SHIELD_SHARE_SPEC = 0.20;
+	static final double SHIELD_SHARE_SPEC = 0.15;
+	static final int SLOW_AMPLIFIER_SPEC = 1;
 	static final int CHANNEL_SECONDS_SPEC = 30;
 
 	/** The shield covers a fifth of the Sovereign's whole health, and the channel runs thirty seconds. */
@@ -246,5 +247,16 @@ public class SovereignVortexGameTest {
 						+ " (" + outsideDistance + " out), hit=" + hit + " push=" + push + ", split=" + split);
 			})
 			.thenSucceed();
+	}
+
+	/** AC7: VORTEX applies Slowness II (amplifier 1) and shield share within 12-15%. */
+	@GameTest(maxTicks = 100)
+	public void vortexUsesSlownessTwoAndFifteenPercentShield(final GameTestHelper helper) {
+		double share = SovereignSpecials.VORTEX_SHIELD_SHARE;
+		int slowAmp = SovereignSpecials.VORTEX_SLOW_AMPLIFIER;
+		NetherTestSupport.result("vortexOverhaulSpec", "share=" + share + " slowAmplifier=" + slowAmp);
+		helper.assertTrue(share >= 0.12 && share <= 0.15 && slowAmp == SLOW_AMPLIFIER_SPEC,
+			"vortex share=" + share + " (want 0.12..0.15), slowAmplifier=" + slowAmp + " (want " + SLOW_AMPLIFIER_SPEC + ")");
+		helper.succeed();
 	}
 }
