@@ -202,7 +202,10 @@ public final class QuestMissions {
 		MissionRecord mission = VillageWorldData.get(level).mission(missionId).orElse(null);
 		if (mission == null) {
 			STRAGGLERS.add(mob);
-		} else if (mission.kind() == MissionKind.SLAYER && mob.getAttributeBaseValue(Attributes.MAX_HEALTH) != SlayerContract.HEALTH) {
+		} else if (mission.kind() == MissionKind.SLAYER
+			&& !SlayerState.isMini(mob)
+			&& mission.entityId().filter(mob.getUUID()::equals).isPresent()
+			&& mob.getAttributeBaseValue(Attributes.MAX_HEALTH) != SlayerContract.HEALTH) {
 			SlayerContract.restoreHealth(mob);
 		}
 	}
@@ -226,7 +229,9 @@ public final class QuestMissions {
 			eliteDeath(level, data, mission, mob);
 		} else if (mission.kind() == MissionKind.KILL || mission.kind() == MissionKind.GUARD) {
 			killDeath(level, data, mission, mob);
-		} else if (mission.kind() == MissionKind.SLAYER && mission.entityId().filter(mob.getUUID()::equals).isPresent()) {
+		} else if (mission.kind() == MissionKind.SLAYER
+			&& !SlayerState.isMini(mob)
+			&& mission.entityId().filter(mob.getUUID()::equals).isPresent()) {
 			slayerDeath(level, data, mission, mob);
 		} else if (mission.kind() == MissionKind.TRIAL && mission.entityId().filter(mob.getUUID()::equals).isPresent()) {
 			JobTrials.onBossDeath(level, data, mission, mob);
@@ -294,6 +299,7 @@ public final class QuestMissions {
 	}
 
 	private static void slayerDeath(final ServerLevel level, final VillageWorldData data, final MissionRecord mission, final Mob slime) {
+		SlayerChoreography.clearRuntime(slime.getUUID());
 		data.removeMission(mission.id());
 		if (!MissionService.paysFor(slime)) {
 			McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=slayer_quest_lost mission={} entity={}", McStellaVillages.MOD_ID, mission.id(), slime.getUUID());
@@ -301,11 +307,18 @@ public final class QuestMissions {
 		}
 		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(mission.ownerId());
 		resolveVillage(data, mission, owner).ifPresent(village -> awardCompletionStanding(data, village, mission, owner));
-		level.addFreshEntity(new ItemEntity(level, slime.getX(), slime.getY(), slime.getZ(),
-			new ItemStack(com.stella.villages.item.ApprenticeChestplate.ITEM)));
-		recorder.paid(mission.ownerId(), MissionKind.SLAYER, "dropped");
-		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=slayer_quest_reward mission={} owner={}",
-			McStellaVillages.MOD_ID, mission.id(), mission.ownerId());
+		boolean duplicate = owner != null && com.stella.villages.item.ApprenticeChestplate.playerOwns(owner);
+		ItemStack reward = com.stella.villages.item.ApprenticeChestplate.rewardFor(owner);
+		level.addFreshEntity(new ItemEntity(level, slime.getX(), slime.getY(), slime.getZ(), reward));
+		if (duplicate && owner != null) {
+			owner.sendSystemMessage(Component.literal(
+				"You already own Apprentice's Chestplate; duplicate reward recycled into "
+					+ com.stella.villages.item.ApprenticeChestplate.DUPLICATE_RECYCLE_EMERALDS + " Emeralds."
+			));
+		}
+		recorder.paid(mission.ownerId(), MissionKind.SLAYER, duplicate ? "recycled" : "dropped");
+		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=slayer_quest_reward mission={} owner={} recycled={}",
+			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), duplicate);
 	}
 
 	private static void eliteDeath(final ServerLevel level, final VillageWorldData data, final MissionRecord mission, final Mob elite) {

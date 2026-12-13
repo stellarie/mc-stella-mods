@@ -30,8 +30,8 @@ final class JobInfo {
 		"fighter", new Info("a Fighter", "Wins in close combat. Tough.", "STR", "VIT", "1.3", "Double Strike",
 			"25% chance to hit twice. Both hits can crit. The second hit gives Nausea for 0.5 seconds."),
 		"mage", new Info("a Mage", "Casts spells from books. Frail.", "INT", "DEX", "0.85", "Arcane Ward",
-			"shield of MATK/100 x 10% max health, refilled after 15 s unhit."
-				+ " On break, mobs within 3 blocks take MATK/100 x 5% max health."),
+			"shield of MATK/300 x 10% max health, refilled after 15 s unhit."
+				+ " On break, foes within 3 blocks take MATK/300 x 5% max health."),
 		"priest", new Info("a Priest", "Heals allies and fights the undead.", "VIT", "INT", "1.1", "Sanctuary",
 			"within 3 blocks, you and allies heal 1.5% of max health per second,"
 				+ " and hostile mobs lose 1.5% of theirs.")
@@ -48,9 +48,13 @@ final class JobInfo {
 
 	/**
 	 * The tooltip of the menu button: a Requires and Desc block for the job, its bonuses, a second block for its innate,
-	 * and what a choice does. The innate needs the job, so its block reads {@code Requires: Archer job}.
+	 * and a footer line reflecting eligibility and pending confirmation state.
 	 */
 	static List<Component> lore(final String job) {
+		return lore(job, null, false);
+	}
+
+	static List<Component> lore(final String job, final @org.jspecify.annotations.Nullable String refusal, final boolean pending) {
 		List<Component> lore = new ArrayList<>();
 		Info info = JOBS.get(job);
 		if (info != null) {
@@ -66,7 +70,20 @@ final class JobInfo {
 			lore.add(Component.empty());
 		}
 		lore.addAll(DescriptionLines.lines("You also get its item", ChatFormatting.DARK_GRAY));
-		lore.addAll(DescriptionLines.lines("Click to choose, forever", ChatFormatting.WHITE));
+		if (refusal == null) {
+			if (pending) {
+				lore.addAll(DescriptionLines.lines("Warning: a job is permanent", ChatFormatting.RED));
+				lore.addAll(DescriptionLines.lines("Click again to confirm", ChatFormatting.GOLD));
+			} else {
+				lore.addAll(DescriptionLines.lines("Click to select", ChatFormatting.WHITE));
+			}
+		} else if ("level".equals(refusal)) {
+			lore.addAll(DescriptionLines.lines("Preview: need level " + RpgJobs.MIN_LEVEL, ChatFormatting.RED));
+		} else if ("has_job".equals(refusal)) {
+			lore.addAll(DescriptionLines.lines("Preview: job already set", ChatFormatting.GRAY));
+		} else {
+			lore.addAll(DescriptionLines.lines("Preview only", ChatFormatting.RED));
+		}
 		return lore;
 	}
 }

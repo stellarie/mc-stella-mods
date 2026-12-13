@@ -9,6 +9,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -21,9 +22,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 
-final class NemesisKit {
+public final class NemesisKit {
 	static final List<Holder<MobEffect>> BUFFS = List.of(
 		MobEffects.RESISTANCE, MobEffects.REGENERATION, MobEffects.FIRE_RESISTANCE
+	);
+	static final List<String> BUFF_NAMES = List.of(
+		"Resistance", "Regeneration", "Fire Resistance"
 	);
 	static final EquipmentSlot[] REWARD_SLOTS = {
 		EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
@@ -33,11 +37,27 @@ final class NemesisKit {
 	private NemesisKit() {
 	}
 
-	static int randomBuff(final Mob mob) {
-		return mob.getRandom().nextInt(BUFFS.size());
+	public static int randomBuff(final RandomSource random) {
+		return random.nextInt(BUFFS.size());
 	}
 
-	static void applyElite(final Mob mob, final GearTier tier, final int buffIndex) {
+	static int randomBuff(final Mob mob) {
+		return randomBuff(mob.getRandom());
+	}
+
+	public static int normalizeBuffIndex(final int buffIndex) {
+		return Math.floorMod(buffIndex, BUFFS.size());
+	}
+
+	public static Holder<MobEffect> buffEffect(final int buffIndex) {
+		return BUFFS.get(normalizeBuffIndex(buffIndex));
+	}
+
+	public static String buffName(final int buffIndex) {
+		return BUFF_NAMES.get(normalizeBuffIndex(buffIndex));
+	}
+
+	public static void applyElite(final Mob mob, final GearTier tier, final int buffIndex) {
 		Elite.mark(mob, tier, Elite.HEALTH_MULTIPLIER);
 		ensureBuff(mob, buffIndex);
 	}

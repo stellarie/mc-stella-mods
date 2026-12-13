@@ -10,10 +10,13 @@ import com.stella.villages.data.VillageWorldData.MissionKind;
 import com.stella.villages.data.VillageWorldData.MissionRecord;
 import com.stella.villages.data.VillageWorldData.VillageRecord;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -30,7 +33,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The boss trial of a job. From level 40, and every 30 levels after, a player with a job can hunt one boss of the
  * trial level, 128 to 256 blocks from the village. Killing it calls the rpg mod's {@code grantTrial}, which pays the
- * stat reward once per trial level. The trainer offers the lowest trial the player has reached and not done.
+ * stat reward once per trial level. Qualified kills persist to {@link PendingTrialRewards} before mission removal so
+ * offline owners and temporary RPG unavailability never lose an earned trial reward.
  */
 public final class JobTrials {
 	public static final int MIN_DISTANCE = 128;
@@ -40,8 +44,18 @@ public final class JobTrials {
 	private static final List<Identifier> BOSS_TYPES = List.of(
 		Identifier.parse("minecraft:skeleton"), Identifier.parse("minecraft:spider"), Identifier.parse("minecraft:evoker")
 	);
+	private static final AtomicBoolean REGISTERED = new AtomicBoolean(false);
+	private static final Map<UUID, String> ACTIVE_TRIAL_JOBS = new ConcurrentHashMap<>();
+	private static final Map<UUID, String> LAST_ACCEPTED_JOBS = new ConcurrentHashMap<>();
 
 	private JobTrials() {
+	}
+
+	/** Registers the player-join callback that delivers deferred trial rewards. Idempotent. */
+	public static void register() {
+		if (REGISTERED.compareAndSet(false, true)) {
+			MissionService.registerJoinCallback(JobTrials::payPending);
+		}
 	}
 
 	/** The trial level the player can take now, or empty. */
@@ -56,6 +70,23 @@ public final class JobTrials {
 			}
 		}
 		return OptionalInt.empty();
+	}
+
+	/**
+	 * Read-only query for the Trainer menu: returns the lowest trial level the player has not yet completed,
+	 * even if the player has not yet reached that experience level, or empty when RPG jobs are unavailable or
+	 * the player has no job.
+	 */
+	public static OptionalInt nextTrialLevel(final ServerPlayer player) {
+		if (player == null || !RpgJobs.available() || RpgJobs.NONE.equals(RpgJobs.job(player))) {
+			return OptionalInt.empty();
+		}
+		Set<Integer> done = RpgJobs.trialsDone(player);
+		int level = RpgJobs.FIRST_TRIAL_LEVEL;
+		while (done.contains(level)) {
+			level += RpgJobs.TRIAL_STEP;
+		}
+		return OptionalInt.of(level);
 	}
 
 	/** Starts the trial the player can take. Returns false, and changes nothing, on a refusal. */
@@ -87,6 +118,7 @@ public final class JobTrials {
 		}
 		// A trial whose boss is lost can be taken again, so a new one replaces the old.
 		abandon(level, player.getUUID());
+		LAST_ACCEPTED_JOBS.put(player.getUUID(), RpgJobs.job(player));
 		Identifier type = BOSS_TYPES.get(level.getRandom().nextInt(BOSS_TYPES.size()));
 		return MissionService.startQuest(level, player, village, type, MissionKind.TRIAL, trial.getAsInt(), MIN_DISTANCE, MAX_DISTANCE);
 	}
@@ -96,6 +128,7 @@ public final class JobTrials {
 		for (MissionRecord mission : List.copyOf(data.missions())) {
 			if (mission.kind() == MissionKind.TRIAL && mission.ownerId().equals(owner)) {
 				data.removeMission(mission.id());
+				ACTIVE_TRIAL_JOBS.remove(mission.id());
 				for (UUID mobId : mission.mobIds()) {
 					Entity boss = level.getEntity(mobId);
 					if (boss != null) {
@@ -129,8 +162,12 @@ public final class JobTrials {
 			return null;
 		}
 		VillageWorldData.get(level).addMission(mission.spawned(Optional.of(boss.getUUID()), trial, List.of(boss.getUUID())));
-		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=trial_boss_spawned mission={} entity={} owner={} level={}",
-			McStellaVillages.MOD_ID, mission.id(), boss.getUUID(), mission.ownerId(), trial);
+		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(mission.ownerId());
+		String job = resolveJob(mission, owner);
+		ACTIVE_TRIAL_JOBS.put(mission.id(), job);
+		TrialExamination.emit(level, mission, boss, job, owner);
+		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=trial_boss_spawned mission={} entity={} owner={} level={} job={}",
+			McStellaVillages.MOD_ID, mission.id(), boss.getUUID(), mission.ownerId(), trial, job);
 		return boss;
 	}
 
@@ -151,20 +188,123 @@ public final class JobTrials {
 		boss.setHealth(boss.getMaxHealth());
 	}
 
-	/** A player's kill pays the trial to its owner. A boss lost to the sun or a fall pays nothing, and the trial can be retaken. */
+	/**
+	 * A player's kill pays the trial to its owner, persisting first so offline owners or temporary RPG failures
+	 * never lose the reward. A boss lost to the sun or a fall pays nothing, and the trial can be retaken.
+	 */
 	static void onBossDeath(final ServerLevel level, final VillageWorldData data, final MissionRecord mission, final Mob boss) {
-		data.removeMission(mission.id());
 		ServerPlayer owner = level.getServer().getPlayerList().getPlayer(mission.ownerId());
-		if (!MissionService.paysFor(boss) || owner == null) {
+		if (!MissionService.paysFor(boss)) {
+			data.removeMission(mission.id());
+			ACTIVE_TRIAL_JOBS.remove(mission.id());
 			McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=trial_boss_lost mission={} entity={} owner_online={}",
 				McStellaVillages.MOD_ID, mission.id(), boss.getUUID(), owner != null);
 			return;
 		}
-		boolean granted = RpgJobs.grantTrial(owner, mission.remaining());
-		McStellaVillages.LOGGER.info("[BEHAVIOR] mod={} event=trial_boss_killed mission={} owner={} level={} granted={}",
-			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), mission.remaining(), granted);
-		JobTrainer.say(owner, granted
-			? "Trial complete. You gain +5 to your main stat and +1 to the others."
-			: "The boss fell, but the trial pays nothing now.");
+		String job = resolveJob(mission, owner);
+		PendingTrialRewards store = PendingTrialRewards.get(level);
+		PendingTrialRewards.Entry entry = new PendingTrialRewards.Entry(
+			mission.ownerId(),
+			mission.id(),
+			mission.remaining(),
+			job
+		);
+		// Persist qualified unpaid reward before removing the active mission.
+		store.add(entry);
+		data.removeMission(mission.id());
+		ACTIVE_TRIAL_JOBS.remove(mission.id());
+		if (owner == null) {
+			McStellaVillages.LOGGER.info(
+				"[BEHAVIOR] mod={} event=trial_reward_deferred mission={} owner={} level={} job={}",
+				McStellaVillages.MOD_ID, entry.missionId(), entry.ownerId(), entry.trialLevel(), entry.job()
+			);
+			return;
+		}
+		deliverEntry(store, owner, entry, true);
+	}
+
+	/**
+	 * Delivers all pending trial rewards owned by {@code player}. Entries are removed only after confirmed delivery
+	 * or confirmed prior completion; retryable failures (such as RPG integration unavailability) remain pending.
+	 */
+	public static int payPending(final ServerPlayer player) {
+		if (player == null || !(player.level() instanceof ServerLevel level)) {
+			return 0;
+		}
+		PendingTrialRewards store = PendingTrialRewards.get(level);
+		List<PendingTrialRewards.Entry> pending = store.pendingFor(player.getUUID());
+		int delivered = 0;
+		for (PendingTrialRewards.Entry entry : pending) {
+			if (deliverEntry(store, player, entry, false)) {
+				delivered++;
+			}
+		}
+		return delivered;
+	}
+
+	private static boolean deliverEntry(
+		final PendingTrialRewards store,
+		final ServerPlayer owner,
+		final PendingTrialRewards.Entry entry,
+		final boolean immediate
+	) {
+		if (!RpgJobs.available()) {
+			McStellaVillages.LOGGER.info(
+				"[BEHAVIOR] mod={} event=trial_reward_retained mission={} owner={} level={} reason=rpg_unavailable",
+				McStellaVillages.MOD_ID, entry.missionId(), entry.ownerId(), entry.trialLevel()
+			);
+			return false;
+		}
+		if (RpgJobs.trialsDone(owner).contains(entry.trialLevel())) {
+			store.removeAndMarkCompleted(entry.missionId());
+			McStellaVillages.LOGGER.info(
+				"[BEHAVIOR] mod={} event=trial_reward_already_completed mission={} owner={} level={}",
+				McStellaVillages.MOD_ID, entry.missionId(), entry.ownerId(), entry.trialLevel()
+			);
+			if (immediate) {
+				JobTrainer.say(owner, "The boss fell, but the trial pays nothing now.");
+			}
+			return false;
+		}
+		boolean granted = RpgJobs.grantTrial(owner, entry.trialLevel());
+		if (granted) {
+			store.removeAndMarkCompleted(entry.missionId());
+			McStellaVillages.LOGGER.info(
+				"[BEHAVIOR] mod={} event=trial_boss_killed mission={} owner={} level={} granted=true",
+				McStellaVillages.MOD_ID, entry.missionId(), entry.ownerId(), entry.trialLevel()
+			);
+			JobTrainer.say(owner, "Trial complete. You gain +5 to your main stat and +1 to the others.");
+			return true;
+		}
+		if (RpgJobs.trialsDone(owner).contains(entry.trialLevel())) {
+			store.removeAndMarkCompleted(entry.missionId());
+			McStellaVillages.LOGGER.info(
+				"[BEHAVIOR] mod={} event=trial_reward_already_completed mission={} owner={} level={}",
+				McStellaVillages.MOD_ID, entry.missionId(), entry.ownerId(), entry.trialLevel()
+			);
+			if (immediate) {
+				JobTrainer.say(owner, "The boss fell, but the trial pays nothing now.");
+			}
+			return false;
+		}
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=trial_reward_retained mission={} owner={} level={} reason=grant_failed",
+			McStellaVillages.MOD_ID, entry.missionId(), entry.ownerId(), entry.trialLevel()
+		);
+		return false;
+	}
+
+	private static String resolveJob(final MissionRecord mission, final @Nullable ServerPlayer owner) {
+		if (owner != null && RpgJobs.available()) {
+			String live = RpgJobs.job(owner);
+			if (!RpgJobs.NONE.equals(live)) {
+				return live;
+			}
+		}
+		String active = ACTIVE_TRIAL_JOBS.get(mission.id());
+		if (active != null && !active.isBlank()) {
+			return active;
+		}
+		return LAST_ACCEPTED_JOBS.getOrDefault(mission.ownerId(), RpgJobs.NONE);
 	}
 }

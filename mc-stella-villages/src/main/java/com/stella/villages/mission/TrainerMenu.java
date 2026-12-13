@@ -4,9 +4,9 @@ import com.stella.villages.DescriptionLines;
 import com.stella.villages.patrol.Conversation;
 import java.util.List;
 import java.util.OptionalInt;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -20,6 +20,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The trainer's menu, a three-row chest menu that any client can show without a mod. Slot 4 states what the player
@@ -38,22 +39,32 @@ public final class TrainerMenu extends ChestMenu {
 	private static final int SIZE = ROWS * 9;
 	private static final List<Item> JOB_ICONS = List.of(Items.BOW, Items.IRON_SWORD, Items.ENCHANTED_BOOK, Items.GOLDEN_APPLE);
 	private final Mob trainer;
+	private final SimpleContainer board;
+	private @Nullable String pendingJob;
 
-	private TrainerMenu(final int id, final Inventory inventory, final Mob trainer, final ServerPlayer player) {
-		super(MenuType.GENERIC_9x3, id, inventory, board(player), ROWS);
+	private TrainerMenu(final int id, final Inventory inventory, final Mob trainer, final ServerPlayer player, final SimpleContainer board) {
+		super(MenuType.GENERIC_9x3, id, inventory, board, ROWS);
 		this.trainer = trainer;
+		this.board = board;
+		populate(this.board, player, null);
 	}
 
 	static void open(final ServerPlayer player, final Mob trainer) {
 		if (player.openMenu(new SimpleMenuProvider(
-			(id, inventory, opener) -> new TrainerMenu(id, inventory, trainer, player), Component.literal(TITLE)
+			(id, inventory, opener) -> new TrainerMenu(id, inventory, trainer, player, new SimpleContainer(SIZE)), Component.literal(TITLE)
 		)).isPresent()) {
 			Conversation.begin(trainer, player);
 		}
 	}
 
+	/** The job awaiting a second confirming click in this menu session, or null. */
+	public @Nullable String pendingJob() {
+		return this.pendingJob;
+	}
+
 	@Override
 	public void removed(final Player player) {
+		this.pendingJob = null;
 		super.removed(player);
 		if (player instanceof ServerPlayer serverPlayer) {
 			Conversation.linger(this.trainer, serverPlayer);
@@ -70,28 +81,32 @@ public final class TrainerMenu extends ChestMenu {
 		return -1;
 	}
 
-	private static SimpleContainer board(final ServerPlayer player) {
-		SimpleContainer board = new SimpleContainer(SIZE);
+	private static void populate(final SimpleContainer board, final ServerPlayer player, final @Nullable String pendingJob) {
 		ItemStack glass = new ItemStack(Items.STAINED_GLASS_PANE.gray());
 		glass.set(DataComponents.ITEM_NAME, Component.literal(" "));
 		for (int slot = 0; slot < SIZE; slot++) {
 			board.setItem(slot, glass.copy());
 		}
 		String refusal = JobTrainer.chooseRefusal(player);
-		board.setItem(INFO_SLOT, info(player, refusal));
-		if (refusal == null) {
-			for (int i = 0; i < JOB_SLOTS.length; i++) {
-				board.setItem(JOB_SLOTS[i], jobIcon(i));
-			}
+		String activePending = refusal == null ? pendingJob : null;
+		board.setItem(INFO_SLOT, info(player, refusal, activePending));
+		for (int i = 0; i < JOB_SLOTS.length; i++) {
+			String job = RpgJobs.JOBS.get(i);
+			board.setItem(JOB_SLOTS[i], jobIcon(i, refusal, job.equals(activePending)));
 		}
-		OptionalInt trial = JobTrials.offer(player);
-		if (trial.isPresent()) {
-			board.setItem(TRIAL_SLOT, trialIcon(trial.getAsInt()));
-		}
-		return board;
+		board.setItem(TRIAL_SLOT, nextTrialIcon(player));
 	}
 
-	private static ItemStack info(final ServerPlayer player, final String refusal) {
+	private static ItemStack info(final ServerPlayer player, final @Nullable String refusal, final @Nullable String pendingJob) {
+		if (refusal == null && pendingJob != null) {
+			ItemStack icon = new ItemStack(Items.EMERALD);
+			icon.set(DataComponents.ITEM_NAME, Component.literal("Confirm: " + pendingJob));
+			List<Component> lore = new java.util.ArrayList<>();
+			lore.addAll(DescriptionLines.lines("Click " + pendingJob + " again to confirm", ChatFormatting.GOLD));
+			lore.addAll(DescriptionLines.lines("A job is permanent", ChatFormatting.GRAY));
+			icon.set(DataComponents.LORE, new ItemLore(lore));
+			return icon;
+		}
 		ItemStack icon = new ItemStack(refusal == null ? Items.PAPER : Items.BARRIER);
 		if (refusal == null) {
 			icon.set(DataComponents.ITEM_NAME, Component.literal("Choose your job"));
@@ -106,11 +121,37 @@ public final class TrainerMenu extends ChestMenu {
 		return icon;
 	}
 
-	private static ItemStack jobIcon(final int index) {
+	private static ItemStack jobIcon(final int index, final @Nullable String refusal, final boolean pending) {
 		String job = RpgJobs.JOBS.get(index);
 		ItemStack icon = new ItemStack(JOB_ICONS.get(index));
 		icon.set(DataComponents.ITEM_NAME, Component.literal(JobInfo.choiceTitle(job)));
-		icon.set(DataComponents.LORE, new ItemLore(JobInfo.lore(job)));
+		icon.set(DataComponents.LORE, new ItemLore(JobInfo.lore(job, refusal, pending)));
+		return icon;
+	}
+
+	private static ItemStack nextTrialIcon(final ServerPlayer player) {
+		OptionalInt offered = JobTrials.offer(player);
+		if (offered.isPresent()) {
+			return trialIcon(offered.getAsInt());
+		}
+		OptionalInt next = JobTrials.nextTrialLevel(player);
+		ItemStack icon = new ItemStack(Items.IRON_BARS);
+		if (next.isPresent()) {
+			int nextLevel = next.getAsInt();
+			icon.set(DataComponents.ITEM_NAME, Component.literal("Next Trial: level " + nextLevel));
+			List<Component> lore = new java.util.ArrayList<>();
+			lore.addAll(DescriptionLines.block("job, level " + nextLevel,
+				"Reach level " + nextLevel + " for the next boss trial. Current: level " + player.experienceLevel + "."));
+			lore.addAll(DescriptionLines.lines("Locked", ChatFormatting.RED));
+			icon.set(DataComponents.LORE, new ItemLore(lore));
+		} else {
+			icon.set(DataComponents.ITEM_NAME, Component.literal("Next Trial: level " + RpgJobs.FIRST_TRIAL_LEVEL));
+			List<Component> lore = new java.util.ArrayList<>();
+			lore.addAll(DescriptionLines.block("job, level " + RpgJobs.FIRST_TRIAL_LEVEL,
+				"Choose a job first. Boss trials unlock at level " + RpgJobs.FIRST_TRIAL_LEVEL + "."));
+			lore.addAll(DescriptionLines.lines("Locked", ChatFormatting.RED));
+			icon.set(DataComponents.LORE, new ItemLore(lore));
+		}
 		return icon;
 	}
 
@@ -126,21 +167,37 @@ public final class TrainerMenu extends ChestMenu {
 		return icon;
 	}
 
-	/** No click moves anything. A click on a job or the trial asks the trainer. */
+	/** No click moves anything. A click on a job selects then confirms; a click on an eligible trial asks the trainer. */
 	@Override
 	public void clicked(final int slot, final int button, final ContainerInput input, final Player player) {
 		if (player instanceof ServerPlayer serverPlayer && (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)) {
 			int job = jobIndex(slot);
 			if (job >= 0 && this.getSlot(slot).getItem().is(JOB_ICONS.get(job))) {
-				if (JobTrainer.choose(serverPlayer, RpgJobs.JOBS.get(job))) {
-					serverPlayer.closeContainer();
-					return;
+				String refusal = JobTrainer.chooseRefusal(serverPlayer);
+				if (refusal != null) {
+					this.pendingJob = null;
+					populate(this.board, serverPlayer, null);
+				} else {
+					String clickedJob = RpgJobs.JOBS.get(job);
+					if (clickedJob.equals(this.pendingJob)) {
+						this.pendingJob = null;
+						if (JobTrainer.choose(serverPlayer, clickedJob)) {
+							serverPlayer.closeContainer();
+							return;
+						}
+						populate(this.board, serverPlayer, null);
+					} else {
+						this.pendingJob = clickedJob;
+						populate(this.board, serverPlayer, this.pendingJob);
+					}
 				}
-			} else if (slot == TRIAL_SLOT && this.getSlot(slot).getItem().is(Items.SKELETON_SKULL)) {
+			} else if (slot == TRIAL_SLOT && this.getSlot(slot).getItem().is(Items.SKELETON_SKULL) && JobTrials.offer(serverPlayer).isPresent()) {
+				this.pendingJob = null;
 				if (JobTrials.accept(serverPlayer, this.trainer)) {
 					serverPlayer.closeContainer();
 					return;
 				}
+				populate(this.board, serverPlayer, null);
 			}
 		}
 		// The client predicted a pickup, so it is told the board is unchanged.

@@ -19,6 +19,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -124,16 +126,33 @@ public final class MissionService {
 	private static final Map<UUID, Map<ActiveContractKey, VillageContracts.ContractSpec>> ACTIVE_CONTRACTS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Mob> ACTIVE_NEMESES = new ConcurrentHashMap<>();
 	private static final Map<UUID, String> LAST_REJECTIONS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> LAST_ACCEPTED_NEMESIS_BUFFS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> MISSING_COMPANION_TICKS = new ConcurrentHashMap<>();
+	private static final List<Consumer<ServerPlayer>> JOIN_CALLBACKS = new CopyOnWriteArrayList<>();
 
 	private MissionService() {
+	}
+
+	/** Registers an additional player-join callback (used by S04 pending trial delivery). */
+	public static void registerJoinCallback(final Consumer<ServerPlayer> callback) {
+		if (callback != null && !JOIN_CALLBACKS.contains(callback)) {
+			JOIN_CALLBACKS.add(callback);
+		}
 	}
 
 	public static void register() {
 		NemesisCompanionDeaths.register();
 		NemesisMapItem.register();
 		QuestMobState.register();
-		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> QuestMissions.payPending(handler.getPlayer()));
+		SlayerChoreography.register();
+		JobTrials.register();
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+			ServerPlayer player = handler.getPlayer();
+			QuestMissions.payPending(player);
+			for (Consumer<ServerPlayer> callback : JOIN_CALLBACKS) {
+				callback.accept(player);
+			}
+		});
 		UseEntityCallback.EVENT.register(MissionService::onUseEntity);
 		UseEntityCallback.EVENT.register(JobTrainer::onUseEntity);
 		UseEntityCallback.EVENT.register(GuardQuests::onUseEntity);
@@ -154,6 +173,12 @@ public final class MissionService {
 	/** The reason the player's last offer was turned down, so the board can say why. */
 	public static String lastRejection(final UUID playerId) {
 		return LAST_REJECTIONS.getOrDefault(playerId, "unknown");
+	}
+
+	/** The disclosed buff name for the player's most recently accepted Nemesis contract, or empty. */
+	public static String lastAcceptedNemesisBuff(final UUID playerId) {
+		Integer index = LAST_ACCEPTED_NEMESIS_BUFFS.get(playerId);
+		return index == null ? "" : NemesisKit.buffName(index);
 	}
 
 	public static boolean acceptOffer(final ServerPlayer player, final UUID headId, final UUID offerId) {
@@ -182,9 +207,12 @@ public final class MissionService {
 			return reject(player, headId, offerId, "no_safe_target");
 		}
 
+		int nemesisBuffIndex = offer.kind() == MissionKind.NEMESIS ? NemesisKit.randomBuff(level.getRandom()) : 0;
 		ItemStack map;
 		try {
-			map = NemesisMapItem.create(level, targetPosition.get());
+			map = offer.kind() == MissionKind.NEMESIS
+				? NemesisMapItem.create(level, targetPosition.get(), nemesisBuffIndex)
+				: NemesisMapItem.create(level, targetPosition.get());
 		} catch (IllegalArgumentException | IllegalStateException error) {
 			return reject(player, headId, offerId, "map_creation_failed");
 		}
@@ -192,12 +220,19 @@ public final class MissionService {
 		if (mapId == null) {
 			return reject(player, headId, offerId, "map_id_missing");
 		}
+		int remaining = offer.kind() == MissionKind.KILL ? offer.count()
+			: offer.kind() == MissionKind.NEMESIS ? nemesisBuffIndex : 0;
 		MissionRecord mission = new MissionRecord(
 			UUID.randomUUID(), player.getUUID(), offer.targetType(), targetPosition.get(),
 			Optional.empty(), MissionStatus.TARGET_PENDING, Optional.of(mapId), level.dimension(),
-			offer.kind(), offer.kind() == MissionKind.KILL ? offer.count() : 0, List.of()
+			offer.kind(), remaining, List.of()
 		);
 		data.addMission(mission);
+		if (offer.kind() == MissionKind.NEMESIS) {
+			LAST_ACCEPTED_NEMESIS_BUFFS.put(player.getUUID(), nemesisBuffIndex);
+		} else {
+			LAST_ACCEPTED_NEMESIS_BUFFS.remove(player.getUUID());
+		}
 		deliverMap(level, player, map, mapId);
 		BOARDS.put(player.getUUID(), new MissionBoard(board.boardKey(), board.villageId(), board.head(), board.boardPos(), createOffers(level)));
 		McStellaVillages.LOGGER.info(
@@ -554,6 +589,28 @@ public final class MissionService {
 		return "traded";
 	}
 
+	/** Revalidates and handles turning in one authenticated Nemesis Head for the high-tier reward. */
+	public static String handleBoardHighTierHeadTurnIn(final ServerPlayer player, final UUID boardKey) {
+		if (!(player.level() instanceof ServerLevel level)) {
+			return "stale_or_foreign_head";
+		}
+		MissionBoard board = BOARDS.get(player.getUUID());
+		if (board == null || !board.boardKey().equals(boardKey)) {
+			return "stale_or_foreign_head";
+		}
+		if (!board.stillValid(level, player)) {
+			return "head_missing_or_out_of_range";
+		}
+		if (!NemesisHead.tradeHighTierFromInventory(level, player)) {
+			return "no_authentic_nemesis_head";
+		}
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=nemesis_head_high_tier_traded source=mission_board player={} books={} diamonds={}",
+			McStellaVillages.MOD_ID, player.getUUID(), NemesisHead.HIGH_TIER_BOOK_COUNT, NemesisHead.HIGH_TIER_DIAMONDS
+		);
+		return "traded_high_tier";
+	}
+
 	private static void onChunkLoad(final ServerLevel level, final LevelChunk chunk) {
 		spawnPendingMissions(level, chunk);
 	}
@@ -588,7 +645,7 @@ public final class MissionService {
 		nemesis.addTag(NEMESIS_TAG);
 		ReactiveState.get(nemesis).setGearApplied(true);
 		EliteState.setSummoned(nemesis, true);
-		int buffIndex = NemesisKit.randomBuff(nemesis);
+		int buffIndex = NemesisKit.normalizeBuffIndex(mission.remaining());
 		GearTier tier = nemesis.getRandom().nextBoolean() ? GearTier.DIAMOND : GearTier.NETHERITE;
 		NemesisState.attach(nemesis, mission.id(), buffIndex);
 		NemesisKit.applyElite(nemesis, tier, buffIndex);
@@ -607,7 +664,8 @@ public final class MissionService {
 		VillageWorldData data = VillageWorldData.get(level);
 		data.addMission(new MissionRecord(
 			mission.id(), mission.ownerId(), mission.targetType(), mission.targetPosition(),
-			Optional.of(nemesis.getUUID()), MissionStatus.ACTIVE, mission.mapId(), mission.dimension()
+			Optional.of(nemesis.getUUID()), MissionStatus.ACTIVE, mission.mapId(), mission.dimension(),
+			MissionKind.NEMESIS, buffIndex, mission.mobIds()
 		));
 		ACTIVE_NEMESES.put(nemesis.getUUID(), nemesis);
 		spawnCompanion(level, nemesis, buffIndex, tier);
@@ -642,7 +700,11 @@ public final class MissionService {
 
 	private static void tick(final ServerLevel level) {
 		for (Mob nemesis : List.copyOf(ACTIVE_NEMESES.values())) {
-			if (nemesis.level() != level || !nemesis.isAlive() || nemesis.tickCount % 20 != 0) {
+			if (nemesis.level() != level || !nemesis.isAlive()) {
+				continue;
+			}
+			NemesisEnrage.tick(level, nemesis);
+			if (nemesis.tickCount % 20 != 0) {
 				continue;
 			}
 			NemesisState state = NemesisState.get(nemesis);
@@ -786,17 +848,7 @@ public final class MissionService {
 		if (!(victim instanceof Mob nemesis) || !(victim.level() instanceof ServerLevel level) || damage <= 0.0F) {
 			return;
 		}
-		NemesisState state = NemesisState.get(nemesis);
-		if (state == null || state.enraged() || nemesis.getHealth() > nemesis.getMaxHealth() * 0.5F
-			|| !NemesisState.markEnraged(nemesis)) {
-			return;
-		}
-		nemesis.addEffect(new MobEffectInstance(MobEffects.STRENGTH, NEMESIS_ENRAGE_DURATION, 0));
-		nemesis.addEffect(new MobEffectInstance(MobEffects.SPEED, NEMESIS_ENRAGE_DURATION, 0));
-		McStellaVillages.LOGGER.info(
-			"[BEHAVIOR] mod={} event=nemesis_enraged mission={} entity={} duration={}",
-			McStellaVillages.MOD_ID, state.missionId(), nemesis.getUUID(), NEMESIS_ENRAGE_DURATION
-		);
+		NemesisEnrage.onDamage(level, nemesis, damage);
 	}
 
 	private static void checkExpeditionKillCredit(
@@ -854,6 +906,10 @@ public final class MissionService {
 		}
 		ACTIVE_NEMESES.remove(nemesis.getUUID(), nemesis);
 		MISSING_COMPANION_TICKS.remove(nemesis.getUUID());
+		NemesisEnrage.cancel(nemesis, "death");
+		boolean companionFirstBonus = NemesisCompanionDeaths.consumeCompanionFirstCredit(
+			level, state.missionId(), state.companionId().orElse(null)
+		);
 		NemesisCompanionDeaths.clear(level, state.missionId());
 		state.companionId().map(level::getEntity).ifPresent(Entity::discard);
 		VillageWorldData data = VillageWorldData.get(level);
@@ -874,14 +930,22 @@ public final class MissionService {
 			McStellaVillages.MOD_ID, mission.id(), nemesis.getUUID(), source.getEntity() == null ? "unknown" : source.getEntity().getUUID()
 		);
 		List<ItemStack> reward = rollReward(level, nemesis, nemesis.getRandom());
+		if (companionFirstBonus) {
+			reward.add(companionFirstBonus(level, nemesis.getRandom()));
+		}
 		reward.forEach(stack -> drop(level, nemesis, stack));
 		data.removeMission(mission.id());
 		McStellaVillages.LOGGER.info(
-			"[BEHAVIOR] mod={} event=mission_reward mission={} owner={} emerald_stacks={} potions={} book={} diamonds={} ancient_debris={} items={}",
+			"[BEHAVIOR] mod={} event=mission_reward mission={} owner={} emerald_stacks={} potions={} book={} diamonds={} ancient_debris={} companion_bonus={} items={}",
 			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), REWARD_EMERALD_STACKS, REWARD_POTIONS,
 			reward.get(0).getItem(), rewardCount(reward, Items.DIAMOND),
-			rewardCount(reward, Items.ANCIENT_DEBRIS), reward.size()
+			rewardCount(reward, Items.ANCIENT_DEBRIS), companionFirstBonus, reward.size()
 		);
+	}
+
+	/** Bonus reward granted once when the Nemesis's associated companion was defeated before the Nemesis. */
+	public static ItemStack companionFirstBonus(final ServerLevel level, final RandomSource random) {
+		return NemesisHead.randomEnchantedBook(level, random);
 	}
 
 	private static int rewardCount(final List<ItemStack> reward, final Item item) {

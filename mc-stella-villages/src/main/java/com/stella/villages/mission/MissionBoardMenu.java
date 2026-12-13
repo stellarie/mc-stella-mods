@@ -244,9 +244,10 @@ public final class MissionBoardMenu extends ChestMenu {
 
 	private static ItemStack headTurnInIcon() {
 		return panelIcon("Mob Head Turn-In", List.of(
-			Component.literal("Turn in 1 valid Nemesis or Mob Head"),
-			Component.literal("Reward: 3 random Enchanted Books"),
-			Component.literal("Click to turn in one head from your inventory")
+			Component.literal("Left-click: Standard mob head -> " + NemesisHead.STANDARD_BOOK_COUNT + " Enchanted Books"),
+			Component.literal("Right/Shift-click: Authentic Nemesis Head ->"),
+			Component.literal("  " + NemesisHead.HIGH_TIER_BOOK_COUNT + " max-level Books + " + NemesisHead.HIGH_TIER_DIAMONDS + " Diamonds"),
+			Component.literal("Authentic Nemesis Heads are kept safe from standard trade")
 		));
 	}
 
@@ -332,14 +333,19 @@ public final class MissionBoardMenu extends ChestMenu {
 		}
 		if (player instanceof ServerPlayer serverPlayer
 			&& (input == ContainerInput.PICKUP || input == ContainerInput.QUICK_MOVE)) {
-			this.handleUnifiedSlot(serverPlayer, slot);
+			this.handleUnifiedSlot(serverPlayer, slot, button, input);
 		}
 
 		// The client predicted a pickup, so it is told the board is unchanged.
 		this.sendAllDataToRemote();
 	}
 
-	private void handleUnifiedSlot(final ServerPlayer player, final int slot) {
+	private void handleUnifiedSlot(
+		final ServerPlayer player,
+		final int slot,
+		final int button,
+		final ContainerInput input
+	) {
 		switch (slot) {
 			case GUARD_STATUS_SLOT -> {
 				String result = MissionService.handleBoardGuardAction(player, this.boardKey);
@@ -348,10 +354,19 @@ public final class MissionBoardMenu extends ChestMenu {
 				}
 			}
 			case HEAD_TURN_IN_SLOT -> {
-				String result = MissionService.handleBoardHeadTurnIn(player, this.boardKey);
-				player.sendSystemMessage(Component.literal("traded".equals(result)
-					? "Mob head turned in for 3 enchanted books."
-					: "No valid mob head found to turn in."));
+				boolean highTier = button == 1 || input == ContainerInput.QUICK_MOVE;
+				if (highTier) {
+					String result = MissionService.handleBoardHighTierHeadTurnIn(player, this.boardKey);
+					player.sendSystemMessage(Component.literal("traded_high_tier".equals(result)
+						? "Authentic Nemesis Head redeemed for " + NemesisHead.HIGH_TIER_BOOK_COUNT
+							+ " max-level enchanted books and " + NemesisHead.HIGH_TIER_DIAMONDS + " diamonds."
+						: "No authentic Nemesis Head found to redeem."));
+				} else {
+					String result = MissionService.handleBoardHeadTurnIn(player, this.boardKey);
+					player.sendSystemMessage(Component.literal("traded".equals(result)
+						? "Mob head turned in for 3 enchanted books."
+						: "No valid mob head found to turn in."));
+				}
 			}
 			case SUPPLY_CONTRACT_SLOT -> this.handleContractSlot(player, VillageContracts.ContractType.SUPPLY);
 			case DEFENSE_CONTRACT_SLOT -> this.handleContractSlot(player, VillageContracts.ContractType.DEFENSE);
@@ -404,9 +419,18 @@ public final class MissionBoardMenu extends ChestMenu {
 			McStellaVillages.MOD_ID, player.getUUID(), offer.id(), accepted, reason
 		);
 		player.closeContainer();
-		player.sendSystemMessage(Component.literal(accepted
-			? "Mission accepted. Your map marks the target."
-			: "The village cannot give you that mission: " + reasonText(reason)));
+		if (accepted) {
+			String buff = offer.kind() == VillageWorldData.MissionKind.NEMESIS
+				? MissionService.lastAcceptedNemesisBuff(player.getUUID())
+				: "";
+			player.sendSystemMessage(Component.literal(buff.isEmpty()
+				? "Mission accepted. Your map marks the target."
+				: "Mission accepted. Your map marks the target. Nemesis Buff: " + buff + "."));
+		} else {
+			player.sendSystemMessage(Component.literal(
+				"The village cannot give you that mission: " + reasonText(reason)
+			));
+		}
 	}
 
 	private void slayer(final ServerPlayer player) {
