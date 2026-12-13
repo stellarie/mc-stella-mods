@@ -1,5 +1,6 @@
 package com.stella.ruins.world;
 
+import com.stella.ruins.BossTelegraphPayload;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -272,6 +273,7 @@ public final class BossAttackCycle {
 			return false;
 		}
 		emitTelegraphWarning(level, mob, anchor, spec.cue(), true);
+		emitTelegraphOverlay(level, mob, anchor, spec);
 		return true;
 	}
 
@@ -408,6 +410,45 @@ public final class BossAttackCycle {
 		}
 		if (playSound) {
 			level.playSound(null, mob.blockPosition(), cue.sound(), SoundSource.HOSTILE, cue.volume(), cue.pitch());
+		}
+	}
+
+	private static void emitTelegraphOverlay(
+		final ServerLevel level,
+		final Mob mob,
+		final Vec3 anchor,
+		final AttackSpec spec
+	) {
+		double radius = spec.cue().radius();
+		if (radius <= 0.0) {
+			return;
+		}
+		String id = spec.id().toLowerCase(java.util.Locale.ROOT);
+		boolean isCorridor = id.contains("charge") || id.contains("dash") || id.contains("line");
+		if (isCorridor) {
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_CORRIDOR,
+				anchor,
+				mob.getYRot(),
+				(float) Math.max(4.0, radius * 3.0),
+				(float) Math.max(1.5, radius),
+				0xE8B454,
+				spec.telegraphTicks(),
+				mob.getId()
+			);
+		} else {
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_CIRCLE,
+				anchor,
+				0.0F,
+				(float) radius,
+				0.0F,
+				0xE8B454,
+				spec.telegraphTicks(),
+				mob.getId()
+			);
 		}
 	}
 }

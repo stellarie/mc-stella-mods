@@ -1,5 +1,6 @@
 package com.stella.ruins.site.meteorcrater;
 
+import com.stella.ruins.BossTelegraphPayload;
 import com.stella.ruins.StellaRuins;
 import com.stella.ruins.world.MobAbility;
 import com.stella.ruins.world.RuinMobKind;
@@ -153,6 +154,17 @@ public final class CraterMobs {
 			if (phase >= STRIKE_TICKS && phase % STRIKE_TICKS < RuinMobs.ABILITY_TICKS && nearest != null) {
 				Vec3 spot = nearest.position();
 				PENDING.put(mob.getUUID(), new Pending(spot, mob.tickCount + WARNING_TICKS));
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_ASTROLABE,
+					spot,
+					0.0F,
+					(float) STRIKE_RADIUS,
+					0.0F,
+					0xFFD24C,
+					WARNING_TICKS,
+					mob.getId()
+				);
 				StellaRuins.LOGGER.debug("[RUINS] star golem {} marks {}", mob.getUUID(), spot);
 				warn(mob, level, spot, 0.0);
 			}
