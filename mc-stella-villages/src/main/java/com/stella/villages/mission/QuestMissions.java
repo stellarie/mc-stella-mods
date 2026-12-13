@@ -310,6 +310,7 @@ public final class QuestMissions {
 		boolean duplicate = owner != null && com.stella.villages.item.ApprenticeChestplate.playerOwns(owner);
 		ItemStack reward = com.stella.villages.item.ApprenticeChestplate.rewardFor(owner);
 		level.addFreshEntity(new ItemEntity(level, slime.getX(), slime.getY(), slime.getZ(), reward));
+		MissionService.grantHerosWelcome(level, owner);
 		if (duplicate && owner != null) {
 			owner.sendSystemMessage(Component.literal(
 				"You already own Apprentice's Chestplate; duplicate reward recycled into "

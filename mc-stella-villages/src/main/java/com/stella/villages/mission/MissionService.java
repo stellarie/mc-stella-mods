@@ -27,12 +27,16 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -934,6 +938,10 @@ public final class MissionService {
 			reward.add(companionFirstBonus(level, nemesis.getRandom()));
 		}
 		reward.forEach(stack -> drop(level, nemesis, stack));
+		ServerPlayer hero = source != null && source.getEntity() instanceof ServerPlayer killer
+			? killer
+			: level.getServer().getPlayerList().getPlayer(mission.ownerId());
+		grantHerosWelcome(level, hero);
 		data.removeMission(mission.id());
 		McStellaVillages.LOGGER.info(
 			"[BEHAVIOR] mod={} event=mission_reward mission={} owner={} emerald_stacks={} potions={} book={} diamonds={} ancient_debris={} companion_bonus={} items={}",
@@ -946,6 +954,31 @@ public final class MissionService {
 	/** Bonus reward granted once when the Nemesis's associated companion was defeated before the Nemesis. */
 	public static ItemStack companionFirstBonus(final ServerLevel level, final RandomSource random) {
 		return NemesisHead.randomEnchantedBook(level, random);
+	}
+
+	static final int HEROS_STRIDE_TICKS = 3_600;
+	static final int HEROS_REGEN_TICKS = 200;
+
+	static void grantHerosWelcome(final ServerLevel level, final @Nullable ServerPlayer player) {
+		if (player == null) {
+			return;
+		}
+		player.addEffect(new MobEffectInstance(MobEffects.SPEED, HEROS_STRIDE_TICKS, 0));
+		player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, HEROS_REGEN_TICKS, 0));
+		level.playSound(
+			null,
+			player.getX(),
+			player.getY(),
+			player.getZ(),
+			SoundEvents.BELL_RESONATE,
+			SoundSource.PLAYERS,
+			1.0F,
+			1.0F
+		);
+		player.sendSystemMessage(
+			Component.literal("✦ Hero's Welcome! The village celebrates your victory!").withStyle(ChatFormatting.GOLD),
+			false
+		);
 	}
 
 	private static int rewardCount(final List<ItemStack> reward, final Item item) {
