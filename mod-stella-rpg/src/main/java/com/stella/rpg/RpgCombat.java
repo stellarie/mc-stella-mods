@@ -8,7 +8,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Holder;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
@@ -149,8 +153,18 @@ public final class RpgCombat {
 		if (roller.roll(attacker, attacker.getRandom(), chance)) {
 			scaled *= CritBonuses.critMultiplier(attacker);
 			CRIT_VICTIM.set(victim);
+			if (attacker instanceof ServerPlayer) {
+				emitCritSpark(victim);
+			}
 		}
 		return (float) scaled;
+	}
+
+	private static void emitCritSpark(final LivingEntity victim) {
+		if (victim.level() instanceof ServerLevel serverLevel) {
+			serverLevel.sendParticles(ParticleTypes.END_ROD, victim.getX(), victim.getY(0.6), victim.getZ(), 6, 0.25, 0.25, 0.25, 0.06);
+			serverLevel.playSound(null, victim.blockPosition(), SoundEvents.AMETHYST_CLUSTER_HIT, SoundSource.PLAYERS, 0.35F, 1.6F);
+		}
 	}
 
 	/** A projectile with this tag deals the amount another mod set: the dice, the status ATK and the crit roll skip it. */
