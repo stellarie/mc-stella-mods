@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,9 +22,10 @@ public final class Sanctuary {
 	public static final int PULSE_TICKS = 20;
 	private static final int RING_TICKS = 10;
 	private static final int RING_POINTS = 12;
+	private static final int STARLIGHT_POINTS = 6;
 	private static final int PRUNE_TICKS = 200;
-	private static final DustParticleOptions RED = new DustParticleOptions(0xFF3030, 0.9F);
-	private static final DustParticleOptions GREEN = new DustParticleOptions(0x30FF50, 0.9F);
+	private static final DustParticleOptions ILLUMINATED_GOLD = new DustParticleOptions(0xC8A24A, 0.9F);
+	private static final DustParticleOptions IVORY_MOTE = new DustParticleOptions(0xF2ECDF, 0.85F);
 
 	private static final Map<UUID, int[]> AGES = new ConcurrentHashMap<>();
 
@@ -42,8 +44,9 @@ public final class Sanctuary {
 				age[0]++;
 				if (age[0] % RING_TICKS == 0) {
 					double phase = age[0] * 0.05;
-					JobInnates.ring(priest.level(), GREEN, priest.position(), RADIUS, RING_POINTS, phase);
-					JobInnates.ring(priest.level(), RED, priest.position(), RADIUS, RING_POINTS, phase + Math.PI / RING_POINTS);
+					JobInnates.ring(priest.level(), ILLUMINATED_GOLD, priest.position(), RADIUS, RING_POINTS, phase);
+					JobInnates.ring(priest.level(), IVORY_MOTE, priest.position(), RADIUS, RING_POINTS, phase + Math.PI / RING_POINTS);
+					JobInnates.ring(priest.level(), ParticleTypes.END_ROD, priest.position(), RADIUS, STARLIGHT_POINTS, -phase);
 				}
 				if (age[0] % PULSE_TICKS == 0) {
 					pulse(priest);

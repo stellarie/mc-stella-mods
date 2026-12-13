@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -34,11 +35,15 @@ public final class ArcaneWard {
 	public static final double BURST_RADIUS = 3.0;
 	public static final double MATK_PER_UNIT = 100.0;
 	private static final int RING_TICKS = 4;
-	private static final int RING_POINTS = 10;
-	private static final double RING_RADIUS = 0.8;
-	private static final double RING_TURN = 0.35;
+	private static final int HEX_VERTICES = 6;
+	private static final double RING_RADIUS = 0.85;
+	private static final double RING_TURN = 0.12;
+	private static final int NOVA_RAYS = 12;
 	private static final int PRUNE_TICKS = 200;
 	private static final float EMPTY = 0.001F;
+	private static final DustParticleOptions CELESTIAL_CYAN = new DustParticleOptions(0x5CE6FF, 0.85F);
+	private static final DustParticleOptions MIDNIGHT_INDIGO = new DustParticleOptions(0x1B1D3A, 0.9F);
+	private static final DustParticleOptions ASTRAL_VIOLET = new DustParticleOptions(0xA864FF, 1.0F);
 
 	private static final class State {
 		int sinceHit = REFILL_TICKS;
@@ -104,11 +109,12 @@ public final class ArcaneWard {
 		if (capacity > 0.0F && state.sinceHit >= REFILL_TICKS && absorption + EMPTY < capacity) {
 			player.setAbsorptionAmount(capacity);
 			absorption = player.getAbsorptionAmount();
+			renderHexWard(player.level(), player.position(), state.age * RING_TURN);
 			StellaRpg.LOGGER.info("[BEHAVIOR] mod={} event=arcane_ward_refill owner={} shield={}", StellaRpg.MOD_ID, player.getUUID(), absorption);
 		}
 		state.held = absorption > EMPTY;
 		if (state.held && state.age % RING_TICKS == 0) {
-			JobInnates.ring(player.level(), ParticleTypes.SMALL_FLAME, player.position(), RING_RADIUS, RING_POINTS, state.age * RING_TURN);
+			renderHexWard(player.level(), player.position(), state.age * RING_TURN);
 		}
 		state.age++;
 	}
@@ -126,8 +132,27 @@ public final class ArcaneWard {
 				hurt++;
 			}
 		}
-		level.sendParticles(ParticleTypes.FLAME, player.getX(), player.getY(0.5), player.getZ(), 24, 0.6, 0.4, 0.6, 0.05);
+		renderShatterNova(level, player);
 		level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.8F, 1.4F);
 		StellaRpg.LOGGER.info("[BEHAVIOR] mod={} event=arcane_ward_break owner={} matk={} hurt={}", StellaRpg.MOD_ID, player.getUUID(), matk, hurt);
+	}
+
+	private static void renderHexWard(final ServerLevel level, final net.minecraft.world.phys.Vec3 feet, final double phase) {
+		JobInnates.ring(level, ParticleTypes.END_ROD, feet, RING_RADIUS, HEX_VERTICES, phase);
+		JobInnates.ring(level, CELESTIAL_CYAN, feet, RING_RADIUS, HEX_VERTICES, phase + Math.PI / HEX_VERTICES);
+		JobInnates.ring(level, MIDNIGHT_INDIGO, feet, RING_RADIUS * 0.92, HEX_VERTICES, phase + Math.PI / (HEX_VERTICES * 2.0));
+	}
+
+	private static void renderShatterNova(final ServerLevel level, final ServerPlayer player) {
+		double cx = player.getX();
+		double cy = player.getY(0.5);
+		double cz = player.getZ();
+		for (int ray = 0; ray < NOVA_RAYS; ray++) {
+			double angle = ray * 2.0 * Math.PI / NOVA_RAYS;
+			double dx = Math.cos(angle);
+			double dz = Math.sin(angle);
+			level.sendParticles(ParticleTypes.END_ROD, cx + dx * 0.4, cy, cz + dz * 0.4, 0, dx * 0.35, 0.08, dz * 0.35, 1.0);
+			level.sendParticles(ray % 2 == 0 ? CELESTIAL_CYAN : ASTRAL_VIOLET, cx + dx * 0.7, cy, cz + dz * 0.7, 2, 0.15, 0.2, 0.15, 0.04);
+		}
 	}
 }
