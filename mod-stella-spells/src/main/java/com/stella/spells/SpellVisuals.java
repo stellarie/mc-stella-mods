@@ -327,13 +327,18 @@ public final class SpellVisuals {
 		Vec3 animationCenter = departure;
 		switch (definition.targetMode()) {
 			case HOSTILE -> {
-				Vec3 center = target.getBoundingBox().getCenter();
+				Vec3 center = target != null ? target.getBoundingBox().getCenter() : point;
+				if (center == null) {
+					break;
+				}
+				double width = target != null ? target.getBbWidth() : 0.8;
+				Vec3 groundPos = target != null ? target.position() : point;
 				beam(level, caster, spell, visual.primary(), caster.getEyePosition(), center);
-				burst(level, caster, spell, visual.primary(), center, target.getBbWidth());
-				burst(level, caster, spell, visual.secondary(), center, target.getBbWidth());
+				burst(level, caster, spell, visual.primary(), center, width);
+				burst(level, caster, spell, visual.secondary(), center, width);
 				flyBolt(level, caster, spell, center, modifiers);
 				if (radius > 0.0) {
-					animationCenter = target.position();
+					animationCenter = groundPos;
 					magicCircle(level, caster, spell, circleColor, animationCenter, radius);
 				} else {
 					animationCenter = center;
@@ -440,7 +445,7 @@ public final class SpellVisuals {
 		final Vec3 point, final Vec3 departure, final double radius, final SpellModifiers.CastModifiers modifiers
 	) {
 		Vec3 eye = caster.getEyePosition();
-		Vec3 targetCenter = target != null ? target.getBoundingBox().getCenter() : null;
+		Vec3 targetCenter = target != null ? target.getBoundingBox().getCenter() : point;
 		switch (spell.getPath()) {
 			case "ice_lance" -> {
 				if (targetCenter != null) {
@@ -470,9 +475,10 @@ public final class SpellVisuals {
 			}
 			case "ember_brand" -> {
 				if (targetCenter != null) {
+					Vec3 emberBase = target != null ? target.position() : targetCenter;
 					helixBeam(level, caster, eye, targetCenter, ParticleTypes.SMALL_FLAME, 0xFF6A3D, 0.20, 2.0, 18);
-					orbitalRing(level, caster, target.position(), 0.85, 0.18, 0xFF6A3D, 12, 0.0, ParticleTypes.FLAME);
-					orbitalRing(level, caster, target.position(), 0.55, 0.22, PALETTE_GOLD, 8, Math.PI / 4.0, null);
+					orbitalRing(level, caster, emberBase, 0.85, 0.18, 0xFF6A3D, 12, 0.0, ParticleTypes.FLAME);
+					orbitalRing(level, caster, emberBase, 0.55, 0.22, PALETTE_GOLD, 8, Math.PI / 4.0, null);
 				}
 			}
 			case "static_lash" -> {

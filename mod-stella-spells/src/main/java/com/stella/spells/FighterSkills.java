@@ -239,20 +239,25 @@ public final class FighterSkills {
 		SpellStatusApi.bleed(foe, ticks, Math.max(0, maxAmplifier), caster);
 	}
 
-	/** Leap Slam: the caster lands beside the target and the landing throws everything around it. */
+	/** Leap Slam: the caster lands beside the target (or at the aimed ground point) and the landing throws everything around it. */
 	static boolean applyLeapSlam(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 landing;
+		float yaw;
+		if (target != null) {
+			landing = spotBeside(caster, target);
+			yaw = target.getYRot();
+		} else if (point != null) {
+			landing = point;
+			yaw = caster.getYRot();
+		} else {
 			return false;
 		}
-		Vec3 landing = spotBeside(caster, target);
 		if (landing == null) {
 			return false;
 		}
 		SpellNumbers numbers = SpellNumbers.LEAP_SLAM;
-		move(caster, landing, target.getYRot());
-		boolean struck = false;
+		move(caster, landing, yaw);
 		for (Mob foe : foesAround(caster, numbers.radius(modifiers))) {
-			struck = true;
 			hit(caster, foe, numbers.damage(), modifiers);
 			pushUp(caster, foe, LAUNCH_UP);
 			if (modifiers.awakened()) {
@@ -261,7 +266,7 @@ public final class FighterSkills {
 				), caster);
 			}
 		}
-		return struck || true;
+		return true;
 	}
 
 	/** Whirlwind: three pulses twenty ticks apart, the later ones answering on the server tick. */
@@ -295,13 +300,13 @@ public final class FighterSkills {
 
 	/** Shield Bash: Shield Shockwave AoE hitting all hostiles in a 90-degree forward cone (3.5-block reach) with damage, stagger, and knockback. */
 	static boolean applyShieldBash(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null || !carriesShield(caster)) {
+		if (!carriesShield(caster) || (target == null && point == null)) {
 			return false;
 		}
 		SpellNumbers numbers = SpellNumbers.SHIELD_BASH;
 		double reach = Math.max(SHIELD_BASH_REACH, numbers.radius(modifiers));
 		List<Mob> struck = new ArrayList<>(foesInCone(caster, reach, SHIELD_BASH_HALF_ANGLE));
-		if (!struck.contains(target)) {
+		if (target != null && !struck.contains(target)) {
 			struck.add(target);
 		}
 		for (Mob foe : struck) {
@@ -309,7 +314,7 @@ public final class FighterSkills {
 			SpellStatusApi.stagger(foe, numbers.durationTicks(modifiers), caster);
 			knockbackAway(caster, foe, 0.8, 0.25);
 		}
-		if (modifiers.awakened()) {
+		if (modifiers.awakened() && target != null) {
 			Vec3 behind = target.position().subtract(caster.position());
 			double wake = numbers.radius(modifiers);
 			// The wake stands behind the target, so the search runs from the target and not from the caster.
@@ -360,7 +365,7 @@ public final class FighterSkills {
 	/** Execute: a heavier blow the weaker the target is, and a heavier one again while it bleeds. Awakened kill triggers cooldown reset + 3-block blood-burst AoE + Bleed. */
 	static boolean applyExecute(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null) {
-			return false;
+			return point != null;
 		}
 		SpellNumbers numbers = SpellNumbers.EXECUTE;
 		float factor = 1.0F;

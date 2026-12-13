@@ -1076,7 +1076,7 @@ public final class ArcherSkills {
 	static boolean applyDoubleStrafe(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!bowReady(caster) || target == null) {
+		if (!bowReady(caster) || (target == null && point == null)) {
 			return false;
 		}
 		int shots = modifiers.awakened() ? AWAKENED_STRAFE_HITS : DOUBLE_STRAFE_HITS;
@@ -1086,6 +1086,12 @@ public final class ArcherSkills {
 			arrows[shot] = takeSkillArrow(caster);
 		}
 		ArcherVisuals.note(caster, arrows[0]);
+		if (target == null) {
+			Vec3 dir = point.subtract(caster.getEyePosition());
+			Vec3 aimDir = dir.lengthSqr() > 1.0E-6 ? dir.normalize() : caster.getLookAngle();
+			trail(caster, "rapid_fire", aimDir, RAPID_FIRE_RANGE, null, ArcherVisuals.colorOf(arrows[0]));
+			return true;
+		}
 		trail(caster, "rapid_fire", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrows[0]));
 		ServerLevel level = (ServerLevel) caster.level();
 		List<Mob> bouncePool = new ArrayList<>();
@@ -1287,11 +1293,12 @@ public final class ArcherSkills {
 	static boolean applyArrowRepel(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!bowReady(caster) || target == null) {
+		Vec3 center = target != null ? target.position() : point;
+		if (!bowReady(caster) || center == null) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
-		Vec3 away = target.position().subtract(caster.position());
+		Vec3 away = center.subtract(caster.position());
 		Vec3 flatDir = new Vec3(away.x, 0.0, away.z);
 		if (flatDir.lengthSqr() > 1.0E-6) {
 			flatDir = flatDir.normalize();
@@ -1303,24 +1310,28 @@ public final class ArcherSkills {
 		double halfConeCos = Math.cos(Math.toRadians(coneDeg * 0.5));
 		ItemStack arrow = takeSkillArrow(caster);
 		ArcherVisuals.note(caster, arrow);
-		trail(caster, "arrow_repel", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrow));
+		Vec3 aimDir = target != null ? towards(caster, target) : center.subtract(caster.getEyePosition()).normalize();
+		Vec3 vfxCenter = target != null ? target.getBoundingBox().getCenter() : center;
+		trail(caster, "arrow_repel", aimDir, RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrow));
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_SHOCKWAVE, "arrow_repel",
-			target.getBoundingBox().getCenter(), target.getBoundingBox().getCenter(),
+			vfxCenter, vfxCenter,
 			(float) GALE_SHOT_CONE_RANGE, 0xB8E8FF, 12, level.getRandom().nextInt()
 		);
 		int affected = 0;
-		hit(caster, target, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
-		shove(target, flatDir, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
-		if (modifiers.awakened()) {
-			target.addEffect(new MobEffectInstance(SpellStatus.STAGGERED, GALE_SHOT_STAGGER_TICKS, 0), caster);
+		if (target != null) {
+			hit(caster, target, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
+			shove(target, flatDir, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
+			if (modifiers.awakened()) {
+				target.addEffect(new MobEffectInstance(SpellStatus.STAGGERED, GALE_SHOT_STAGGER_TICKS, 0), caster);
+			}
+			affected++;
 		}
-		affected++;
-		for (Mob foe : foesAroundPoint(caster, target.position(), GALE_SHOT_CONE_RANGE)) {
+		for (Mob foe : foesAroundPoint(caster, center, GALE_SHOT_CONE_RANGE)) {
 			if (foe == target) {
 				continue;
 			}
-			Vec3 rel = foe.position().subtract(target.position());
+			Vec3 rel = foe.position().subtract(center);
 			Vec3 flatRel = new Vec3(rel.x, 0.0, rel.z);
 			if (flatRel.lengthSqr() <= 2.25 || flatRel.normalize().dot(flatDir) >= halfConeCos) {
 				hit(caster, foe, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
@@ -1332,7 +1343,7 @@ public final class ArcherSkills {
 			}
 		}
 		Spellbooks.LOGGER.info("[SPELL] event=ARROW_REPEL caster={} target={} affected={} cone={} strength={} awakened={}",
-			caster.getUUID(), target.getUUID(), affected, coneDeg, ARROW_REPEL_STRENGTH, modifiers.awakened());
+			caster.getUUID(), target == null ? "ground" : target.getUUID(), affected, coneDeg, ARROW_REPEL_STRENGTH, modifiers.awakened());
 		return true;
 	}
 

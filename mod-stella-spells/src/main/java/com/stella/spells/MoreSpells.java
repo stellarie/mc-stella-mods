@@ -117,14 +117,15 @@ public final class MoreSpells {
 	// The lance flies from the caster's eyes through the mob and on to its full range, piercing every hostile
 	// that stands on its line, and leaves a trail of snow mist behind it.
 	static boolean applyIceLance(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 aim = target != null ? target.getBoundingBox().getCenter() : point;
+		if (aim == null) {
 			return false;
 		}
 		ServerLevel level = caster.level();
 		Vec3 from = caster.getEyePosition();
-		Vec3 toward = target.getBoundingBox().getCenter().subtract(from);
+		Vec3 toward = aim.subtract(from);
 		if (toward.lengthSqr() < 1.0e-6) {
-			return false;
+			toward = caster.getLookAngle();
 		}
 		double width = modifiers.awakened() ? 1.6 : ICE_LANCE_WIDTH;
 		float damage = RpgBridge.damage(caster, ICE_LANCE_DAMAGE, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.3F : 1.0F);
@@ -132,7 +133,9 @@ public final class MoreSpells {
 		List<Mob> struck = new java.util.ArrayList<>(level.getEntitiesOfClass(Mob.class, new AABB(from, to).inflate(width),
 			candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
 				&& distanceToSegment(candidate.getBoundingBox().getCenter(), from, to) <= width + candidate.getBbWidth() / 2.0));
-		struck.add(0, target);
+		if (target != null) {
+			struck.add(0, target);
+		}
 		for (Mob mob : struck) {
 			hurt(caster, mob, damage);
 			freeze(mob, SpellNumbers.ICE_LANCE.controlTicks(mob, SpellNumbers.ICE_LANCE.durationTicks(modifiers)));
@@ -160,16 +163,21 @@ public final class MoreSpells {
 
 	// Soul Harvest AoE: drains up to 4 hostiles (6 awakened) within 4b simultaneously and heals caster with guaranteed minimum scaling.
 	static boolean applySoulSiphon(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 center = target != null ? target.position() : point;
+		if (center == null) {
 			return false;
 		}
 		ServerLevel level = caster.level();
 		double radius = 4.0 * modifiers.radiusMultiplier();
 		int maxTargets = modifiers.awakened() ? 6 : 4;
-		List<Mob> candidates = new java.util.ArrayList<>(hostiles(level, target.position(), radius));
-		candidates.remove(target);
-		candidates.sort(java.util.Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(target.position())).thenComparingInt(Mob::getId));
-		candidates.add(0, target);
+		List<Mob> candidates = new java.util.ArrayList<>(hostiles(level, center, radius));
+		if (target != null) {
+			candidates.remove(target);
+		}
+		candidates.sort(java.util.Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(center)).thenComparingInt(Mob::getId));
+		if (target != null) {
+			candidates.add(0, target);
+		}
 		int count = Math.min(maxTargets, candidates.size());
 		float drainDamage = RpgBridge.damage(caster, SOUL_SIPHON_DAMAGE, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
 		float totalLost = 0.0F;
@@ -184,15 +192,22 @@ public final class MoreSpells {
 				foe.getBoundingBox().getCenter(), casterCenter, 0.35F, 0xA64DFF, 12, level.getRandom().nextInt()
 			);
 		}
-		float minHeal = RpgBridge.heal(caster, 2.0F * count, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
-		CastHits.heal(caster, caster, Math.max(minHeal, RpgBridge.vanilla(totalLost)));
+		if (count > 0) {
+			float minHeal = RpgBridge.heal(caster, 2.0F * count, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
+			CastHits.heal(caster, caster, Math.max(minHeal, RpgBridge.vanilla(totalLost)));
+		} else {
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_BEAM, "soul_siphon",
+				center, casterCenter, 0.35F, 0xA64DFF, 12, level.getRandom().nextInt()
+			);
+		}
 		return true;
 	}
 
 	// The dart itself always stings, so an undead mob, which shrugs off Poison, still feels it.
 	static boolean applyVenomDart(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null) {
-			return false;
+			return point != null;
 		}
 		float damage = RpgBridge.damage(caster, Math.max(VENOM_DAMAGE, 4.0F), modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
 		hurt(caster, target, damage);
@@ -227,14 +242,14 @@ public final class MoreSpells {
 	}
 
 	static boolean applyBlindingFlash(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 center = target != null ? target.position() : point;
+		if (center == null) {
 			return false;
 		}
 		ServerLevel level = caster.level();
-		Vec3 center = target.position();
 		double radius = (modifiers.awakened() ? 7.0 : 5.0) * modifiers.radiusMultiplier();
 		List<Mob> affected = new java.util.ArrayList<>(hostiles(level, center, radius));
-		if (!affected.contains(target)) {
+		if (target != null && !affected.contains(target)) {
 			affected.add(0, target);
 		}
 		int blindTicks = SpellNumbers.BLINDING_FLASH.durationTicks(modifiers);
@@ -255,14 +270,14 @@ public final class MoreSpells {
 	}
 
 	static boolean applyEmberBrand(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 center = target != null ? target.position() : point;
+		if (center == null) {
 			return false;
 		}
 		ServerLevel level = caster.level();
-		Vec3 center = target.position();
 		double radius = (modifiers.awakened() ? 4.5 : 3.0) * modifiers.radiusMultiplier();
 		List<Mob> affected = new java.util.ArrayList<>(hostiles(level, center, radius));
-		if (!affected.contains(target)) {
+		if (target != null && !affected.contains(target)) {
 			affected.add(0, target);
 		}
 		int burn = SpellNumbers.EMBER_BRAND.durationTicks(modifiers);

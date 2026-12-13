@@ -311,23 +311,62 @@ public final class PriestSkills {
 
 	/** Smite: a Judgment Pillar AoE (3-block splash, 2x vs undead); an awakened cast chains pillars to nearby foes. */
 	static boolean applySmite(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null || !mayDamage(target)) {
+		if (target != null) {
+			if (!mayDamage(target)) {
+				return false;
+			}
+			smitePillar(caster, target, modifiers);
+			if (modifiers.awakened()) {
+				List<LivingEntity> chain = new ArrayList<>(caster.level().getEntitiesOfClass(
+					LivingEntity.class,
+					target.getBoundingBox().inflate(SMITE_CHAIN_RADIUS),
+					candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
+						&& mayDamage(candidate) && candidate.distanceToSqr(target) <= SMITE_CHAIN_RADIUS * SMITE_CHAIN_RADIUS
+				));
+				chain.sort(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(target)));
+				for (int i = 0; i < Math.min(SMITE_CHAIN_TARGETS, chain.size()); i++) {
+					smitePillar(caster, chain.get(i), modifiers);
+				}
+			}
+			return true;
+		}
+		if (point == null) {
 			return false;
 		}
-		smitePillar(caster, target, modifiers);
+		smitePillarAt(caster, point, modifiers);
 		if (modifiers.awakened()) {
 			List<LivingEntity> chain = new ArrayList<>(caster.level().getEntitiesOfClass(
 				LivingEntity.class,
-				target.getBoundingBox().inflate(SMITE_CHAIN_RADIUS),
-				candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
-					&& mayDamage(candidate) && candidate.distanceToSqr(target) <= SMITE_CHAIN_RADIUS * SMITE_CHAIN_RADIUS
+				new net.minecraft.world.phys.AABB(point, point).inflate(SMITE_CHAIN_RADIUS),
+				candidate -> candidate.isAlive() && Friends.isFoe(candidate)
+					&& mayDamage(candidate) && candidate.position().distanceToSqr(point) <= SMITE_CHAIN_RADIUS * SMITE_CHAIN_RADIUS
 			));
-			chain.sort(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(target)));
+			chain.sort(Comparator.comparingDouble(candidate -> candidate.position().distanceToSqr(point)));
 			for (int i = 0; i < Math.min(SMITE_CHAIN_TARGETS, chain.size()); i++) {
 				smitePillar(caster, chain.get(i), modifiers);
 			}
 		}
 		return true;
+	}
+
+	private static void smitePillarAt(final ServerPlayer caster, final Vec3 base, final SpellModifiers.CastModifiers modifiers) {
+		for (LivingEntity splash : caster.level().getEntitiesOfClass(
+			LivingEntity.class,
+			new net.minecraft.world.phys.AABB(base, base).inflate(SMITE_SPLASH_RADIUS),
+			candidate -> candidate.isAlive() && Friends.isFoe(candidate)
+				&& mayDamage(candidate) && candidate.position().distanceToSqr(base) <= SMITE_SPLASH_RADIUS * SMITE_SPLASH_RADIUS
+		)) {
+			hitHoly(caster, splash, SMITE_DAMAGE, modifiers);
+		}
+		ServerLevel level = caster.level();
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_PILLAR, "smite", base, base.add(0.0, 5.5, 0.0),
+			(float) SMITE_SPLASH_RADIUS, 0xF7D046, 16, level.getRandom().nextInt()
+		);
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "smite", base, base,
+			(float) SMITE_SPLASH_RADIUS, 0xFFF3B0, 12, level.getRandom().nextInt()
+		);
 	}
 
 	/** One Judgment Pillar: holy hit on center + 3-block holy splash around it, with pillar and shockwave visuals. */

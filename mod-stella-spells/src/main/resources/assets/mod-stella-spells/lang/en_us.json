@@ -692,5 +692,7 @@
 	"spellbook.mod-stella-spells.sig.soul_vulcan": "Soul Chill",
 	"spellbook.mod-stella-spells.sig.soul_vulcan.text": "Foes within 5 blocks are slowed for 4 seconds.",
 	"spellbook.mod-stella-spells.sig.spell_writer": "Fine Ink",
-	"spellbook.mod-stella-spells.sig.spell_writer.text": "Gives Luck I for 30 seconds."
+	"spellbook.mod-stella-spells.sig.spell_writer.text": "Gives Luck I for 30 seconds.",
+	"item.mod-stella-spells.tome_of_knowledge": "Tome of Knowledge",
+	"item.mod-stella-spells.tome_of_knowledge.desc": "Right-click to learn a random spell or skill book for your current job. Earned every 10 levels."
 }
