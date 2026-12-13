@@ -83,7 +83,12 @@
 			"com.stella.tower.TowerWaveBudgetGameTest",
 			"com.stella.tower.TowerWaveContentGameTest",
 			"com.stella.tower.TowerWaveCastleGameTest",
-			"com.stella.tower.TowerWaveColosseumGameTest"
+			"com.stella.tower.TowerWaveColosseumGameTest",
+			"com.stella.tower.GuardianOverhaulGameTest",
+			"com.stella.tower.FloorCombatGameTest",
+			"com.stella.tower.EmberTyrantGameTest",
+			"com.stella.tower.ChallengeEntryGameTest",
+			"com.stella.tower.RuneExchangeGameTest"
 		]
 	},
 	"mixins": [

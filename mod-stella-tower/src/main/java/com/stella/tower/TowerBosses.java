@@ -5,6 +5,8 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.nbt.CompoundTag;
@@ -41,6 +43,7 @@ public final class TowerBosses {
 	public static final double TYRANT_RISE = 2.0;
 	public static final double TYRANT_PULL = 0.5;
 	private static final Set<UUID> TYRANTS = ConcurrentHashMap.newKeySet();
+	private static boolean registered;
 	private static boolean told;
 
 	private TowerBosses() {
@@ -51,6 +54,27 @@ public final class TowerBosses {
 	}
 
 	public static void register() {
+		if (registered) {
+			return;
+		}
+		registered = true;
+		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+			if (EmberTyrantCombat.track(entity)) {
+				TYRANTS.add(entity.getUUID());
+			}
+		});
+		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+			TYRANTS.remove(entity.getUUID());
+			EmberTyrantCombat.untrack(entity);
+		});
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+			TYRANTS.remove(entity.getUUID());
+			EmberTyrantCombat.untrack(entity);
+		});
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			TYRANTS.clear();
+			EmberTyrantCombat.clearAll();
+		});
 		ServerTickEvents.END_SERVER_TICK.register(TowerBosses::tick);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, baseDamage, damage, blocked) -> {
 			Entity attacker = source.getEntity();
@@ -115,10 +139,12 @@ public final class TowerBosses {
 		mob.setCustomName(Component.translatable("entity.mod-stella-tower.ember_tyrant").withStyle(TowerRank.BOSS.color()));
 		mob.addTag(TYRANT_TAG);
 		TYRANTS.add(mob.getUUID());
+		EmberTyrantCombat.track(mob);
 		StellaTower.LOGGER.info("[TOWER] floor {} boss is the Ember Tyrant", floor);
 	}
 
 	private static void tick(final MinecraftServer server) {
+		EmberTyrantCombat.tick(server);
 		if (TYRANTS.isEmpty() || server.getTickCount() % 2 != 0) {
 			return;
 		}
@@ -129,7 +155,7 @@ public final class TowerBosses {
 		for (UUID id : TYRANTS) {
 			if (tower.getEntity(id) instanceof Mob tyrant && tyrant.isAlive()) {
 				keepNearGround(tyrant);
-			} else {
+			} else if (!EmberTyrantCombat.isTracked(id)) {
 				TYRANTS.remove(id);
 			}
 		}

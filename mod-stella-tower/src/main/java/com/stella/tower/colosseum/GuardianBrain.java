@@ -68,6 +68,8 @@ public final class GuardianBrain {
 	private static final float SHOT_SPEED = 2.0F;
 	private static final float SHOT_SPREAD = 2.0F;
 	private static final double ROUND_UP = 0.7;
+	public static final float PHASE_TWO_HEALTH_RATIO = 0.5F;
+	public static final double PHASE_TWO_COOLDOWN_SCALE = 0.75;
 
 	private static final Map<UUID, GuardianBrain> BRAINS = new ConcurrentHashMap<>();
 
@@ -91,6 +93,8 @@ public final class GuardianBrain {
 	private int moveTicks;
 	private double orbit = 1.0;
 	private int orbitUntil;
+	private int phase = 1;
+	private int phaseTransitions;
 
 	/** A lobbed arrow in flight: where it was last seen, and for how long. */
 	private static final class Lobbed {
@@ -122,9 +126,29 @@ public final class GuardianBrain {
 	static void detach(final Mob rider) {
 		GuardianBrain brain = BRAINS.remove(rider.getUUID());
 		if (brain != null) {
-			brain.bar.removeAllPlayers();
-			brain.bar.setVisible(false);
+			brain.clearState();
 		}
+	}
+
+	public static void clearAll() {
+		for (GuardianBrain brain : List.copyOf(BRAINS.values())) {
+			brain.clearState();
+		}
+		BRAINS.clear();
+	}
+
+	private void clearState() {
+		if (this.move != null) {
+			this.move.end(this);
+		}
+		this.move = null;
+		this.moveKind = null;
+		this.focus = null;
+		this.attacker = null;
+		this.lobbed.clear();
+		this.readyAt.clear();
+		this.bar.removeAllPlayers();
+		this.bar.setVisible(false);
 	}
 
 	/** The brain of a guardian, found from the rider or from its horse; null for anything else. */
@@ -148,6 +172,7 @@ public final class GuardianBrain {
 				continue;
 			}
 			if (!brain.rider.isAlive()) {
+				detach(brain.rider);
 				continue;
 			}
 			try {
@@ -208,6 +233,32 @@ public final class GuardianBrain {
 		return this.detonations;
 	}
 
+	/** Current encounter phase (1 or 2). */
+	public int phase() {
+		return this.phase;
+	}
+
+	/** Whether this guardian has entered phase two. */
+	public boolean isPhaseTwo() {
+		return this.phase >= 2;
+	}
+
+	/** How many times this guardian has transitioned into phase two (0 or 1). */
+	public int phaseTransitions() {
+		return this.phaseTransitions;
+	}
+
+	/** Effective special move cooldown in ticks for the current phase. */
+	public int cooldownFor(final MoveKind wanted) {
+		int base = wanted.cooldown();
+		return this.phase >= 2 ? Math.max(1, (int) Math.round(base * PHASE_TWO_COOLDOWN_SCALE)) : base;
+	}
+
+	/** Remaining cooldown ticks before the given move can be chosen again. */
+	public int remainingCooldown(final MoveKind wanted) {
+		return Math.max(0, this.readyAt.getOrDefault(wanted, 0) - this.ticks);
+	}
+
 	public Guardians.Home home() {
 		return this.rider.getAttached(Guardians.HOME);
 	}
@@ -226,6 +277,7 @@ public final class GuardianBrain {
 	private void tick(final ServerLevel level) {
 		this.ticks++;
 		upkeep();
+		checkPhaseTransition(level);
 		if (this.ticks % EMBER_TICKS == 0) {
 			embers(level);
 		}
@@ -299,6 +351,24 @@ public final class GuardianBrain {
 		if (horse != null && horse.getRemainingFireTicks() > 0) {
 			horse.clearFire();
 		}
+	}
+
+	/** Enters phase two exactly once when health reaches or falls below 50% of maximum health. */
+	private void checkPhaseTransition(final ServerLevel level) {
+		if (this.phase >= 2 || !this.rider.isAlive()) {
+			return;
+		}
+		float max = this.rider.getMaxHealth();
+		if (max <= 0.0F || this.rider.getHealth() > max * PHASE_TWO_HEALTH_RATIO) {
+			return;
+		}
+		this.phase = 2;
+		this.phaseTransitions++;
+		Vec3 at = mover().position();
+		GuardianMoves.sound(level, at, SoundEvents.WITHER_SPAWN, 1.8F, 0.9F);
+		level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, at.x, at.y + 1.5, at.z, 40, 1.2, 1.5, 1.2, 0.15);
+		level.sendParticles(ParticleTypes.FLAME, at.x, at.y + 1.5, at.z, 30, 1.0, 1.2, 1.0, 0.12);
+		StellaTower.LOGGER.debug("[COLOSSEUM] {} entered phase 2 at {}/{} hp", this.kind, this.rider.getHealth(), max);
 	}
 
 	// ---------------------------------------------------------------- aura and bar
@@ -620,7 +690,7 @@ public final class GuardianBrain {
 		this.move = GuardianMoves.create(wanted);
 		this.moveKind = wanted;
 		this.moveTicks = 0;
-		this.readyAt.put(wanted, this.ticks + wanted.cooldown());
+		this.readyAt.put(wanted, this.ticks + cooldownFor(wanted));
 		StellaTower.LOGGER.debug("[COLOSSEUM] {} begins {}", this.kind, wanted);
 		return true;
 	}

@@ -31,8 +31,10 @@ final class GuardianMoves {
 	/** A lobbed arrow's launch speed, in blocks a tick. */
 	static final double LOB_SPEED = 1.5;
 
-	static final int BLINK_WINDUP = 12;
+	static final int BLINK_WINDUP = 15;
+	static final int BLINK_STRIKE_DELAY = 10;
 	static final double BLINK_BEHIND = 2.8;
+	static final int CONE_AIM_FREEZE = 12;
 	static final int CONE_WINDUP = 20;
 	static final int CONE_ACTIVE = 10;
 	static final double CONE_RANGE = 6.0;
@@ -91,7 +93,7 @@ final class GuardianMoves {
 
 	// ---------------------------------------------------------------- melee
 
-	/** The guardian vanishes in a swirl of portal particles and arrives behind its target, and hits. */
+	/** The guardian vanishes in a swirl of portal particles and arrives behind its target, then strikes after a dodge window. */
 	static final class Blink implements Move {
 		private @Nullable Vec3 spot;
 
@@ -101,10 +103,13 @@ final class GuardianMoves {
 			if (t == 0) {
 				brain.stopMoving();
 				brain.face(target);
+				this.spot = behind(brain, target);
+				if (this.spot == null) {
+					return true;
+				}
 				sound(level, brain.rider().position(), SoundEvents.ENDERMAN_STARE, 1.6F, 0.7F);
 			}
 			if (t < BLINK_WINDUP) {
-				this.spot = behind(brain, target);
 				Vec3 here = brain.mover().position();
 				level.sendParticles(ParticleTypes.PORTAL, here.x, here.y + 2.0, here.z, 14, 0.8, 1.6, 0.8, 0.2);
 				if (this.spot != null) {
@@ -113,7 +118,7 @@ final class GuardianMoves {
 				return false;
 			}
 			if (t == BLINK_WINDUP) {
-				if (this.spot == null) {
+				if (this.spot == null || !isSafeSpot(level, brain.mover(), this.spot)) {
 					return true;
 				}
 				Vec3 from = brain.mover().position();
@@ -124,7 +129,12 @@ final class GuardianMoves {
 				level.sendParticles(ParticleTypes.PORTAL, this.spot.x, this.spot.y + 2.0, this.spot.z, 40, 1.0, 2.0, 1.0, 0.3);
 				return false;
 			}
-			if (target.isAlive()) {
+			if (t < BLINK_WINDUP + BLINK_STRIKE_DELAY) {
+				brain.stopMoving();
+				brain.face(target);
+				return false;
+			}
+			if (GuardianBrain.attackable(target) && brain.inReach(target)) {
 				brain.strike(target);
 			}
 			return true;
@@ -162,10 +172,28 @@ final class GuardianMoves {
 				sound(level, brain.rider().position(), SoundEvents.FIRECHARGE_USE, 1.6F, 0.6F);
 			}
 			if (t < CONE_WINDUP) {
-				this.forward = flat(brain.mover().position(), target.position());
-				brain.face(target);
+				if (t < CONE_AIM_FREEZE) {
+					this.forward = flat(brain.mover().position(), target.position());
+					brain.face(target);
+				} else if (t == CONE_AIM_FREEZE) {
+					sound(level, brain.rider().position(), SoundEvents.BLAZE_AMBIENT, 1.8F, 1.4F);
+					Vec3 lockMouth = origin(brain, this.forward, 1.8);
+					level.sendParticles(ParticleTypes.LAVA, lockMouth.x, lockMouth.y, lockMouth.z, 8, 0.3, 0.2, 0.3, 0.04);
+				}
+				boolean locked = t >= CONE_AIM_FREEZE;
 				Vec3 mouth = origin(brain, this.forward, 1.8);
-				level.sendParticles(ParticleTypes.SMALL_FLAME, mouth.x, mouth.y, mouth.z, 4 + t / 3, 0.25 + t * 0.02, 0.25, 0.25 + t * 0.02, 0.02);
+				level.sendParticles(locked ? ParticleTypes.FLAME : ParticleTypes.SMALL_FLAME,
+					mouth.x, mouth.y, mouth.z, 4 + t / 3, 0.25 + t * 0.02, 0.25, 0.25 + t * 0.02, 0.02);
+				Vec3 edgeOrigin = origin(brain, this.forward, 0.8);
+				Vec3 leftEdge = rotateY(this.forward, Math.toRadians(CONE_HALF_ANGLE));
+				Vec3 rightEdge = rotateY(this.forward, Math.toRadians(-CONE_HALF_ANGLE));
+				var edgeParticle = locked ? ParticleTypes.FLAME : ParticleTypes.SMALL_FLAME;
+				for (double reach = 1.0; reach <= CONE_RANGE; reach += 1.25) {
+					Vec3 left = edgeOrigin.add(leftEdge.scale(reach));
+					Vec3 right = edgeOrigin.add(rightEdge.scale(reach));
+					level.sendParticles(edgeParticle, left.x, edgeOrigin.y, left.z, 1, 0.04, 0.04, 0.04, 0.01);
+					level.sendParticles(edgeParticle, right.x, edgeOrigin.y, right.z, 1, 0.04, 0.04, 0.04, 0.01);
+				}
 				if (t % 5 == 0) {
 					level.sendParticles(ParticleTypes.SMOKE, mouth.x, mouth.y, mouth.z, 8, 0.4, 0.3, 0.4, 0.02);
 				}
@@ -489,6 +517,16 @@ final class GuardianMoves {
 	/** The yaw, in degrees, that faces from one spot to another. */
 	static float yawTo(final Vec3 from, final Vec3 to) {
 		return (float) (Math.toDegrees(Math.atan2(to.z - from.z, to.x - from.x)) - 90.0);
+	}
+
+	/** Whether a previously marked standing spot is still safe and unobstructed for the body. */
+	static boolean isSafeSpot(final ServerLevel level, final Mob body, final Vec3 spot) {
+		BlockPos feet = BlockPos.containing(spot);
+		if (!level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP)) {
+			return false;
+		}
+		AABB box = body.getDimensions(body.getPose()).makeBoundingBox(spot).expandTowards(0.0, 3.0, 0.0);
+		return level.noCollision(body, box) && !level.containsAnyLiquid(box);
 	}
 
 	/** A spot to stand a body of the mover's size on, near a column, or null if none fits. */

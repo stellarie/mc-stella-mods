@@ -50,6 +50,7 @@ public final class StellaTower implements ModInitializer {
 		TowerAuras.register();
 		TowerWeather.register();
 		TowerBosses.register();
+		TowerChallengeCommands.register();
 		LostRooms.register();
 		LostCastles.register();
 		com.stella.tower.colosseum.Colosseum.register();
