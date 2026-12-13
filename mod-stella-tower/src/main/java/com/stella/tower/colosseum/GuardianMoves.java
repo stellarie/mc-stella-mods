@@ -114,6 +114,18 @@ final class GuardianMoves {
 					return true;
 				}
 				sound(level, brain.rider().position(), SoundEvents.ENDERMAN_STARE, 1.6F, 0.7F);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_DESTINATION,
+					this.spot,
+					BossTelegraphPayload.yawFromDirection(flat(this.spot, target.position())),
+					1.6F,
+					0.0F,
+					0x9B4DFF,
+					12,
+					4,
+					brain.rider().getId()
+				);
 			}
 			if (t < BLINK_WINDUP) {
 				chargeUp(level, brain, t, BLINK_WINDUP, BLINK_CHARGE_DUST, ParticleTypes.PORTAL);
@@ -176,7 +188,20 @@ final class GuardianMoves {
 			ServerLevel level = brain.level();
 			if (t == 0) {
 				brain.stopMoving();
+				this.forward = flat(brain.mover().position(), target.position());
 				sound(level, brain.rider().position(), SoundEvents.FIRECHARGE_USE, 1.6F, 0.6F);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_SECTOR,
+					brain.mover().position(),
+					BossTelegraphPayload.yawFromDirection(this.forward),
+					(float) CONE_RANGE,
+					(float) CONE_HALF_ANGLE,
+					0xFF7B1A,
+					CONE_WINDUP,
+					CONE_ACTIVE,
+					brain.rider().getId()
+				);
 			}
 			if (t < CONE_WINDUP) {
 				chargeUp(level, brain, t, CONE_WINDUP, CONE_CHARGE_DUST, ParticleTypes.FLAME);
@@ -262,10 +287,24 @@ final class GuardianMoves {
 			ServerLevel level = brain.level();
 			if (t == 0) {
 				brain.stopMoving();
+				this.forward = flat(brain.mover().position(), target.position());
+				this.start = brain.mover().position().add(this.forward.scale(1.5));
 				if (brain.mount() instanceof AbstractHorse horse) {
 					horse.setStanding(SLAM_WINDUP);
 				}
 				sound(level, brain.rider().position(), SoundEvents.HORSE_ANGRY, 2.0F, 0.5F);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_CORRIDOR,
+					this.start,
+					BossTelegraphPayload.yawFromDirection(this.forward),
+					(float) SLAM_LENGTH,
+					(float) (SLAM_HALF_WIDTH * 2.0),
+					0xE0B040,
+					SLAM_WINDUP,
+					4,
+					brain.rider().getId()
+				);
 			}
 			if (t < SLAM_WINDUP) {
 				chargeUp(level, brain, t, SLAM_WINDUP, SLAM_CHARGE_DUST, ParticleTypes.FLAME);

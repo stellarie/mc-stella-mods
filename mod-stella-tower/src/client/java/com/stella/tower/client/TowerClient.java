@@ -19,5 +19,6 @@ public final class TowerClient implements ClientModInitializer {
 		EntityRendererRegistry.register(GhostSquads.VEX, GhostVexRenderer::new);
 		EntityRendererRegistry.register(TowerMerchants.MERCHANT, GhostMerchantRenderer::new);
 		EntityRendererRegistry.register(TowerPhantoms.PHANTOM, net.minecraft.client.renderer.entity.PhantomRenderer::new);
+		BossTelegraphRenderer.register();
 	}
 }

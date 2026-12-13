@@ -1,5 +1,6 @@
 package com.stella.tower;
 
+import com.stella.tower.colosseum.BossTelegraphPayload;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -270,10 +271,36 @@ public final class EmberTyrantCombat {
 			case FIRE_RING -> {
 				encounter.lockedRingCenter = mob.position();
 				encounter.telegraphTicks = RING_TELEGRAPH_TICKS;
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_CIRCLE,
+					encounter.lockedRingCenter,
+					0.0F,
+					(float) RING_OUTER_RADIUS,
+					0.0F,
+					0xFF7B1A,
+					RING_TELEGRAPH_TICKS,
+					6,
+					mob.getId()
+				);
 			}
 			case MARKED_PILLARS -> {
 				encounter.lockedPillars = freezePillarPositions(target.position());
 				encounter.telegraphTicks = PILLAR_TELEGRAPH_TICKS;
+				for (Vec3 pillar : encounter.lockedPillars) {
+					BossTelegraphPayload.sendToNearby(
+						level,
+						BossTelegraphPayload.SHAPE_CIRCLE,
+						pillar,
+						0.0F,
+						(float) PILLAR_RADIUS,
+						0.0F,
+						0xFF7B1A,
+						PILLAR_TELEGRAPH_TICKS,
+						6,
+						mob.getId()
+					);
+				}
 			}
 			case CHARGING_SLAM -> {
 				Vec3 origin = mob.position();
@@ -285,6 +312,18 @@ public final class EmberTyrantCombat {
 				encounter.telegraphTicks = CHARGE_TELEGRAPH_TICKS;
 				mob.getNavigation().stop();
 				mob.setDeltaMovement(Vec3.ZERO);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_CORRIDOR,
+					origin,
+					BossTelegraphPayload.yawFromDirection(dir),
+					(float) CHARGE_MAX_DISTANCE,
+					(float) (CHARGE_COLLISION_RADIUS * 2.0),
+					0xE0B040,
+					CHARGE_TELEGRAPH_TICKS,
+					CHARGE_MAX_TICKS,
+					mob.getId()
+				);
 			}
 		}
 		emitTelegraphWarning(level, encounter);
