@@ -19,6 +19,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -363,6 +364,67 @@ public final class SpellVisuals {
 				spiral(level, caster, spell, visual.primary(), point);
 				burst(level, caster, spell, visual.secondary(), point.add(0.0, 1.0, 0.0), 0.6);
 			}
+			case ALLY -> {
+				LivingEntity ally = CastContext.ally();
+				Vec3 allyPos = ally != null ? ally.position() : departure;
+				Vec3 allyCenter = ally != null ? ally.getBoundingBox().getCenter() : departure.add(0.0, 1.0, 0.0);
+				int allyColor = heldIconColor(spell);
+				int anchorId = ally != null ? ally.getId() : MagicCirclePayload.NO_ANCHOR;
+				animationCenter = allyPos;
+				switch (spell.getPath()) {
+					case "holy_light" -> {
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_PILLAR, "holy_light", allyPos, allyPos.add(0.0, 4.5, 0.0),
+							1.4F, allyColor, 16, level.getRandom().nextInt()
+						);
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_FLARE, "holy_light", allyCenter, allyCenter,
+							1.2F, PALETTE_IVORY, 12, level.getRandom().nextInt()
+						);
+					}
+					case "prayer_of_mending" -> {
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_CHAIN, "prayer_of_mending", caster.getEyePosition(), allyCenter,
+							0.35F, allyColor, 14, level.getRandom().nextInt()
+						);
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_FLARE, "prayer_of_mending", allyCenter, allyCenter,
+							1.1F, PALETTE_GOLD, 12, level.getRandom().nextInt()
+						);
+					}
+					case "renew" -> {
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_FLARE, "renew", allyCenter, allyCenter,
+							1.1F, allyColor, 14, level.getRandom().nextInt()
+						);
+						MagicCirclePayload.sendToNearby(
+							level, "sanctuary", allyPos, 1.6F, allyColor, 40, anchorId
+						);
+					}
+					case "divine_shield", "resurrection_ward" -> {
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_PILLAR, spell.getPath(), allyPos, allyPos.add(0.0, 3.8, 0.0),
+							1.5F, allyColor, 18, level.getRandom().nextInt()
+						);
+						MagicCirclePayload.sendToNearby(
+							level, "ward", allyPos, 1.8F, allyColor, 45, anchorId
+						);
+					}
+					case "guardian_angel" -> {
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_CHAIN, "guardian_angel", caster.getEyePosition(), allyCenter,
+							0.4F, PALETTE_IVORY, 16, level.getRandom().nextInt()
+						);
+						MagicCirclePayload.sendToNearby(
+							level, "sanctuary", allyPos, 2.0F, allyColor, 50, anchorId
+						);
+					}
+					default -> SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_FLARE, spell.getPath(), allyCenter, allyCenter,
+						1.0F, allyColor, 12, level.getRandom().nextInt()
+					);
+				}
+			}
 		}
 		if (definition.school() == School.ARCHER) {
 			ArcherVisuals.cast(level, caster, spell, departure, animationCenter);
@@ -432,6 +494,14 @@ public final class SpellVisuals {
 					orbitalRing(level, caster, point, r, 0.25, PALETTE_VIOLET, 16, 0.0, ParticleTypes.REVERSE_PORTAL);
 					orbitalRing(level, caster, point, r * 0.55, 0.45, 0x7A4BA5, 12, -Math.PI / 3.0, null);
 					emit(level, caster, ParticleTypes.REVERSE_PORTAL, point.add(0.0, 0.4, 0.0), 12, 0.4, 0.04);
+					SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_PILLAR, "void_well", point, point.add(0.0, r * 2.2, 0.0),
+						(float) r, 0x7A4BA5, 16, level.getRandom().nextInt()
+					);
+					SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_SHOCKWAVE, "void_well", point, point,
+						(float) r, PALETTE_VIOLET, 16, level.getRandom().nextInt()
+					);
 				}
 			}
 			case "dragonfall" -> {
@@ -471,6 +541,14 @@ public final class SpellVisuals {
 					}
 					orbitalRing(level, caster, point, r * 0.65, 0.6, PALETTE_VIOLET, 8, 0.0, ParticleTypes.WITCH);
 					emit(level, caster, ParticleTypes.SPORE_BLOSSOM_AIR, point.add(0.0, 0.8, 0.0), 10, r * 0.45, 0.02);
+					SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_PILLAR, "plague_cloud", point, point.add(0.0, r * 2.0, 0.0),
+						(float) r, 0x78C846, 16, level.getRandom().nextInt()
+					);
+					SpellEffectPayload.sendToNearby(
+						level, SpellEffectPayload.KIND_SHOCKWAVE, "plague_cloud", point, point,
+						(float) r, 0xA0D84B, 16, level.getRandom().nextInt()
+					);
 				}
 			}
 			case "frost_nova" -> {
@@ -516,6 +594,236 @@ public final class SpellVisuals {
 				SpellEffectPayload.sendToNearby(
 					level, SpellEffectPayload.KIND_SHOCKWAVE, "wardens_roar", departure, departure,
 					(float) r, 0x46E4C0, 14, level.getRandom().nextInt()
+				);
+			}
+			// Fighter skills
+			case "cleave" -> {
+				Vec3 hit = targetCenter != null ? targetCenter : departure.add(caster.getLookAngle().scale(2.2)).add(0.0, 1.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "cleave", hit, hit,
+					2.4F, 0xB33A3A, 12, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, "cleave", hit, hit,
+					1.3F, 0xB33A3A, 10, level.getRandom().nextInt()
+				);
+			}
+			case "leap_slam" -> {
+				Vec3 land = point != null ? point : departure;
+				float r = (float) Math.max(2.0, radius);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "leap_slam", land, land.add(0.0, r * 1.8, 0.0),
+					r, 0xB33A3A, 14, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "leap_slam", land, land,
+					r, 0xB33A3A, 14, level.getRandom().nextInt()
+				);
+			}
+			case "whirlwind" -> SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "whirlwind", departure, departure,
+				(float) Math.max(2.0, radius), PALETTE_GOLD, 14, level.getRandom().nextInt()
+			);
+			case "execute" -> {
+				Vec3 base = target != null ? target.position() : departure.add(caster.getLookAngle().scale(2.0));
+				Vec3 hit = targetCenter != null ? targetCenter : base.add(0.0, 1.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "execute", base, base.add(0.0, 4.0, 0.0),
+					1.4F, 0x8E1F1F, 14, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, "execute", hit, hit,
+					1.4F, 0xB33A3A, 12, level.getRandom().nextInt()
+				);
+			}
+			case "earthsplitter" -> {
+				Vec3 end = point != null ? point : departure.add(caster.getLookAngle().scale(6.0));
+				float r = (float) Math.max(1.8, radius);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, "earthsplitter", departure.add(0.0, 0.4, 0.0), end.add(0.0, 0.4, 0.0),
+					1.1F, 0xC88A3B, 14, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "earthsplitter", end, end.add(0.0, r * 2.2, 0.0),
+					r, 0xC88A3B, 14, level.getRandom().nextInt()
+				);
+			}
+			case "war_cry" -> SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "war_cry", departure, departure,
+				(float) Math.max(2.5, radius), PALETTE_GOLD, 16, level.getRandom().nextInt()
+			);
+			case "shield_bash", "counter_stance", "iron_skin" -> {
+				Vec3 center = targetCenter != null ? targetCenter : departure.add(0.0, 1.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, spell.getPath(), center, center,
+					1.2F, PALETTE_GOLD, 12, level.getRandom().nextInt()
+				);
+				MagicCirclePayload.sendToNearby(
+					level, "ward", departure, 1.8F, PALETTE_GOLD, 35, caster.getId()
+				);
+			}
+			case "charge" -> {
+				Vec3 start = departure.add(0.0, 0.9, 0.0);
+				Vec3 end = caster.position().distanceToSqr(departure) > 0.25
+					? caster.position().add(0.0, 0.9, 0.0)
+					: start.add(caster.getLookAngle().scale(4.0));
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, "charge", start, end,
+					1.0F, 0xB33A3A, 12, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "charge", caster.position(), caster.position(),
+					(float) Math.max(1.8, radius), 0xB33A3A, 12, level.getRandom().nextInt()
+				);
+			}
+			// Archer skills
+			case "piercing_shot" -> {
+				Vec3 end = targetCenter != null ? targetCenter : eye.add(caster.getLookAngle().scale(24.0));
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, "piercing_shot", eye, end,
+					0.95F, PALETTE_IVORY, 12, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, "piercing_shot", end, end,
+					1.1F, PALETTE_IVORY, 10, level.getRandom().nextInt()
+				);
+			}
+			case "arrow_rain" -> {
+				Vec3 focus = point != null ? point : departure.add(caster.getLookAngle().scale(6.0));
+				float r = (float) Math.max(2.5, radius);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "arrow_rain", focus, focus.add(0.0, 5.0, 0.0),
+					r, PALETTE_GOLD, 16, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "arrow_rain", focus, focus,
+					r, PALETTE_GOLD, 14, level.getRandom().nextInt()
+				);
+			}
+			case "rapid_fire" -> {
+				Vec3 end = targetCenter != null ? targetCenter : eye.add(caster.getLookAngle().scale(16.0));
+				Vec3 look = caster.getLookAngle();
+				Vec3 side = new Vec3(-look.z, 0.0, look.x);
+				side = side.lengthSqr() < 1.0E-6 ? new Vec3(0.2, 0.0, 0.0) : side.normalize().scale(0.2);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, "rapid_fire", eye.add(side), end.add(side),
+					0.55F, 0x3E8E41, 10, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, "rapid_fire", eye.subtract(side), end.subtract(side),
+					0.55F, PALETTE_GOLD, 10, level.getRandom().nextInt()
+				);
+			}
+			case "arrow_repel" -> {
+				Vec3 hit = targetCenter != null ? targetCenter : departure.add(caster.getLookAngle().scale(3.0)).add(0.0, 1.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "arrow_repel", hit, hit,
+					2.4F, 0xB8E8FF, 12, level.getRandom().nextInt()
+				);
+			}
+			case "explosive_arrow" -> {
+				Vec3 hit = point != null ? point : (targetCenter != null ? targetCenter : departure);
+				float r = (float) Math.max(2.0, radius);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, "explosive_arrow", hit, hit,
+					1.4F, 0xFF6A3D, 12, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "explosive_arrow", hit, hit,
+					r, 0xFF6A3D, 14, level.getRandom().nextInt()
+				);
+			}
+			case "ankle_snare" -> {
+				Vec3 trapAt = point != null ? point : departure;
+				MagicCirclePayload.sendToNearby(
+					level, "plague", trapAt, 1.6F, 0x3E8E41, 45, MagicCirclePayload.NO_ANCHOR
+				);
+			}
+			case "multishot" -> {
+				Vec3 anchor = point != null ? point : (targetCenter != null ? targetCenter : eye.add(caster.getLookAngle().scale(12.0)));
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, "multishot", eye, anchor,
+					0.45F, 0x3E8E41, 12, level.getRandom().nextInt()
+				);
+			}
+			// Priest non-ally skills
+			case "smite" -> {
+				Vec3 base = target != null ? target.position() : departure.add(caster.getLookAngle().scale(4.0));
+				Vec3 hit = targetCenter != null ? targetCenter : base.add(0.0, 1.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "smite", base, base.add(0.0, 5.5, 0.0),
+					1.5F, 0xF7D046, 16, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, "smite", hit, hit,
+					1.3F, PALETTE_IVORY, 12, level.getRandom().nextInt()
+				);
+			}
+			case "consecrate" -> {
+				Vec3 center = point != null ? point : departure;
+				float r = (float) Math.max(2.0, radius);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "consecrate", center, center.add(0.0, 4.0, 0.0),
+					r, 0xFFE08A, 18, level.getRandom().nextInt()
+				);
+				MagicCirclePayload.sendToNearby(
+					level, "sanctuary", center, r, 0xFFE08A, 60, MagicCirclePayload.NO_ANCHOR
+				);
+			}
+			case "holy_arms", "blessing_of_fortitude" -> {
+				int color = heldIconColor(spell);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, spell.getPath(), departure, departure,
+					2.6F, color, 14, level.getRandom().nextInt()
+				);
+				MagicCirclePayload.sendToNearby(
+					level, "sanctuary", departure, 2.2F, color, 40, caster.getId()
+				);
+			}
+			// Remaining Mage spells
+			case "time_lock" -> {
+				Vec3 center = point != null ? point : departure;
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "time_lock", center, center,
+					(float) Math.max(1.8, radius), 0xD16DE6, 16, level.getRandom().nextInt()
+				);
+			}
+			case "sapping_hex" -> {
+				Vec3 center = point != null ? point : departure;
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "sapping_hex", center, center,
+					(float) Math.max(1.8, radius), 0xA0D84B, 14, level.getRandom().nextInt()
+				);
+			}
+			case "riftwalk" -> {
+				Vec3 dest = point != null ? point : departure;
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_PILLAR, "riftwalk", dest, dest.add(0.0, 3.6, 0.0),
+					1.4F, 0x7A4BA5, 14, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_FLARE, "riftwalk", dest.add(0.0, 1.0, 0.0), dest.add(0.0, 1.0, 0.0),
+					1.2F, PALETTE_VIOLET, 12, level.getRandom().nextInt()
+				);
+			}
+			case "gale_step" -> SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "gale_step", departure, departure,
+				2.2F, 0xB8E8FF, 12, level.getRandom().nextInt()
+			);
+			case "frostbind", "tidal_push", "wither_seal", "blinding_flash", "briar_snare" -> {
+				Vec3 end = targetCenter != null ? targetCenter : eye.add(caster.getLookAngle().scale(10.0));
+				int color = heldIconColor(spell);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_BEAM, spell.getPath(), eye, end,
+					0.8F, color, 12, level.getRandom().nextInt()
+				);
+				byte impactKind = switch (spell.getPath()) {
+					case "tidal_push", "blinding_flash" -> SpellEffectPayload.KIND_SHOCKWAVE;
+					default -> SpellEffectPayload.KIND_FLARE;
+				};
+				SpellEffectPayload.sendToNearby(
+					level, impactKind, spell.getPath(), end, end,
+					impactKind == SpellEffectPayload.KIND_SHOCKWAVE ? 2.2F : 1.2F, color, 12, level.getRandom().nextInt()
 				);
 			}
 			default -> {
