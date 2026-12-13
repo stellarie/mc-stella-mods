@@ -1,15 +1,21 @@
 package com.stella.equips;
 
+import com.stella.equips.guardian.BoneShield;
 import com.stella.equips.refine.Refine;
 import com.stella.equips.refine.RefineEffects;
 import com.stella.equips.refine.RefineSpecials.Special;
 import com.stella.equips.refine.RefineTier;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityTypes;
@@ -21,6 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.enchantment.Repairable;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,6 +66,49 @@ public class RefineTierGameTest {
 		helper.assertTrue(RefineTier.factor(new ItemStack(Items.STICK)) == 1.0 && RefineTier.factor(ItemStack.EMPTY) == 1.0, "an unknown material is not 1.0");
 		helper.assertTrue(RefineEffects.chance(80.0, 2.0) == 100.0, "a chance passed 100 percent: " + RefineEffects.chance(80.0, 2.0));
 		LOG.info("[BEHAVIOR] test=factorsByMaterial RESULT checked={}", tiers.size());
+		helper.succeed();
+	}
+
+	@GameTest
+	public void shieldsCustomMaterialsRuinsTagsAndUnknowns(final GameTestHelper helper) {
+		double netheriteFactor = RefineTier.factor(new ItemStack(Items.NETHERITE_SWORD));
+		double diamondFactor = RefineTier.factor(new ItemStack(Items.DIAMOND_SWORD));
+		double leatherFactor = RefineTier.factor(new ItemStack(Items.LEATHER_CHESTPLATE));
+
+		double boneShield = RefineTier.factor(new ItemStack(BoneShield.item()));
+		double ordinaryShield = RefineTier.factor(new ItemStack(Items.SHIELD));
+
+		ItemStack customDiamond = new ItemStack(Items.STICK);
+		customDiamond.set(DataComponents.REPAIRABLE, new Repairable(HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(Items.DIAMOND))));
+		double customDiamondFactor = RefineTier.factor(customDiamond);
+
+		ItemStack customLeather = new ItemStack(Items.STICK);
+		customLeather.set(DataComponents.REPAIRABLE, new Repairable(HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(Items.LEATHER))));
+		double customLeatherFactor = RefineTier.factor(customLeather);
+
+		ItemStack ruinsNetherite = new ItemStack(Items.STICK);
+		ruinsNetherite.set(DataComponents.REPAIRABLE, new Repairable(HolderSet.emptyNamed(BuiltInRegistries.ITEM,
+			TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("mc-stella-ruins", "repairs_netherite_armor")))));
+		double ruinsNetheriteFactor = RefineTier.factor(ruinsNetherite);
+
+		ItemStack ruinsUnknown = new ItemStack(Items.STICK);
+		ruinsUnknown.set(DataComponents.REPAIRABLE, new Repairable(HolderSet.emptyNamed(BuiltInRegistries.ITEM,
+			TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("mc-stella-ruins", "unknown_ruins_material")))));
+		double ruinsUnknownFactor = RefineTier.factor(ruinsUnknown);
+
+		ItemStack unknownCustom = new ItemStack(Items.STICK);
+		unknownCustom.set(DataComponents.REPAIRABLE, new Repairable(HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(Items.COBBLESTONE))));
+		double unknownCustomFactor = RefineTier.factor(unknownCustom);
+
+		LOG.info("[BEHAVIOR] test=shieldsCustomMaterialsRuinsTagsAndUnknowns RESULT boneShield={} shield={} customDiamond={} customLeather={} ruinsNetherite={} ruinsUnknown={} unknownCustom={}",
+			boneShield, ordinaryShield, customDiamondFactor, customLeatherFactor, ruinsNetheriteFactor, ruinsUnknownFactor, unknownCustomFactor);
+		helper.assertTrue(Math.abs(boneShield - netheriteFactor) < TOLERANCE, "BoneShield factor was " + boneShield + ", expected " + netheriteFactor);
+		helper.assertTrue(Math.abs(ordinaryShield - RefineTier.BASELINE) < TOLERANCE, "ordinary shield factor was " + ordinaryShield);
+		helper.assertTrue(Math.abs(customDiamondFactor - diamondFactor) < TOLERANCE, "custom diamond repairable factor was " + customDiamondFactor);
+		helper.assertTrue(Math.abs(customLeatherFactor - leatherFactor) < TOLERANCE, "custom leather repairable factor was " + customLeatherFactor);
+		helper.assertTrue(Math.abs(ruinsNetheriteFactor - netheriteFactor) < TOLERANCE, "ruins netherite tag factor was " + ruinsNetheriteFactor);
+		helper.assertTrue(Math.abs(ruinsUnknownFactor - RefineTier.BASELINE) < TOLERANCE, "unknown ruins tag factor was " + ruinsUnknownFactor);
+		helper.assertTrue(Math.abs(unknownCustomFactor - RefineTier.BASELINE) < TOLERANCE, "unknown custom material factor was " + unknownCustomFactor);
 		helper.succeed();
 	}
 

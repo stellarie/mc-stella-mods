@@ -568,15 +568,19 @@ public class RefiningGameTest {
 		Refine.setLevel(bow, 8);
 		ServerPlayer player = refiner(helper, bow, 0);
 		ServerLevel level = helper.getLevel();
+		double speed = 3.0;
 		Arrow refined = new Arrow(level, player, new ItemStack(Items.ARROW), bow);
+		refined.setDeltaMovement(speed, 0.0, 0.0);
 		Arrow plain = new Arrow(level, player, new ItemStack(Items.ARROW), new ItemStack(Items.BOW));
+		plain.setDeltaMovement(speed, 0.0, 0.0);
 		level.addFreshEntity(refined);
 		level.addFreshEntity(plain);
-		double gain = RefineEffects.baseDamage(refined) - RefineEffects.baseDamage(plain);
+		double potentialGain = RefineEffects.baseDamage(refined) * refined.getDeltaMovement().length()
+			- RefineEffects.baseDamage(plain) * plain.getDeltaMovement().length();
 		refined.discard();
 		plain.discard();
-		LOG.info("[BEHAVIOR] test=aRefinedBowLoosesStrongerArrows RESULT gain={}", gain);
-		helper.assertTrue(Math.abs(gain - 8 * Refine.DAMAGE_PER_LEVEL) < 1e-6, "a +8 bow's arrow gained " + gain);
+		LOG.info("[BEHAVIOR] test=aRefinedBowLoosesStrongerArrows RESULT speed={} potentialGain={}", speed, potentialGain);
+		helper.assertTrue(Math.abs(potentialGain - 8 * Refine.DAMAGE_PER_LEVEL) < 1e-6, "a +8 bow's arrow gained " + potentialGain + " potential at speed " + speed);
 		helper.succeed();
 	}
 

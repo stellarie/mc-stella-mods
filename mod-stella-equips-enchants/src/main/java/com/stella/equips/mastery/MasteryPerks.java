@@ -1,6 +1,8 @@
 package com.stella.equips.mastery;
 
 import com.stella.equips.StellaEquips;
+import com.stella.equips.enchant.HealthScale;
+import com.stella.equips.refine.RefineEffects;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -105,7 +107,7 @@ public final class MasteryPerks {
 
 		ServerLevel level = player.level();
 		switch (perk) {
-			case LIFESTEAL -> player.heal(taken * LIFESTEAL_SHARE);
+			case LIFESTEAL -> player.heal((float) (taken * LIFESTEAL_SHARE / HealthScale.factor()));
 			case CLEAVE -> spread(level, player, victim, CLEAVE_RADIUS, taken * CLEAVE_SHARE);
 			case MOMENTUM -> player.addEffect(new MobEffectInstance(MobEffects.SPEED, MOMENTUM_TICKS, 0), player);
 			case TIDECALLER -> player.addEffect(new MobEffectInstance(MobEffects.CONDUIT_POWER, TIDECALLER_TICKS, 0), player);
@@ -117,16 +119,18 @@ public final class MasteryPerks {
 		recorder.fired(player, perk, victim);
 	}
 
-	// Damages the other hostiles near the victim, as the wielder, without letting those hits spread again.
+	// Damages the other hostiles near the victim, as the wielder, without letting those hits spread or proc again.
 	private static void spread(final ServerLevel level, final ServerPlayer player, final LivingEntity victim, final double radius, final float damage) {
 		spreading = true;
 		try {
-			for (Mob other : level.getEntitiesOfClass(Mob.class, victim.getBoundingBox().inflate(radius),
-				candidate -> candidate != victim && candidate.isAlive() && candidate instanceof Enemy
-					&& candidate.distanceToSqr(victim) <= radius * radius)) {
-				other.damageCooldownTime = 0;
-				other.hurtServer(level, level.damageSources().playerAttack(player), damage);
-			}
+			RefineEffects.withoutProcs(() -> {
+				for (Mob other : level.getEntitiesOfClass(Mob.class, victim.getBoundingBox().inflate(radius),
+					candidate -> candidate != victim && candidate.isAlive() && candidate instanceof Enemy
+						&& candidate.distanceToSqr(victim) <= radius * radius)) {
+					other.damageCooldownTime = 0;
+					other.hurtServer(level, level.damageSources().playerAttack(player), damage);
+				}
+			});
 		} finally {
 			spreading = false;
 		}

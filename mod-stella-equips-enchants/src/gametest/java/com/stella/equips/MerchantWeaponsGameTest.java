@@ -422,8 +422,9 @@ public class MerchantWeaponsGameTest {
 		StringBuilder log = new StringBuilder();
 		for (int i = 0; i < LEVELS.length; i++) {
 			AbstractArrow arrow = fullBowShot(helper, stack("wraithstring", LEVELS[i]));
-			// A vanilla arrow has base damage 2. A refined bow adds 0.75 a level, and its Piercing adds one foe from +10.
-			double expectedDamage = 2.0 * (1.2 + 0.05 * REACHED[i]) + 0.75 * LEVELS[i];
+			// A vanilla arrow has base damage 2. A refined bow adds DAMAGE_PER_LEVEL / speed per level, and its Piercing adds one foe from +10.
+			double speed = Math.max(1.0, arrow.getDeltaMovement().length());
+			double expectedDamage = 2.0 * (1.2 + 0.05 * REACHED[i]) + LEVELS[i] * Refine.DAMAGE_PER_LEVEL / speed;
 			int expectedPierce = 2 + (REACHED[i] == 4 ? 1 : 0) + (LEVELS[i] >= 10 ? 1 : 0);
 			double damage = RefineEffects.baseDamage(arrow);
 			log.append('+').append(LEVELS[i]).append("=dmg ").append(damage).append(" pierce ").append(arrow.getPierceLevel()).append(' ');
@@ -558,13 +559,16 @@ public class MerchantWeaponsGameTest {
 			((CrossbowItem) crossbow.getItem()).performShooting(player.level(), player, InteractionHand.MAIN_HAND, crossbow, 3.15F, 1.0F, null);
 			List<AbstractArrow> bolts = arrows(player).stream().filter(bolt -> bolt.entityTags().contains(MerchantWeapons.HEXBOLT_TAG)).toList();
 			helper.assertTrue(bolts.size() == 3, "+" + LEVELS[i] + " loosed " + bolts.size() + " tagged bolts");
-			// A vanilla bolt has base damage 2. A refined crossbow adds 0.75 a level to each bolt.
-			double expected = 2.0 * (1.0 + 0.05 * REACHED[i]) + 0.75 * LEVELS[i];
+			// A vanilla bolt has base damage 2. A refined crossbow adds DAMAGE_PER_LEVEL / speed per level to each bolt.
+			double lastExpected = 0.0;
 			for (AbstractArrow bolt : bolts) {
+				double speed = Math.max(1.0, bolt.getDeltaMovement().length());
+				double expected = 2.0 * (1.0 + 0.05 * REACHED[i]) + LEVELS[i] * Refine.DAMAGE_PER_LEVEL / speed;
 				double damage = RefineEffects.baseDamage(bolt);
 				helper.assertTrue(Math.abs(damage - expected) < 1.0E-6, "+" + LEVELS[i] + " bolt damage " + damage + ", expected " + expected);
+				lastExpected = expected;
 			}
-			log.append('+').append(LEVELS[i]).append('=').append(expected).append(' ');
+			log.append('+').append(LEVELS[i]).append('=').append(lastExpected).append(' ');
 			bolts.forEach(AbstractArrow::discard);
 		}
 		UniqueTestKit.result("hexboltDamage", log.toString().trim());

@@ -179,14 +179,17 @@ public final class RefineEffects {
 		ItemStack bow = arrow.getWeaponItem();
 		int level = bow == null ? 0 : Refine.level(bow);
 		if (level > 0 && Refine.isRanged(bow) && arrow.addTag(ARROW_TAG)) {
-			arrow.setBaseDamage(baseDamage(arrow) + level * Refine.DAMAGE_PER_LEVEL);
+			double speed = Math.max(1.0, arrow.getDeltaMovement().length());
+			double refinedPrimaryBaseDamage = baseDamage(arrow) + level * Refine.DAMAGE_PER_LEVEL / speed;
+			arrow.setBaseDamage(refinedPrimaryBaseDamage);
 			List<RefineSpecials.Special> specials = RefineSpecials.of(bow, level);
 			if (specials.contains(RefineSpecials.Special.PIERCING)) {
 				((AbstractArrowAccessor) arrow).stella$setPierceLevel((byte) (arrow.getPierceLevel() + 1));
 			}
 			if (specials.contains(RefineSpecials.Special.VOLLEY) && arrow instanceof Arrow && arrow.level() instanceof ServerLevel world && arrow.getOwner() != null) {
+				double volleyShare = Math.min(1.0, VOLLEY_SHARE * RefineTier.factor(bow));
 				VOLLEYS.add(new Volley(world, arrow.position(), arrow.getDeltaMovement(), arrow.getOwner(), bow.copy(), arrow.getPickupItemStackOrigin(),
-					baseDamage(arrow) * VOLLEY_SHARE * RefineTier.factor(bow), arrow.isCritArrow()));
+					refinedPrimaryBaseDamage * volleyShare, arrow.isCritArrow()));
 			}
 		}
 	}
@@ -232,7 +235,7 @@ public final class RefineEffects {
 
 	/** The hit a victim is about to take, after the wielder's Keen has had its chance to make it stronger. */
 	public static float outgoing(final LivingEntity victim, final DamageSource source, final float amount) {
-		if (amount <= 0.0F || !(source.getEntity() instanceof LivingEntity attacker) || attacker == victim || source.is(DamageTypes.THORNS)) {
+		if (amount <= 0.0F || SHOCKING.get() != null || !(source.getEntity() instanceof LivingEntity attacker) || attacker == victim || source.is(DamageTypes.THORNS)) {
 			return amount;
 		}
 		ItemStack weapon = weaponOf(source, attacker);
@@ -310,13 +313,15 @@ public final class RefineEffects {
 		if (refine <= 0) {
 			return;
 		}
+		double vanillaDamage = damage / HealthScale.factor();
+		double materialFactor = RefineTier.factor(weapon);
 		for (RefineSpecials.Special special : RefineSpecials.of(weapon, refine)) {
 			switch (special) {
 				case SEARING -> victim.igniteForTicks(ticks(SEARING_TICKS, weapon));
-				case SPLINTER -> bleed(victim, damage * (float) (SPLINTER_SHARE * RefineTier.factor(weapon)));
+				case SPLINTER -> bleed(victim, (float) (vanillaDamage * SPLINTER_SHARE * materialFactor));
 				case FROSTBITE -> victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks(FROSTBITE_TICKS, weapon), FROSTBITE_AMPLIFIER), attacker);
 				case RENDING -> victim.addEffect(new MobEffectInstance(MobEffects.WITHER, ticks(RENDING_TICKS, weapon), 0), attacker);
-				case ASCENDED -> shockwave(level, attacker, victim, damage * (float) RefineTier.factor(weapon));
+				case ASCENDED -> shockwave(level, attacker, victim, (float) (vanillaDamage * materialFactor));
 				default -> {
 				}
 			}

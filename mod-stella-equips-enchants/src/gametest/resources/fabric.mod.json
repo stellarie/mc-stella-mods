@@ -77,7 +77,8 @@
 			"com.stella.equips.NetherImbueEffectGameTest",
 			"com.stella.equips.GuardianGearGameTest",
 			"com.stella.equips.MaterialDurabilityGameTest",
-			"com.stella.equips.DescriptionWidthGameTest"
+			"com.stella.equips.DescriptionWidthGameTest",
+			"com.stella.equips.CombatMathGameTest"
 		]
 	}
 }
