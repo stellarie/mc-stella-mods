@@ -494,4 +494,117 @@ public class DragonPolishGameTest {
 			})
 			.thenSucceed();
 	}
+
+	@GameTest(environment = "mod-stella-end-test:dragon_telegraph_swoop", maxTicks = 400)
+	public void aSwoopLocksFortyTicksBeforeLaunchWithDirectionalLineAndIgnoresLaterMovementOrOtherPlayers(final GameTestHelper helper) {
+		DragonAttackGameTest.Arena arena = DragonAttackGameTest.arena(helper);
+		Vec3[] lockedTarget = new Vec3[1];
+		Vec3[] lockedDir = new Vec3[1];
+		boolean[] moved = new boolean[1];
+		helper.onEachTick(() -> {
+			if (!moved[0] && !arena.state().windups().isEmpty()) {
+				DragonState.Windup windup = arena.state().windups().get(0);
+				if (windup.lockedAt() != EndState.NEVER) {
+					moved[0] = true;
+					lockedTarget[0] = windup.committedTarget();
+					lockedDir[0] = windup.committedDirection();
+					arena.player().setPos(-12.5, DECK_TOP, -12.5);
+					EndTestSupport.joinOnRoof(helper, arena.end(), 0.0, 0.0);
+				}
+			}
+		});
+		EndDragons.force(arena.dragon(), DragonState.Attack.SWOOP);
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(!arena.state().windups().isEmpty() && arena.state().windups().get(0).launchedAt() != EndState.NEVER,
+				"the swoop did not launch"))
+			.thenExecute(() -> {
+				DragonState.Windup windup = arena.state().windups().get(0);
+				long lockDuration = windup.launchedAt() - windup.lockedAt();
+				Vec3 pathAim = arena.state().path.size() >= 2 ? arena.state().path.get(1) : null;
+				List<Vec3> points = windup.cuePoints();
+				double maxPerp = 0.0;
+				double minProj = Double.MAX_VALUE;
+				double maxProj = -Double.MAX_VALUE;
+				if (lockedTarget[0] != null && lockedDir[0] != null) {
+					for (Vec3 point : points) {
+						double dx = point.x - lockedTarget[0].x;
+						double dz = point.z - lockedTarget[0].z;
+						double proj = dx * lockedDir[0].x + dz * lockedDir[0].z;
+						double perp = Math.abs(dx * lockedDir[0].z - dz * lockedDir[0].x);
+						maxPerp = Math.max(maxPerp, perp);
+						minProj = Math.min(minProj, proj);
+						maxProj = Math.max(maxProj, proj);
+					}
+				}
+				EndTestSupport.result("dragonTelegraphSwoop", "lockDuration=" + lockDuration + " sound=" + windup.telegraphSound()
+					+ " points=" + points.size() + " maxPerp=" + maxPerp + " span=" + (maxProj - minProj));
+				DragonAttackGameTest.leave(helper, arena);
+				helper.assertTrue(DragonRules.TARGET_LOCK_TICKS == 40, "target lock constant is " + DragonRules.TARGET_LOCK_TICKS);
+				helper.assertTrue(lockDuration == DragonRules.TARGET_LOCK_TICKS, "swoop launched " + lockDuration + " ticks after lock");
+				helper.assertTrue(lockedTarget[0] != null && lockedDir[0] != null, "swoop did not snapshot target and direction");
+				helper.assertTrue(pathAim != null && pathAim.distanceTo(lockedTarget[0]) < 1.0E-6, "swoop trajectory drifted to " + pathAim + " from " + lockedTarget[0]);
+				helper.assertTrue(DragonRules.SWOOP_TELEGRAPH_SOUND.location().equals(windup.telegraphSound()), "unexpected swoop sound " + windup.telegraphSound());
+				helper.assertTrue(windup.cueEmittedAt() < windup.launchedAt() && windup.cueBursts() > 0 && windup.cueSent() > 0, "swoop cue did not emit before launch");
+				helper.assertTrue(points.size() >= 30 && Math.abs(maxPerp - DragonAttacks.STRIKE_HALF) < 1.0E-6
+					&& minProj <= -DragonAttacks.RUN_UP + 1.0E-6 && maxProj >= DragonAttacks.RUN_OUT - 1.0E-6,
+					"swoop cue does not match damage corridor: minProj=" + minProj + " maxProj=" + maxProj + " maxPerp=" + maxPerp);
+			})
+			.thenSucceed();
+	}
+
+	@GameTest(environment = "mod-stella-end-test:dragon_telegraph_dive", maxTicks = 400)
+	public void aDiveLocksFortyTicksBeforeLaunchWithGroundRingAndDistinctSound(final GameTestHelper helper) {
+		DragonAttackGameTest.Arena arena = DragonAttackGameTest.arena(helper);
+		Vec3[] lockedTarget = new Vec3[1];
+		boolean[] moved = new boolean[1];
+		helper.onEachTick(() -> {
+			if (!moved[0] && !arena.state().windups().isEmpty()) {
+				DragonState.Windup windup = arena.state().windups().get(0);
+				if (windup.lockedAt() != EndState.NEVER) {
+					moved[0] = true;
+					lockedTarget[0] = windup.committedTarget();
+					arena.player().setPos(-12.5, DECK_TOP, -12.5);
+					EndTestSupport.joinOnRoof(helper, arena.end(), 0.0, 0.0);
+				}
+			}
+		});
+		EndDragons.force(arena.dragon(), DragonState.Attack.DIVE);
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(!arena.state().windups().isEmpty() && arena.state().windups().get(0).launchedAt() != EndState.NEVER,
+				"the dive did not launch"))
+			.thenExecute(() -> {
+				DragonState.Windup windup = arena.state().windups().get(0);
+				long lockDuration = windup.launchedAt() - windup.lockedAt();
+				Vec3 pathGround = arena.state().path.isEmpty() ? null : arena.state().path.get(0);
+				List<Vec3> points = windup.cuePoints();
+				double maxRadialErr = 0.0;
+				boolean q1 = false;
+				boolean q2 = false;
+				boolean q3 = false;
+				boolean q4 = false;
+				if (lockedTarget[0] != null) {
+					for (Vec3 point : points) {
+						double dx = point.x - lockedTarget[0].x;
+						double dz = point.z - lockedTarget[0].z;
+						double dist = Math.hypot(dx, dz);
+						maxRadialErr = Math.max(maxRadialErr, Math.abs(dist - DragonRules.DIVE_RADIUS));
+						if (dx > 0.1 && dz > 0.1) q1 = true;
+						if (dx < -0.1 && dz > 0.1) q2 = true;
+						if (dx < -0.1 && dz < -0.1) q3 = true;
+						if (dx > 0.1 && dz < -0.1) q4 = true;
+					}
+				}
+				EndTestSupport.result("dragonTelegraphDive", "lockDuration=" + lockDuration + " sound=" + windup.telegraphSound()
+					+ " points=" + points.size() + " maxRadialErr=" + maxRadialErr);
+				DragonAttackGameTest.leave(helper, arena);
+				helper.assertTrue(lockDuration == DragonRules.TARGET_LOCK_TICKS, "dive launched " + lockDuration + " ticks after lock");
+				helper.assertTrue(lockedTarget[0] != null, "dive did not snapshot target");
+				helper.assertTrue(pathGround != null && pathGround.distanceTo(lockedTarget[0]) < 1.0E-6, "dive trajectory drifted to " + pathGround + " from " + lockedTarget[0]);
+				helper.assertTrue(DragonRules.DIVE_TELEGRAPH_SOUND.location().equals(windup.telegraphSound()), "unexpected dive sound " + windup.telegraphSound());
+				helper.assertTrue(!DragonRules.SWOOP_TELEGRAPH_SOUND.location().equals(DragonRules.DIVE_TELEGRAPH_SOUND.location()), "swoop and dive share the same sound");
+				helper.assertTrue(windup.cueEmittedAt() < windup.launchedAt() && windup.cueBursts() > 0 && windup.cueSent() > 0, "dive cue did not emit before launch");
+				helper.assertTrue(points.size() >= 12 && maxRadialErr < 1.0E-6 && q1 && q2 && q3 && q4, "dive cue is not a ground ring around committed target");
+			})
+			.thenSucceed();
+	}
 }

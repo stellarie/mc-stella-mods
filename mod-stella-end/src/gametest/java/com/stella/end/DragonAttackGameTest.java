@@ -319,4 +319,37 @@ public class DragonAttackGameTest {
 			})
 			.thenSucceed();
 	}
+
+	@GameTest(environment = "mod-stella-end-test:dragon_telegraph_cancel", maxTicks = 500)
+	public void cancellingALockedAttackClearsTheLockAndTheNextAttackLocksAFreshTarget(final GameTestHelper helper) {
+		Arena arena = arena(helper);
+		Vec3[] firstLocked = new Vec3[1];
+		EndDragons.force(arena.dragon(), DragonState.Attack.SWOOP);
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(arena.state().committedTarget() != null, "the first attack has not locked"))
+			.thenExecute(() -> {
+				firstLocked[0] = arena.state().committedTarget();
+				DragonAttacks.cancel(arena.state());
+				helper.assertTrue(arena.state().committedTarget() == null, "committedTarget was not cleared on cancel");
+				helper.assertTrue(arena.state().committedDirection() == null, "committedDirection was not cleared on cancel");
+				helper.assertTrue(arena.state().lockAt() == EndState.NEVER, "lockAt was not cleared on cancel");
+			})
+			.thenIdle(DragonRules.TARGET_LOCK_TICKS + 10)
+			.thenExecute(() -> {
+				helper.assertTrue(arena.state().swoops().isEmpty(), "cancelled swoop launched after lock expired");
+				arena.player().setPos(-9.5, DECK_TOP, -9.5);
+				EndDragons.force(arena.dragon(), DragonState.Attack.DIVE);
+			})
+			.thenWaitUntil(() -> helper.assertTrue(arena.state().windups().size() >= 2 && arena.state().windups().get(1).lockedAt() != EndState.NEVER,
+				"the second attack has not locked"))
+			.thenExecute(() -> {
+				Vec3 secondLocked = arena.state().windups().get(1).committedTarget();
+				EndTestSupport.result("dragonTelegraphCancel", "first=" + firstLocked[0] + " second=" + secondLocked);
+				leave(helper, arena);
+				helper.assertTrue(secondLocked != null, "second attack did not lock a target");
+				helper.assertTrue(secondLocked.distanceTo(firstLocked[0]) > 10.0, "second attack reused stale target " + secondLocked);
+				helper.assertTrue(Math.hypot(secondLocked.x - (-9.5), secondLocked.z - (-9.5)) < 4.5, "second attack did not lock near moved player: " + secondLocked);
+			})
+			.thenSucceed();
+	}
 }

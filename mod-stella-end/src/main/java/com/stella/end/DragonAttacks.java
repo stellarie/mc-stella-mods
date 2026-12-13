@@ -8,6 +8,8 @@ import java.util.UUID;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -23,11 +25,11 @@ import org.jspecify.annotations.Nullable;
  * skeletons. The swoop and the dive begin with a wind-up in which the dragon hovers.
  */
 final class DragonAttacks {
-	private static final double STRIKE_HALF = 5.0;
+	static final double STRIKE_HALF = 5.0;
 	private static final double STRIKE_BELOW = 2.0;
 	private static final double STRIKE_ABOVE = 7.0;
-	private static final double RUN_UP = 14.0;
-	private static final double RUN_OUT = 26.0;
+	static final double RUN_UP = 14.0;
+	static final double RUN_OUT = 26.0;
 	private static final double CLIMB = 18.0;
 	private static final int SWOOP_LIMIT = 160;
 	private static final int DIVE_LIMIT = 100;
@@ -47,6 +49,10 @@ final class DragonAttacks {
 	private static final double AIRDROP_REACH = 4.0;
 	private static final int AIRDROP_LIMIT = 150;
 	private static final int AIRDROP_REST = 30;
+	private static final double SWOOP_LINE_STEP = 2.0;
+	private static final int DIVE_RING_POINTS = 16;
+	private static final double TELEGRAPH_GROUND_OFFSET = 1.15;
+	private static final int TELEGRAPH_PULSE_TICKS = 4;
 
 	private DragonAttacks() {
 	}
@@ -71,9 +77,11 @@ final class DragonAttacks {
 		state.impact = null;
 		state.launchAt = EndState.NEVER;
 		state.hold = null;
+		state.clearCommittedTarget();
 		switch (attack) {
 			case SWOOP, DIVE -> {
 				state.launchAt = now + DragonRules.WINDUP_TICKS;
+				state.lockAt = state.launchAt - DragonRules.TARGET_LOCK_TICKS;
 				state.windups.add(new DragonState.Windup(attack, now));
 			}
 			case BARRAGE -> state.shotsLeft = DragonRules.barrageShots(state.buffs);
@@ -97,6 +105,7 @@ final class DragonAttacks {
 
 	static boolean step(final ServerLevel end, final EnderDragon dragon, final DragonState state, final long now) {
 		if (state.current == null) {
+			state.clearCommittedTarget();
 			return false;
 		}
 		double speed = DragonRules.speedMultiplier(state.buffs);
@@ -128,7 +137,19 @@ final class DragonAttacks {
 		BehaviorLog.info("[END] dragon attack={} ends at={} nextAt={}", state.current, now, now + DragonRules.CRUISE_TICKS);
 		state.current = null;
 		state.path.clear();
+		state.launchAt = EndState.NEVER;
+		state.hold = null;
+		state.clearCommittedTarget();
 		state.nextAttackAt = now + DragonRules.CRUISE_TICKS;
+	}
+
+	/** Cancels any attack or wind-up in progress and clears its committed lock state. */
+	static void cancel(final DragonState state) {
+		state.current = null;
+		state.path.clear();
+		state.launchAt = EndState.NEVER;
+		state.hold = null;
+		state.clearCommittedTarget();
 	}
 
 
@@ -162,35 +183,107 @@ final class DragonAttacks {
 		}
 		windup.bursts++;
 		windup.sent += reached;
+		if (state.lockAt != EndState.NEVER && now >= state.lockAt) {
+			if (state.committedTarget == null) {
+				lockTarget(end, dragon, state, windup, now);
+			} else if ((now - windup.lockedAt) % TELEGRAPH_PULSE_TICKS == 0) {
+				emitCueParticles(end, state.current, state.committedTarget, state.committedDirection, windup, false);
+			}
+		}
 	}
 
-	/** Starts the swoop or the dive the wind-up led to, at the player nearest now. False, and nothing started, when nobody stands on the roof. */
-	private static boolean launch(final ServerLevel end, final EnderDragon dragon, final DragonState state, final long now) {
-		state.launchAt = EndState.NEVER;
-		state.hold = null;
+	/** Snapshots the target destination for a swoop or dive and emits its server-side sound and ground cue. */
+	private static boolean lockTarget(final ServerLevel end, final EnderDragon dragon, final DragonState state, final DragonState.Windup windup, final long now) {
 		ServerPlayer target = nearest(dragon, Rooftop.players(end));
 		if (target == null) {
 			return false;
 		}
-		state.windups.get(state.windups.size() - 1).launchedAt = now;
+		if (state.current == DragonState.Attack.SWOOP) {
+			Vec3 aim = new Vec3(target.getX(), Math.max(target.getY() + 1.0, Rooftop.DECK_Y + 2.0), target.getZ());
+			Vec3 run = new Vec3(aim.x - dragon.getX(), 0.0, aim.z - dragon.getZ());
+			run = run.lengthSqr() < 1.0E-6 ? new Vec3(1.0, 0.0, 0.0) : run.normalize();
+			state.committedTarget = aim;
+			state.committedDirection = run;
+		} else {
+			state.committedTarget = onDisc(target.getX(), target.getZ(), DIVE_REACH);
+			state.committedDirection = null;
+		}
+		windup.lockedAt = now;
+		windup.committedTarget = state.committedTarget;
+		windup.committedDirection = state.committedDirection;
+		windup.cueEmittedAt = now;
+		SoundEvent sound = state.current == DragonState.Attack.SWOOP ? DragonRules.SWOOP_TELEGRAPH_SOUND : DragonRules.DIVE_TELEGRAPH_SOUND;
+		float pitch = state.current == DragonState.Attack.SWOOP ? 1.25F : 0.75F;
+		end.playSound(null, state.committedTarget.x, state.committedTarget.y, state.committedTarget.z, sound, SoundSource.HOSTILE, 2.0F, pitch);
+		windup.telegraphSound = sound.location();
+		emitCueParticles(end, state.current, state.committedTarget, state.committedDirection, windup, true);
+		BehaviorLog.info("[END] dragon {} locked target at={} dest={} sound={}", state.current, now, state.committedTarget, windup.telegraphSound);
+		return true;
+	}
+
+	private static void emitCueParticles(final ServerLevel end, final DragonState.@Nullable Attack attack, final Vec3 committed,
+			final @Nullable Vec3 direction, final DragonState.Windup windup, final boolean recordPoints) {
+		double y = Rooftop.DECK_Y + TELEGRAPH_GROUND_OFFSET;
+		int reached = 0;
+		if (attack == DragonState.Attack.SWOOP) {
+			Vec3 run = direction != null ? direction : new Vec3(1.0, 0.0, 0.0);
+			Vec3 perp = new Vec3(-run.z, 0.0, run.x);
+			double[] offsets = new double[]{-STRIKE_HALF, 0.0, STRIKE_HALF};
+			for (double d = -RUN_UP; d <= RUN_OUT + 1.0E-6; d += SWOOP_LINE_STEP) {
+				double cx = committed.x + run.x * d;
+				double cz = committed.z + run.z * d;
+				for (double offset : offsets) {
+					double x = cx + perp.x * offset;
+					double z = cz + perp.z * offset;
+					if (recordPoints) {
+						windup.cuePoints.add(new Vec3(x, y, z));
+					}
+					reached += end.sendParticles(ParticleTypes.FLAME, true, true, x, y, z, 2, 0.1, 0.05, 0.1, 0.01);
+					reached += end.sendParticles(ParticleTypes.END_ROD, true, true, x, y, z, 1, 0.05, 0.05, 0.05, 0.0);
+				}
+			}
+		} else {
+			for (int i = 0; i < DIVE_RING_POINTS; i++) {
+				double angle = Math.PI * 2.0 * i / DIVE_RING_POINTS;
+				double x = committed.x + Math.cos(angle) * DragonRules.DIVE_RADIUS;
+				double z = committed.z + Math.sin(angle) * DragonRules.DIVE_RADIUS;
+				if (recordPoints) {
+					windup.cuePoints.add(new Vec3(x, y, z));
+				}
+				reached += end.sendParticles(ParticleTypes.PORTAL, true, true, x, y, z, 4, 0.15, 0.1, 0.15, 0.02);
+				reached += end.sendParticles(ParticleTypes.FLAME, true, true, x, y, z, 1, 0.05, 0.05, 0.05, 0.0);
+			}
+		}
+		windup.cueBursts++;
+		windup.cueSent += reached;
+	}
+
+	/** Starts the swoop or the dive the wind-up led to, using its committed target. False, and nothing started, when no target was locked or stands on the roof. */
+	private static boolean launch(final ServerLevel end, final EnderDragon dragon, final DragonState state, final long now) {
+		state.launchAt = EndState.NEVER;
+		state.hold = null;
+		DragonState.Windup windup = state.windups.get(state.windups.size() - 1);
+		if (state.committedTarget == null && !lockTarget(end, dragon, state, windup, now)) {
+			return false;
+		}
+		Vec3 committed = state.committedTarget;
+		Vec3 direction = state.committedDirection != null ? state.committedDirection : new Vec3(1.0, 0.0, 0.0);
+		windup.launchedAt = now;
 		state.attackStartedAt = now;
 		state.pathIndex = 0;
 		state.path.clear();
 		state.nextShotAt = now;
 		switch (state.current) {
-			case SWOOP -> beginSwoop(state, dragon, target, now);
-			case DIVE -> beginDive(state, target);
+			case SWOOP -> beginSwoop(state, committed, direction, now);
+			case DIVE -> beginDive(state, committed);
 			default -> {
 			}
 		}
-		BehaviorLog.info("[END] dragon {} starts after its wind-up at={} target={}", state.current, now, target.getName().getString());
+		BehaviorLog.info("[END] dragon {} starts after its wind-up at={} dest={}", state.current, now, committed);
 		return true;
 	}
 
-	private static void beginSwoop(final DragonState state, final EnderDragon dragon, final ServerPlayer target, final long now) {
-		Vec3 aim = new Vec3(target.getX(), Math.max(target.getY() + 1.0, Rooftop.DECK_Y + 2.0), target.getZ());
-		Vec3 run = new Vec3(aim.x - dragon.getX(), 0.0, aim.z - dragon.getZ());
-		run = run.lengthSqr() < 1.0E-6 ? new Vec3(1.0, 0.0, 0.0) : run.normalize();
+	private static void beginSwoop(final DragonState state, final Vec3 aim, final Vec3 run, final long now) {
 		state.path.add(new Vec3(aim.x - run.x * RUN_UP, aim.y + 2.0, aim.z - run.z * RUN_UP));
 		state.path.add(aim);
 		state.path.add(new Vec3(aim.x + run.x * RUN_OUT, aim.y, aim.z + run.z * RUN_OUT));
@@ -279,8 +372,8 @@ final class DragonAttacks {
 	}
 
 
-	private static void beginDive(final DragonState state, final ServerPlayer target) {
-		state.path.add(onDisc(target.getX(), target.getZ(), DIVE_REACH));
+	private static void beginDive(final DragonState state, final Vec3 ground) {
+		state.path.add(ground);
 	}
 
 	/** The dragon flies over the middle of the roof, lets go of its mobs there, and hangs a moment. */

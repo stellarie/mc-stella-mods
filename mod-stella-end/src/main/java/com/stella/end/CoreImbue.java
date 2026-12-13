@@ -18,14 +18,14 @@ public final class CoreImbue {
 		return stack.is(EndItems.darkBlazeCore()) || stack.is(EndItems.witherCore());
 	}
 
-	/** The imbued copy of a weapon, or empty when the addition is no core, the weapon is no weapon, or it holds the imbue. */
+	/** The imbued copy of a weapon, or empty when the addition is no core, the weapon is no weapon, or its charge pool is full. */
 	public static ItemStack result(final RegistryAccess access, final ItemStack weapon, final ItemStack core) {
 		if (!isCore(core) || !BlazeSoul.eligible(weapon)) {
 			return ItemStack.EMPTY;
 		}
 		if (core.is(EndItems.darkBlazeCore())) {
-			return BlazeSoul.has(weapon) ? ItemStack.EMPTY : BlazeSoul.imbued(weapon);
+			return BlazeSoul.has(weapon) && TemperingCharges.isSoulFull(weapon) ? ItemStack.EMPTY : BlazeSoul.imbued(weapon);
 		}
-		return WitherDrain.has(weapon) ? ItemStack.EMPTY : WitherDrain.enchanted(weapon, access);
+		return WitherDrain.has(weapon) && TemperingCharges.isDrainFull(weapon) ? ItemStack.EMPTY : WitherDrain.enchanted(weapon, access);
 	}
 }

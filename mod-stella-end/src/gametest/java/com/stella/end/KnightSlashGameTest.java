@@ -162,9 +162,12 @@ public class KnightSlashGameTest {
 			.thenWaitUntil(() -> helper.assertTrue(slash.slashes().size() >= 2, "no second slash after the cooldown"))
 			.thenExecute(() -> {
 				long gap = slash.slashes().get(1).clock() - slash.slashes().get(0).clock();
-				EndTestSupport.result("knightSlashCooldown", "slashes=" + slash.slashes().size() + " gap=" + gap + " cooldown=" + KnightSlashGoal.COOLDOWN);
+				KnightSlashGoal.Pattern firstPattern = slash.slashes().get(0).pattern();
+				KnightSlashGoal.Pattern secondPattern = slash.slashes().get(1).pattern();
+				EndTestSupport.result("knightSlashCooldown", "slashes=" + slash.slashes().size() + " gap=" + gap + " patterns=" + firstPattern + "->" + secondPattern + " cooldown=" + KnightSlashGoal.COOLDOWN);
 				EndTestSupport.fresh(helper);
 				helper.assertTrue(gap >= KnightSlashGoal.COOLDOWN, "the second slash came " + gap + " ticks after the first");
+				helper.assertTrue(firstPattern != secondPattern, "consecutive knight slashes did not alternate patterns: " + firstPattern + " -> " + secondPattern);
 			})
 			.thenSucceed();
 	}

@@ -165,43 +165,136 @@ public class SovereignGameTest {
 			.thenSucceed();
 	}
 
-	@GameTest(environment = "mod-stella-end-test:sovereign_brood", maxTicks = 100)
+	@GameTest(environment = "mod-stella-end-test:sovereign_brood", maxTicks = 400)
 	public void everyTwoHundredTicksTheSovereignCallsThreeUndeadBlazesUpToTwelveAliveByRecord(final GameTestHelper helper) {
 		ServerLevel end = EndTestSupport.fresh(helper);
 		inArena(helper, end, 8.0, 0.0);
 		raise(helper, end);
 		List<Integer> added = new ArrayList<>();
 		var sequence = helper.startSequence();
-		for (int call = 0; call < 6; call++) {
-			// One tick after the clock jumps,
-			// the due call happens once.
-			// Its blazes join the record.
+		for (int step = 0; step < 18; step++) {
 			sequence = sequence
-				.thenExecute(() -> EndClock.advance(end, UndeadSovereign.SUMMON_PERIOD))
+				.thenExecute(() -> EndClock.advance(end, 40))
 				.thenIdle(2)
 				.thenExecute(() -> {
-					added.add(UndeadSovereign.broods().stream().mapToInt(brood -> brood.blazes().size()).sum());
-					helper.assertTrue(UndeadBlazes.alive(end).size() <= UndeadSovereign.SUMMON_CAP, "more than " + UndeadSovereign.SUMMON_CAP + " undead blazes stand");
+					int active = UndeadSovereign.activeSummons(end).size();
+					added.add(active);
+					helper.assertTrue(active <= UndeadSovereign.SUMMON_CAP, "more than " + UndeadSovereign.SUMMON_CAP + " summoned blazes stand: " + active);
 				});
 		}
 		sequence
 			.thenExecute(() -> {
-				List<String> bad = new ArrayList<>();
-				for (UndeadSovereign.Brood brood : UndeadSovereign.broods()) {
-					for (UUID id : brood.blazes()) {
-						Entity entity = end.getEntity(id);
-						if (!(entity instanceof Blaze blaze) || !UndeadBlazes.is(blaze) || LevelBridge.read(blaze) != EndLevels.UNDEAD_BLAZE || !blaze.isAlive()) {
-							bad.add(id + " is " + entity);
-						}
-					}
-				}
-				int alive = UndeadBlazes.alive(end).size();
-				int recorded = UndeadSovereign.broods().stream().mapToInt(brood -> brood.blazes().size()).sum();
-				EndTestSupport.result("sovereignBrood", "afterEachCall=" + added + " alive=" + alive + " recorded=" + recorded + " bad=" + bad.size());
+				int capReached = UndeadSovereign.activeSummons(end).size();
+				helper.assertTrue(UndeadSovereign.SUMMON_CAP == 4, "SUMMON_CAP must be 4, was " + UndeadSovereign.SUMMON_CAP);
+				helper.assertTrue(capReached == UndeadSovereign.SUMMON_CAP, "expected cap " + UndeadSovereign.SUMMON_CAP + ", got " + capReached);
+				// Kill one summoned blaze to verify AC10: releases one slot.
+				UUID firstId = UndeadSovereign.activeSummons(end).iterator().next();
+				Entity victim = end.getEntity(firstId);
+				helper.assertTrue(victim instanceof Blaze, "summoned blaze missing");
+				((Blaze) victim).kill(end);
+			})
+			.thenIdle(2)
+			.thenExecute(() -> {
+				int afterKill = UndeadSovereign.activeSummons(end).size();
+				helper.assertTrue(afterKill == UndeadSovereign.SUMMON_CAP - 1, "expected 3 after killing one blaze, got " + afterKill);
+			});
+		for (int step = 0; step < 10; step++) {
+			sequence = sequence
+				.thenExecute(() -> EndClock.advance(end, 40))
+				.thenIdle(2);
+		}
+		sequence
+			.thenExecute(() -> {
+				int refilled = UndeadSovereign.activeSummons(end).size();
+				EndTestSupport.result("sovereignBrood", "cap=" + UndeadSovereign.SUMMON_CAP + " refilled=" + refilled + " samples=" + added);
 				EndTestSupport.fresh(helper);
-				helper.assertTrue(!added.isEmpty() && added.get(0) == UndeadSovereign.SUMMON_COUNT, "the first call added " + (added.isEmpty() ? -1 : added.get(0)));
-				helper.assertTrue(alive == UndeadSovereign.SUMMON_CAP && recorded == UndeadSovereign.SUMMON_CAP, "alive " + alive + ", recorded " + recorded + ", cap " + UndeadSovereign.SUMMON_CAP);
-				helper.assertTrue(bad.isEmpty(), "brood defects: " + bad);
+				helper.assertTrue(refilled == UndeadSovereign.SUMMON_CAP, "refilled to " + refilled + ", expected " + UndeadSovereign.SUMMON_CAP);
+			})
+			.thenSucceed();
+	}
+
+	@GameTest(environment = "mod-stella-end-test:sovereign_scheduler", maxTicks = 200)
+	public void theSovereignRunsOneAttackAtATimeAndOpensAFortyTickPunishWindowAfterEach(final GameTestHelper helper) {
+		ServerLevel end = EndTestSupport.fresh(helper);
+		inArena(helper, end, 8.0, 0.0);
+		Blaze sovereign = raise(helper, end);
+		float[] healthBefore = new float[1];
+		float[] healthAfter = new float[1];
+		long[] recoveryStart = new long[1];
+		int[] attacksDuringRecovery = new int[1];
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(UndeadSovereign.phase() == UndeadSovereign.Phase.RECOVERY, "never entered recovery"))
+			.thenExecute(() -> {
+				recoveryStart[0] = EndClock.now(end);
+				long window = UndeadSovereign.phaseEndsAt() - recoveryStart[0];
+				helper.assertTrue(window >= UndeadSovereign.PUNISH_WINDOW_TICKS - 1 && window <= UndeadSovereign.PUNISH_WINDOW_TICKS,
+					"punish window was " + window + " ticks, expected " + UndeadSovereign.PUNISH_WINDOW_TICKS);
+				healthBefore[0] = sovereign.getHealth();
+				sovereign.hurtServer(end, end.damageSources().generic(), 100.0F);
+				healthAfter[0] = sovereign.getHealth();
+				attacksDuringRecovery[0] = UndeadSovereign.volleys().size() + UndeadSovereign.rains().size() + UndeadSovereign.bursts().size() + UndeadSovereign.broods().size();
+			})
+			.thenIdle(UndeadSovereign.PUNISH_WINDOW_TICKS - 2)
+			.thenExecute(() -> {
+				int nowTotal = UndeadSovereign.volleys().size() + UndeadSovereign.rains().size() + UndeadSovereign.bursts().size() + UndeadSovereign.broods().size();
+				boolean stillRecovery = UndeadSovereign.phase() == UndeadSovereign.Phase.RECOVERY;
+				EndTestSupport.result("sovereignScheduler", "damaged=" + (healthAfter[0] < healthBefore[0]) + " stillRecovery=" + stillRecovery + " extraAttacks=" + (nowTotal - attacksDuringRecovery[0]));
+				EndTestSupport.fresh(helper);
+				helper.assertTrue(healthAfter[0] < healthBefore[0], "Sovereign was not damageable during punish window");
+				helper.assertTrue(stillRecovery, "Sovereign left recovery early");
+				helper.assertTrue(nowTotal == attacksDuringRecovery[0], "Sovereign started an attack during punish window");
+			})
+			.thenSucceed();
+	}
+
+	@GameTest(environment = "mod-stella-end-test:sovereign_knight_phases", maxTicks = 200)
+	public void knightsActivateAtSeventyPercentAndEachDeathStaggersSovereignSixtyTicksWithoutStacking(final GameTestHelper helper) {
+		ServerLevel end = EndTestSupport.fresh(helper);
+		inArena(helper, end, 8.0, 0.0);
+		Blaze sovereign = UndeadSovereign.spawn(end, true);
+		helper.assertTrue(sovereign != null, "Sovereign not raised");
+		long[] firstStaggerEnd = new long[1];
+		long[] refreshedStaggerEnd = new long[1];
+		helper.startSequence()
+			.thenIdle(3)
+			.thenExecute(() -> {
+				helper.assertTrue(WitherKnights.activeCount(end) == 1, "expected 1 active knight above 70% HP, got " + WitherKnights.activeCount(end));
+				helper.assertTrue(!WitherKnights.isSecondKnightActivated(), "second knight activated above 70% HP");
+				sovereign.setHealth(sovereign.getMaxHealth() * UndeadSovereign.SECOND_KNIGHT_THRESHOLD);
+			})
+			.thenIdle(2)
+			.thenExecute(() -> {
+				helper.assertTrue(WitherKnights.activeCount(end) == 2, "expected 2 active knights at 70% HP, got " + WitherKnights.activeCount(end));
+				helper.assertTrue(WitherKnights.isSecondKnightActivated(), "second knight flag not set");
+				// Healing above 70% does not deactivate or duplicate.
+				sovereign.setHealth(sovereign.getMaxHealth());
+			})
+			.thenIdle(2)
+			.thenExecute(() -> {
+				helper.assertTrue(WitherKnights.activeCount(end) == 2 && WitherKnights.alive(end).size() == 2, "healing above 70% altered knight activation");
+				// Kill first knight during windup/combat -> interrupts and starts 60-tick stagger.
+				var knights = WitherKnights.alive(end);
+				EndTestSupport.slay(end, knights.get(0));
+				firstStaggerEnd[0] = UndeadSovereign.phaseEndsAt();
+				helper.assertTrue(UndeadSovereign.phase() == UndeadSovereign.Phase.STAGGER, "Sovereign did not enter STAGGER on knight death");
+				helper.assertTrue(UndeadSovereign.currentAttack() == null && UndeadSovereign.pendingRainMarks().isEmpty(), "interrupted attack left pending state");
+			})
+			.thenIdle(20)
+			.thenExecute(() -> {
+				// Sovereign remains damageable during stagger.
+				float before = sovereign.getHealth();
+				sovereign.hurtServer(end, end.damageSources().generic(), 50.0F);
+				helper.assertTrue(sovereign.getHealth() < before, "Sovereign not damageable during stagger");
+				// Second knight death refreshes stagger to 60 ticks without stacking.
+				long now = EndClock.now(end);
+				var remaining = WitherKnights.alive(end);
+				EndTestSupport.slay(end, remaining.get(0));
+				refreshedStaggerEnd[0] = UndeadSovereign.phaseEndsAt();
+				long duration = refreshedStaggerEnd[0] - now;
+				EndTestSupport.result("sovereignKnightPhases", "firstEnd=" + firstStaggerEnd[0] + " refreshedDuration=" + duration);
+				EndTestSupport.fresh(helper);
+				helper.assertTrue(duration == UndeadSovereign.STAGGER_TICKS, "stagger refreshed to " + duration + " ticks instead of " + UndeadSovereign.STAGGER_TICKS);
+				helper.assertTrue(UndeadSovereign.phase() == UndeadSovereign.Phase.IDLE && !WitherKnights.isSecondKnightActivated(), "reset did not clear stale encounter state");
 			})
 			.thenSucceed();
 	}

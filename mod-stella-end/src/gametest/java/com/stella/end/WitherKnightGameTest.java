@@ -210,20 +210,29 @@ public class WitherKnightGameTest {
 		ServerPlayer player = SovereignGameTest.inArena(helper, end, -9.0, 0.0);
 		List<WitherSkeleton> knights = raiseAlone(helper, end);
 		WitherSkeleton knight = knights.get(0);
-		TeleportChaseGoal chase = CastleTeleportGameTest.goal(knight, TeleportChaseGoal.class);
+		WitherKnights.BlinkGoal chase = CastleTeleportGameTest.goal(knight, WitherKnights.BlinkGoal.class);
 		int y = EndCastle.standY(EndCastle.FLOORS);
 		Vec3 far = new Vec3(9.5, y, 0.5);
 		knight.teleportTo(far.x, far.y, far.z);
-		helper.onEachTick(() -> knight.setTarget(player));
+		boolean[] sawDestination = new boolean[1];
+		helper.onEachTick(() -> {
+			knight.setTarget(player);
+			if (chase.pendingDestination() != null) {
+				sawDestination[0] = true;
+			}
+		});
 		helper.startSequence()
 			.thenWaitUntil(() -> helper.assertTrue(!chase.hops().isEmpty(), "no blink yet; distance " + knight.distanceTo(player)))
 			.thenExecute(() -> {
-				TeleportChaseGoal.Hop hop = chase.hops().get(0);
+				WitherKnights.BlinkGoal.Hop hop = chase.hops().get(0);
+				int telegraph = hop.landed() - hop.began();
 				double from = hop.from().distanceTo(player.position());
 				double reach = Math.hypot(hop.to().x - player.getX(), hop.to().z - player.getZ());
 				boolean safe = CastleTeleportGameTest.standable(end, knight, hop.to());
-				EndTestSupport.result("knightChase", "from=" + from + " landed=" + reach + " safe=" + safe + " floor=" + EndCastle.floorAt(hop.to().y)
-					+ " minDistance=" + WitherKnights.CHASE_DISTANCE + " cooldown=" + WitherKnights.CHASE_COOLDOWN);
+				EndTestSupport.result("knightChase", "from=" + from + " landed=" + reach + " safe=" + safe + " telegraph=" + telegraph + " sawDest=" + sawDestination[0]
+					+ " floor=" + EndCastle.floorAt(hop.to().y) + " minDistance=" + WitherKnights.CHASE_DISTANCE + " cooldown=" + WitherKnights.CHASE_COOLDOWN);
+				helper.assertTrue(sawDestination[0] && telegraph == WitherKnights.BLINK_TELEGRAPH_TICKS,
+					"blink telegraph was " + telegraph + " ticks (sawDest=" + sawDestination[0] + "), expected " + WitherKnights.BLINK_TELEGRAPH_TICKS);
 				helper.assertTrue(from > WitherKnights.CHASE_DISTANCE, "the knight blinked from only " + from + " blocks away");
 				helper.assertTrue(reach >= CastleTeleport.NEAR_MIN - 1.0 && reach <= CastleTeleport.NEAR_MAX + 1.0, "the knight landed " + reach + " blocks from its target");
 				helper.assertTrue(safe, "the landing spot " + hop.to() + " is not a safe stand for a knight");
@@ -241,6 +250,33 @@ public class WitherKnightGameTest {
 				EndTestSupport.result("knightChaseCooldown", "hops=" + chase.hops().size() + " gap=" + gap);
 				EndTestSupport.fresh(helper);
 				helper.assertTrue(gap >= WitherKnights.CHASE_COOLDOWN, "the second blink came " + gap + " ticks after the first");
+			})
+			.thenSucceed();
+	}
+
+	@GameTest(environment = "mod-stella-end-test:knight_inactive", maxTicks = 120)
+	public void anInactiveKnightCannotAttackBlinkOrSlash(final GameTestHelper helper) {
+		ServerLevel end = EndTestSupport.fresh(helper);
+		ServerPlayer player = SovereignGameTest.inArena(helper, end, -9.0, 0.0);
+		List<WitherSkeleton> knights = raiseAlone(helper, end);
+		WitherSkeleton inactive = knights.get(1);
+		helper.assertTrue(!WitherKnights.isActive(inactive), "second knight should start inactive");
+		WitherKnights.BlinkGoal blink = CastleTeleportGameTest.goal(inactive, WitherKnights.BlinkGoal.class);
+		KnightSlashGoal slash = CastleTeleportGameTest.goal(inactive, KnightSlashGoal.class);
+		int y = EndCastle.standY(EndCastle.FLOORS);
+		inactive.teleportTo(9.5, y, 0.5);
+		helper.onEachTick(() -> inactive.setTarget(player));
+		helper.startSequence()
+			.thenIdle(60)
+			.thenExecute(() -> {
+				boolean hurt = player.hurtServer(end, end.damageSources().mobAttack(inactive), 10.0F);
+				int hops = blink.hops().size();
+				int slashes = slash.slashes().size();
+				EndTestSupport.result("knightInactive", "hops=" + hops + " slashes=" + slashes + " hurt=" + hurt);
+				EndTestSupport.fresh(helper);
+				helper.assertTrue(hops == 0, "inactive knight blinked " + hops + " times");
+				helper.assertTrue(slashes == 0, "inactive knight slashed " + slashes + " times");
+				helper.assertTrue(!hurt, "inactive knight dealt damage");
 			})
 			.thenSucceed();
 	}

@@ -62,19 +62,29 @@ public final class BlazeSoul {
 		return data != null && data.copyTag().getBooleanOr(KEY, false);
 	}
 
+	public static boolean isActive(final ItemStack stack) {
+		return has(stack) && TemperingCharges.hasSoulCharges(stack);
+	}
+
 	/** Whether the item can take the imbue: a melee weapon or a bow. */
 	public static boolean eligible(final ItemStack stack) {
 		return !stack.isEmpty() && (stack.getItem() instanceof ProjectileWeaponItem || stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY).modifiers().stream()
 			.anyMatch(entry -> entry.attribute().equals(Attributes.ATTACK_DAMAGE) && entry.modifier().id().equals(Item.BASE_ATTACK_DAMAGE_ID)));
 	}
 
-	/** A copy of the item with the imbue and its lore line. */
+	/** A copy of the item with the imbue, full Soul charges, and its lore line (added once). */
 	public static ItemStack imbued(final ItemStack stack) {
 		ItemStack copy = stack.copy();
+		boolean alreadyHas = has(copy);
 		CustomData.update(DataComponents.CUSTOM_DATA, copy, tag -> tag.putBoolean(KEY, true));
-		List<Component> lines = new ArrayList<>(copy.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines());
-		lines.add(Component.literal(LORE).withStyle(style -> style.withColor(ChatFormatting.GOLD).withItalic(false)));
-		copy.set(DataComponents.LORE, new ItemLore(lines));
+		TemperingCharges.setSoulCharges(copy, TemperingCharges.MAX_CHARGES);
+		if (!alreadyHas) {
+			List<Component> lines = new ArrayList<>(copy.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines());
+			if (lines.stream().noneMatch(line -> LORE.equals(line.getString()))) {
+				lines.add(Component.literal(LORE).withStyle(style -> style.withColor(ChatFormatting.GOLD).withItalic(false)));
+				copy.set(DataComponents.LORE, new ItemLore(lines));
+			}
+		}
 		return copy;
 	}
 
@@ -109,14 +119,20 @@ public final class BlazeSoul {
 		ticks = 0L;
 	}
 
-	private static boolean holds(final LivingEntity holder) {
-		return has(holder.getMainHandItem()) || has(holder.getOffhandItem());
+	private static ItemStack activeStack(final LivingEntity holder) {
+		ItemStack main = holder.getMainHandItem();
+		if (isActive(main)) {
+			return main;
+		}
+		ItemStack off = holder.getOffhandItem();
+		return isActive(off) ? off : ItemStack.EMPTY;
 	}
 
 	private static void tick(final MinecraftServer server) {
 		ticks++;
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			if (!player.isAlive() || player.isSpectator() || !holds(player)) {
+			ItemStack active = activeStack(player);
+			if (!player.isAlive() || player.isSpectator() || active.isEmpty()) {
 				NEXT.remove(player.getUUID());
 				continue;
 			}
@@ -126,13 +142,13 @@ public final class BlazeSoul {
 			}
 			if (ticks >= due) {
 				NEXT.put(player.getUUID(), ticks + PERIOD);
-				strike(player);
+				strike(player, active);
 			}
 		}
 	}
 
 	/** Damages one random hostile mob within range for the attack of the holder, and records it. Only a hostile mob is chosen. */
-	private static void strike(final ServerPlayer holder) {
+	private static void strike(final ServerPlayer holder, final ItemStack active) {
 		ServerLevel level = holder.level();
 		List<LivingEntity> hostile = level.getEntitiesOfClass(LivingEntity.class, holder.getBoundingBox().inflate(RANGE),
 			entity -> entity instanceof Enemy && entity != holder && entity.isAlive() && entity.distanceTo(holder) <= RANGE);
@@ -142,13 +158,17 @@ public final class BlazeSoul {
 		LivingEntity victim = hostile.get(level.getRandom().nextInt(hostile.size()));
 		float damage = damage(holder);
 		float before = victim.getHealth();
-		victim.hurtServer(level, level.damageSources().indirectMagic(holder, holder), damage);
+		boolean hurt = victim.hurtServer(level, level.damageSources().indirectMagic(holder, holder), damage);
 		float dealt = before - victim.getHealth();
+		if (hurt || dealt > 0.0F) {
+			TemperingCharges.consumeSoulCharge(active);
+		}
 		level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, victim.getX(), victim.getY() + victim.getBbHeight() * 0.5, victim.getZ(), 8, 0.3, 0.4, 0.3, 0.02);
 		HITS.add(new Hit(ticks, holder.getUUID(), victim.getUUID(), damage, dealt));
 		if (HITS.size() > KEPT) {
 			HITS.remove(0);
 		}
-		BehaviorLog.info("[END] blazeSoul holder={} victim={} damage={} dealt={}", holder.getName().getString(), victim.getType().getDescriptionId(), damage, dealt);
+		BehaviorLog.info("[END] blazeSoul holder={} victim={} damage={} dealt={} charges={}", holder.getName().getString(), victim.getType().getDescriptionId(), damage, dealt,
+			TemperingCharges.soulCharges(active));
 	}
 }

@@ -9,7 +9,9 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentSyncPredicate;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -48,6 +50,12 @@ public final class UndeadBlazes {
 				LIVE.remove(entity.getUUID());
 			}
 		});
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+			if (is(entity)) {
+				LIVE.remove(entity.getUUID());
+			}
+		});
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> reset());
 	}
 
 	/** A level 115 undead blaze standing at a point, or null when the level refuses it. */

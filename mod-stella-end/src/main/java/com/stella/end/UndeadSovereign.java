@@ -1,13 +1,16 @@
 package com.stella.end;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
@@ -50,7 +53,12 @@ public final class UndeadSovereign {
 	public static final int VOLLEY_SIZE = 5;
 	public static final int SUMMON_PERIOD = 200;
 	public static final int SUMMON_COUNT = 3;
-	public static final int SUMMON_CAP = 12;
+	public static final int SUMMON_CAP = 4;
+	public static final int WINDUP_TICKS = 10;
+	public static final int RAIN_TELEGRAPH_TICKS = 30;
+	public static final int PUNISH_WINDOW_TICKS = 40;
+	public static final int STAGGER_TICKS = 60;
+	public static final float SECOND_KNIGHT_THRESHOLD = 0.70F;
 	public static final long RESPAWN_TICKS = 36000L;
 	public static final int WITHER_AMPLIFIER = 1;
 	public static final int WITHER_TICKS = 100;
@@ -65,12 +73,31 @@ public final class UndeadSovereign {
 	private static final double SUMMON_NEAR = 4.0;
 	private static final double SUMMON_FAR = 8.0;
 
+	public enum Phase {
+		IDLE,
+		WINDUP,
+		EXECUTION,
+		RECOVERY,
+		STAGGER
+	}
+
+	public enum AttackKind {
+		VOLLEY,
+		RAIN,
+		BURST,
+		SUMMON
+	}
+
+	/** One marked rain impact coordinate, locked when the telegraph begins. */
+	public record RainMark(Vec3 ground, Vec3 dropFrom) {
+	}
+
 	/** One burst: the charges it fired. */
 	public record Burst(long at, List<UUID> charges) {
 	}
 
-	/** One fall of rain: the charges it dropped. */
-	public record Rain(long at, List<UUID> charges) {
+	/** One fall of rain: the charges it dropped and the ground coordinates marked 30 ticks earlier. */
+	public record Rain(long at, List<UUID> charges, List<Vec3> marks, long telegraphStartedAt) {
 	}
 
 	/** One volley: the charges it fired. */
@@ -85,13 +112,16 @@ public final class UndeadSovereign {
 	private static final List<Rain> RAINS = new ArrayList<>();
 	private static final List<Volley> VOLLEYS = new ArrayList<>();
 	private static final List<Brood> BROODS = new ArrayList<>();
+	private static final List<RainMark> PENDING_RAIN_MARKS = new ArrayList<>();
+	private static final Set<UUID> SUMMONED_BLAZES = new LinkedHashSet<>();
 	private static @Nullable UUID id;
 	private static @Nullable Blaze held;
 	private static @Nullable ServerBossEvent bar;
-	private static long nextBurstAt;
-	private static long nextRainAt;
-	private static long nextVolleyAt;
-	private static long nextSummonAt;
+	private static Phase phase = Phase.IDLE;
+	private static @Nullable AttackKind currentAttack;
+	private static long phaseStartedAt;
+	private static long phaseEndsAt;
+	private static int attackIndex;
 
 	private UndeadSovereign() {
 	}
@@ -155,6 +185,7 @@ public final class UndeadSovereign {
 		}
 		BehaviorLog.info("[END] sovereign risen at={} health={} level={}", blaze.blockPosition(), blaze.getMaxHealth(), LevelBridge.read(blaze));
 		if (knights) {
+			WitherKnights.resetActivation();
 			WitherKnights.raise(end);
 		}
 		return blaze;
@@ -164,15 +195,15 @@ public final class UndeadSovereign {
 		return Vec3.atBottomCenterOf(EndCastle.arenaAnchor());
 	}
 
-	/** Takes up a Sovereign that has just loaded, new or from a save: its timers start and its bar opens. */
+	/** Takes up a Sovereign that has just loaded, new or from a save: its scheduler resets and its bar opens. */
 	private static void adopt(final ServerLevel end, final Blaze blaze) {
 		id = blaze.getUUID();
 		held = blaze;
+		clearEncounterState();
 		long now = EndClock.now(end);
-		nextBurstAt = now + BURST_PERIOD;
-		nextRainAt = now + RAIN_PERIOD;
-		nextVolleyAt = now + VOLLEY_PERIOD;
-		nextSummonAt = now + SUMMON_PERIOD;
+		phase = Phase.IDLE;
+		phaseStartedAt = now;
+		phaseEndsAt = now;
 		closeBar();
 		bar = new ServerBossEvent(blaze.getUUID(), blaze.getDisplayName(), BossEvent.BossBarColor.PURPLE, BossEvent.BossBarOverlay.NOTCHED_10);
 	}
@@ -212,10 +243,56 @@ public final class UndeadSovereign {
 		return bar;
 	}
 
+	public static Phase phase() {
+		return phase;
+	}
+
+	public static @Nullable AttackKind currentAttack() {
+		return currentAttack;
+	}
+
+	public static long phaseEndsAt() {
+		return phaseEndsAt;
+	}
+
+	public static List<RainMark> pendingRainMarks() {
+		return List.copyOf(PENDING_RAIN_MARKS);
+	}
+
+	public static Set<UUID> activeSummons(final ServerLevel end) {
+		pruneSummoned(end);
+		return Set.copyOf(SUMMONED_BLAZES);
+	}
+
+	public static void onEncounterKnightDeath(final ServerLevel end, final Entity knight) {
+		if (current(end) == null) {
+			return;
+		}
+		long now = EndClock.now(end);
+		AttackKind interrupted = currentAttack;
+		currentAttack = null;
+		PENDING_RAIN_MARKS.clear();
+		phase = Phase.STAGGER;
+		phaseStartedAt = now;
+		phaseEndsAt = now + STAGGER_TICKS;
+		BehaviorLog.info("[END] sovereign staggered ticks={} interrupted={} knight={}", STAGGER_TICKS, interrupted, knight.getUUID());
+	}
+
+	private static void clearEncounterState() {
+		phase = Phase.IDLE;
+		currentAttack = null;
+		phaseStartedAt = 0L;
+		phaseEndsAt = 0L;
+		attackIndex = 0;
+		PENDING_RAIN_MARKS.clear();
+		SUMMONED_BLAZES.clear();
+	}
+
 	public static void reset() {
 		closeBar();
 		id = null;
 		held = null;
+		clearEncounterState();
 		BURSTS.clear();
 		RAINS.clear();
 		VOLLEYS.clear();
@@ -243,19 +320,82 @@ public final class UndeadSovereign {
 		if (sovereign.tickCount % BAR_PERIOD == 0) {
 			updateBar(end, sovereign);
 		}
-		if (now >= nextBurstAt && burst(end, sovereign, now)) {
-			nextBurstAt = now + BURST_PERIOD;
+		if (!WitherKnights.isSecondKnightActivated() && sovereign.getHealth() <= sovereign.getMaxHealth() * SECOND_KNIGHT_THRESHOLD) {
+			WitherKnights.activateSecond(end);
 		}
-		if (now >= nextRainAt && rain(end, sovereign, now)) {
-			nextRainAt = now + RAIN_PERIOD;
+		tickScheduler(end, sovereign, now);
+	}
+
+	private static void tickScheduler(final ServerLevel end, final Blaze sovereign, final long now) {
+		if (phase == Phase.STAGGER || phase == Phase.RECOVERY) {
+			if (now >= phaseEndsAt) {
+				phase = Phase.IDLE;
+				phaseStartedAt = now;
+				phaseEndsAt = now;
+			}
+			return;
 		}
-		if (now >= nextVolleyAt && volley(end, sovereign, now)) {
-			nextVolleyAt = now + VOLLEY_PERIOD;
+		if (phase == Phase.WINDUP) {
+			if (currentAttack == AttackKind.RAIN) {
+				showRainCircles(end);
+			}
+			if (now >= phaseEndsAt) {
+				executeCurrentAttack(end, sovereign, now);
+			}
+			return;
 		}
-		if (now >= nextSummonAt) {
+		if (phase == Phase.IDLE && now >= phaseEndsAt) {
+			startNextAttack(end, sovereign, now);
+		}
+	}
+
+	private static void startNextAttack(final ServerLevel end, final Blaze sovereign, final long now) {
+		if (targets(end, sovereign).isEmpty()) {
+			return;
+		}
+		AttackKind[] kinds = AttackKind.values();
+		AttackKind chosen = null;
+		for (int i = 0; i < kinds.length; i++) {
+			AttackKind candidate = kinds[(attackIndex + i) % kinds.length];
+			if (candidate == AttackKind.SUMMON && pruneSummoned(end) >= SUMMON_CAP) {
+				continue;
+			}
+			chosen = candidate;
+			attackIndex = (attackIndex + i + 1) % kinds.length;
+			break;
+		}
+		if (chosen == null) {
+			return;
+		}
+		currentAttack = chosen;
+		phase = Phase.WINDUP;
+		phaseStartedAt = now;
+		if (chosen == AttackKind.RAIN) {
+			prepareRainMarks(end);
+			phaseEndsAt = now + RAIN_TELEGRAPH_TICKS;
+			showRainCircles(end);
+		} else {
+			phaseEndsAt = now + WINDUP_TICKS;
+		}
+	}
+
+	private static void executeCurrentAttack(final ServerLevel end, final Blaze sovereign, final long now) {
+		AttackKind attack = currentAttack;
+		phase = Phase.EXECUTION;
+		if (attack == AttackKind.BURST) {
+			burst(end, sovereign, now);
+		} else if (attack == AttackKind.RAIN) {
+			executeRain(end, sovereign, now);
+		} else if (attack == AttackKind.VOLLEY) {
+			volley(end, sovereign, now);
+		} else if (attack == AttackKind.SUMMON) {
 			summon(end, now);
-			nextSummonAt = now + SUMMON_PERIOD;
 		}
+		currentAttack = null;
+		PENDING_RAIN_MARKS.clear();
+		phase = Phase.RECOVERY;
+		phaseStartedAt = now;
+		phaseEndsAt = now + PUNISH_WINDOW_TICKS;
 	}
 
 	/** Raises the Sovereign when a player stands on the middle step of the stair and none stands or lies in its waiting time. */
@@ -326,17 +466,11 @@ public final class UndeadSovereign {
 		}
 	}
 
-	/**
-	 * Drops soul charges from twelve to sixteen blocks over random points of the arena, straight down. A column with
-	 * less room than that takes the charge as high as it can. False, and nothing dropped, with nobody in range.
-	 */
-	private static boolean rain(final ServerLevel end, final Blaze sovereign, final long now) {
-		if (targets(end, sovereign).isEmpty()) {
-			return false;
-		}
+	/** Picks and locks the rain impact coordinates when the 30-tick telegraph begins. */
+	private static void prepareRainMarks(final ServerLevel end) {
+		PENDING_RAIN_MARKS.clear();
 		int floorY = EndCastle.standY(EndCastle.FLOORS);
 		Vec3 at = anchor();
-		List<UUID> charges = new ArrayList<>();
 		for (int i = 0; i < RAIN_COUNT; i++) {
 			for (int attempt = 0; attempt < RAIN_TRIES; attempt++) {
 				double angle = end.getRandom().nextDouble() * Math.PI * 2.0;
@@ -348,17 +482,37 @@ public final class UndeadSovereign {
 					continue;
 				}
 				int wanted = RAIN_MIN_HEIGHT + end.getRandom().nextInt(RAIN_MAX_HEIGHT - RAIN_MIN_HEIGHT + 1);
+				Vec3 ground = new Vec3(x, floorY + 0.1, z);
 				Vec3 from = new Vec3(x, floorY + Math.min(wanted, room - 1) + 0.5, z);
-				var charge = SoulCharges.fire(end, sovereign, from, new Vec3(0.0, -1.0, 0.0), SoulCharges.SOVEREIGN_FACTOR);
-				if (charge != null) {
-					charges.add(charge.getUUID());
-				}
+				PENDING_RAIN_MARKS.add(new RainMark(ground, from));
 				break;
 			}
 		}
-		keep(RAINS, new Rain(now, List.copyOf(charges)));
-		BehaviorLog.info("[END] sovereign rain charges={}", charges.size());
-		return true;
+	}
+
+	private static void showRainCircles(final ServerLevel end) {
+		for (RainMark mark : PENDING_RAIN_MARKS) {
+			Vec3 g = mark.ground();
+			for (int i = 0; i < 8; i++) {
+				double a = Math.PI * 2.0 * i / 8.0;
+				end.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, g.x + Math.cos(a) * 0.8, g.y, g.z + Math.sin(a) * 0.8, 1, 0.0, 0.0, 0.0, 0.0);
+			}
+		}
+	}
+
+	/** Drops soul charges straight down onto the coordinates marked 30 ticks earlier. */
+	private static void executeRain(final ServerLevel end, final Blaze sovereign, final long now) {
+		List<UUID> charges = new ArrayList<>();
+		List<Vec3> marks = new ArrayList<>();
+		for (RainMark mark : PENDING_RAIN_MARKS) {
+			marks.add(mark.ground());
+			var charge = SoulCharges.fire(end, sovereign, mark.dropFrom(), new Vec3(0.0, -1.0, 0.0), SoulCharges.SOVEREIGN_FACTOR);
+			if (charge != null) {
+				charges.add(charge.getUUID());
+			}
+		}
+		keep(RAINS, new Rain(now, List.copyOf(charges), List.copyOf(marks), phaseStartedAt));
+		BehaviorLog.info("[END] sovereign rain charges={} marks={}", charges.size(), marks.size());
 	}
 
 	/** How many cells a charge can pass through over a column, counted up from the standing cell of the floor. */
@@ -408,9 +562,14 @@ public final class UndeadSovereign {
 		return true;
 	}
 
-	/** Calls up to three undead blazes round the Sovereign, while fewer than twelve stand. */
+	private static int pruneSummoned(final ServerLevel end) {
+		SUMMONED_BLAZES.removeIf(uuid -> !(end.getEntity(uuid) instanceof Blaze blaze && blaze.isAlive()));
+		return SUMMONED_BLAZES.size();
+	}
+
+	/** Calls up to three undead blazes round the Sovereign, while fewer than {@link #SUMMON_CAP} stand. */
 	private static void summon(final ServerLevel end, final long now) {
-		int room = SUMMON_CAP - UndeadBlazes.alive(end).size();
+		int room = SUMMON_CAP - pruneSummoned(end);
 		int count = Math.min(SUMMON_COUNT, room);
 		if (count <= 0) {
 			return;
@@ -423,12 +582,13 @@ public final class UndeadSovereign {
 			Vec3 spot = new Vec3(at.x + Math.cos(angle) * reach, at.y + 2.0 + end.getRandom().nextDouble() * 3.0, at.z + Math.sin(angle) * reach);
 			Blaze blaze = UndeadBlazes.spawn(end, spot);
 			if (blaze != null) {
+				SUMMONED_BLAZES.add(blaze.getUUID());
 				added.add(blaze.getUUID());
 			}
 		}
 		if (!added.isEmpty()) {
 			keep(BROODS, new Brood(now, List.copyOf(added)));
-			BehaviorLog.info("[END] sovereign brood added={} alive={}", added.size(), UndeadBlazes.alive(end).size());
+			BehaviorLog.info("[END] sovereign brood added={} alive={}", added.size(), SUMMONED_BLAZES.size());
 		}
 	}
 
@@ -439,6 +599,7 @@ public final class UndeadSovereign {
 		EndCastles.setState(end, EndCastles.state(end).withSovereignDeadAt(now));
 		ExitSeal.update(end);
 		closeBar();
+		clearEncounterState();
 		id = null;
 		held = null;
 		BehaviorLog.info("[END] sovereign fell at={} clock={}", sovereign.blockPosition(), now);
