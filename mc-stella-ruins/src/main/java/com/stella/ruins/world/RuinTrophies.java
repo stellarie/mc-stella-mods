@@ -57,5 +57,6 @@ public final class RuinTrophies {
 				StellaRuins.LOGGER.debug("[RUINS] lead to {} paid by {}", lead, site.id());
 			}
 		}
+		BossTokenRewards.award(level, site, vault);
 	}
 }

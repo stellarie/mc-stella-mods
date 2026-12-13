@@ -70,6 +70,7 @@ public final class NestMobs {
 			.scale(0.8F)
 			.drops(CRAWLER_DROPS)
 			.register();
+		MatriarchBrood.register();
 		NEST_MATRIARCH = RuinMobKind.builder("nest_matriarch")
 			.base(EntityTypes.SPIDER)
 			.scale(2.2F)
@@ -78,9 +79,7 @@ public final class NestMobs {
 			.ability(new MobAbility() {
 				@Override
 				public void tick(final Mob mob, final ServerLevel level) {
-					if (mob.tickCount >= BROOD_TICKS && mob.tickCount % BROOD_TICKS < RuinMobs.ABILITY_TICKS) {
-						brood(mob, level);
-					}
+					MatriarchBrood.tick(mob, level);
 				}
 			})
 			.drops(MATRIARCH_DROPS)

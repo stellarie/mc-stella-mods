@@ -101,7 +101,18 @@
 			"com.stella.ruins.world.Wave2LootGameTest",
 			"com.stella.ruins.world.Wave2PlacementGameTest",
 			"com.stella.ruins.world.Wave2EncounterGameTest",
-			"com.stella.ruins.world.Wave2LayoutGameTest"
+			"com.stella.ruins.world.Wave2LayoutGameTest",
+			"com.stella.ruins.world.BossTimingGameTest",
+			"com.stella.ruins.world.CastellanOverhaulGameTest",
+			"com.stella.ruins.world.ForgeGuardianOverhaulGameTest",
+			"com.stella.ruins.world.PitBeastOverhaulGameTest",
+			"com.stella.ruins.world.MatriarchOverhaulGameTest",
+			"com.stella.ruins.world.VaultWardenOverhaulGameTest",
+			"com.stella.ruins.world.BanditChiefOverhaulGameTest",
+			"com.stella.ruins.world.WatchCaptainOverhaulGameTest",
+			"com.stella.ruins.world.FallenAcolyteOverhaulGameTest",
+			"com.stella.ruins.reward.UniqueSalvageGameTest",
+			"com.stella.ruins.reward.BossTokenGameTest"
 		]
 	},
 	"depends": {

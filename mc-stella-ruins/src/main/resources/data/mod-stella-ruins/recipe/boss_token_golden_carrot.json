@@ -1,0 +1,12 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "misc",
+	"ingredients": [
+		"mod-stella-ruins:boss_token",
+		"minecraft:carrot"
+	],
+	"result": {
+		"id": "minecraft:golden_carrot",
+		"count": 4
+	}
+}

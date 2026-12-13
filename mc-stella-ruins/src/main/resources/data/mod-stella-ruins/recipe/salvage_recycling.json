@@ -1,0 +1,11 @@
+{
+	"type": "minecraft:crafting_shapeless",
+	"category": "misc",
+	"ingredients": [
+		"mod-stella-ruins:unique_salvage"
+	],
+	"result": {
+		"id": "minecraft:experience_bottle",
+		"count": 4
+	}
+}

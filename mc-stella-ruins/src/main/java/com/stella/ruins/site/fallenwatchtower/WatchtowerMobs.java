@@ -1,14 +1,20 @@
 package com.stella.ruins.site.fallenwatchtower;
 
 import com.stella.ruins.StellaRuins;
+import com.stella.ruins.world.BossAttackCycle;
 import com.stella.ruins.world.MobAbility;
+import com.stella.ruins.world.RuinData;
 import com.stella.ruins.world.RuinMobKind;
 import com.stella.ruins.world.RuinMobs;
+import com.stella.ruins.world.RuinPhase;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -42,13 +48,31 @@ public final class WatchtowerMobs {
 	public static final String GARRISON_TAG = "mod-stella-ruins.garrison.";
 
 	public static final int VOLLEY_TICKS = 200;
+	public static final int WHISTLE_TELEGRAPH_TICKS = BossAttackCycle.DEFAULT_TELEGRAPH_TICKS;
+	public static final int VOLLEY_RECOVERY_TICKS = 40;
 	public static final int VOLLEY_ARROWS = 3;
 	public static final double VOLLEY_SPREAD_DEGREES = 9.0;
 	public static final float VOLLEY_POWER = 1.6F;
+	public static final double COORDINATED_ARCHER_RANGE = 32.0;
 	public static final int CAP_COLOR = 0x4F8A3A;
 	public static final double CAPTAIN_HEALTH = 5.0;
 	public static final float CAPTAIN_SCALE = 1.3F;
 	public static final double CAPTAIN_DAMAGE = 1.5;
+
+	public static final BossAttackCycle.TelegraphCue WHISTLE_CUE = new BossAttackCycle.TelegraphCue(
+		ParticleTypes.CRIT,
+		SoundEvents.NOTE_BLOCK_FLUTE.value(),
+		1.8F,
+		1.8F,
+		1.2
+	);
+	public static final BossAttackCycle.AttackSpec VOLLEY_SPEC = BossAttackCycle.AttackSpec.of(
+		"watch_captain_volley",
+		WHISTLE_TELEGRAPH_TICKS,
+		VOLLEY_RECOVERY_TICKS,
+		WHISTLE_CUE
+	);
+	public static final BossAttackCycle VOLLEY_CYCLE = new BossAttackCycle();
 
 	public static RuinMobKind WATCH_ARCHER;
 	public static RuinMobKind TOWER_CROSSBOWMAN;
@@ -56,6 +80,8 @@ public final class WatchtowerMobs {
 
 	/** A test sets this to see the arrows of a volley. It is null in play. */
 	public static volatile @Nullable Consumer<List<UUID>> volleyListener;
+	/** A test sets this to observe whistle starts and their locked target coordinates. It is null in play. */
+	public static volatile @Nullable BiConsumer<UUID, Vec3> whistleListener;
 
 	private WatchtowerMobs() {
 	}
@@ -96,8 +122,11 @@ public final class WatchtowerMobs {
 				@Override
 				public void tick(final Mob mob, final ServerLevel level) {
 					keepInside(mob);
-					if (mob.getTarget() != null && mob.tickCount % VOLLEY_TICKS < RuinMobs.ABILITY_TICKS) {
-						volley(mob, level, mob.getTarget());
+					BossAttackCycle.State state = VOLLEY_CYCLE.tick(mob, level);
+					if (state == BossAttackCycle.State.IDLE
+						&& mob.getTarget() != null
+						&& mob.tickCount % VOLLEY_TICKS < RuinMobs.ABILITY_TICKS) {
+						beginWhistle(mob, level, mob.getTarget());
 					}
 				}
 			})
@@ -112,29 +141,114 @@ public final class WatchtowerMobs {
 		return cap;
 	}
 
-	/** Looses {@link #VOLLEY_ARROWS} arrows at the target, spread across a fan. Returns the arrows it added. */
+	/**
+	 * Starts the Captain's whistle telegraph and locks the target's current position.
+	 * Returns true when a new whistle began, or false if the Captain is already telegraphing,
+	 * recovering, invalid, or its encounter is no longer active.
+	 */
+	public static boolean beginWhistle(final Mob captain, final ServerLevel level, final LivingEntity target) {
+		Vec3 lockedTarget = target.getBoundingBox().getCenter();
+		BlockPos trackedCore = RuinData.get(level).coreOf(captain.getUUID());
+		BossAttackCycle.AttackValidator validator = (mob, lvl) -> isEncounterActive(mob, lvl, trackedCore);
+		boolean started = VOLLEY_CYCLE.begin(
+			captain,
+			level,
+			VOLLEY_SPEC,
+			lockedTarget,
+			WatchtowerMobs::volleyAt,
+			validator
+		);
+		if (started) {
+			BiConsumer<UUID, Vec3> listener = whistleListener;
+			if (listener != null) {
+				listener.accept(captain.getUUID(), lockedTarget);
+			}
+		}
+		return started;
+	}
+
+	/** Current whistle/volley cycle state of {@code captain}. */
+	public static BossAttackCycle.State volleyState(final Mob captain) {
+		return VOLLEY_CYCLE.stateOf(captain);
+	}
+
+	/** Cancels any pending whistle or recovery state for {@code captain}. */
+	public static boolean cancelVolley(final Mob captain) {
+		return VOLLEY_CYCLE.cancel(captain);
+	}
+
+	/** Returns living {@link #WATCH_ARCHER} mobs belonging to the same encounter as {@code captain}. */
+	public static List<Mob> participatingArchers(final Mob captain, final ServerLevel level) {
+		return level.getEntitiesOfClass(
+			Mob.class,
+			captain.getBoundingBox().inflate(COORDINATED_ARCHER_RANGE),
+			archer -> archer != captain
+				&& archer.isAlive()
+				&& !archer.isRemoved()
+				&& RuinMobs.kindOf(archer) == WATCH_ARCHER
+				&& RuinMobs.sameCore(captain, archer)
+		);
+	}
+
+	private static boolean isEncounterActive(final Mob captain, final ServerLevel level, final @Nullable BlockPos trackedCore) {
+		if (!captain.isAlive() || captain.isRemoved()) {
+			return false;
+		}
+		if (trackedCore == null) {
+			return true;
+		}
+		RuinData.Entry entry = RuinData.get(level).entry(trackedCore);
+		return entry != null && entry.phase() == RuinPhase.ACTIVE;
+	}
+
+	/** Looses {@link #VOLLEY_ARROWS} arrows at the target, spread across a fan, plus coordinated archer shots. */
 	public static List<UUID> volley(final Mob mob, final ServerLevel level, final LivingEntity target) {
+		return volleyAt(mob, level, target.getBoundingBox().getCenter());
+	}
+
+	/**
+	 * Fires one coordinated volley at the locked world position {@code lockedTarget}.
+	 * The Captain looses {@link #VOLLEY_ARROWS} fanned arrows and each participating owning-encounter
+	 * {@link #WATCH_ARCHER} fires one aimed arrow, each attributed to its own shooter.
+	 */
+	public static List<UUID> volleyAt(final Mob mob, final ServerLevel level, final Vec3 lockedTarget) {
 		List<UUID> arrows = new ArrayList<>();
 		Vec3 from = mob.getEyePosition();
-		Vec3 to = target.getBoundingBox().getCenter();
-		Vec3 aim = to.subtract(from);
+		Vec3 aim = lockedTarget.subtract(from);
 		for (int i = 0; i < VOLLEY_ARROWS; i++) {
 			double turn = Math.toRadians((i - (VOLLEY_ARROWS - 1) / 2.0) * VOLLEY_SPREAD_DEGREES);
 			double dx = aim.x * Math.cos(turn) - aim.z * Math.sin(turn);
 			double dz = aim.x * Math.sin(turn) + aim.z * Math.cos(turn);
-			ItemStack ammo = new ItemStack(Items.ARROW);
-			Arrow arrow = new Arrow(level, mob, ammo, mob.getMainHandItem());
-			Projectile.spawnProjectileUsingShoot(arrow, level, ammo, dx, aim.y + Math.sqrt(aim.x * aim.x + aim.z * aim.z) * 0.1, dz, VOLLEY_POWER, 0.0F);
-			if (level.getEntity(arrow.getUUID()) == arrow) {
-				arrows.add(arrow.getUUID());
-			}
+			shootArrow(mob, level, dx, aim.y + Math.sqrt(aim.x * aim.x + aim.z * aim.z) * 0.1, dz, arrows);
 		}
 		mob.playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 0.8F);
+		for (Mob archer : participatingArchers(mob, level)) {
+			Vec3 archerAim = lockedTarget.subtract(archer.getEyePosition());
+			double horizontal = Math.sqrt(archerAim.x * archerAim.x + archerAim.z * archerAim.z);
+			shootArrow(archer, level, archerAim.x, archerAim.y + horizontal * 0.1, archerAim.z, arrows);
+			archer.playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 1.0F);
+		}
 		Consumer<List<UUID>> listener = volleyListener;
 		if (listener != null) {
 			listener.accept(List.copyOf(arrows));
 		}
 		return arrows;
+	}
+
+	private static void shootArrow(
+		final Mob shooter,
+		final ServerLevel level,
+		final double dx,
+		final double dy,
+		final double dz,
+		final List<UUID> arrows
+	) {
+		ItemStack ammo = new ItemStack(Items.ARROW);
+		Arrow arrow = new Arrow(level, shooter, ammo, shooter.getMainHandItem());
+		Projectile.spawnProjectileUsingShoot(arrow, level, ammo, dx, dy, dz, VOLLEY_POWER, 0.0F);
+		if (level.getEntity(arrow.getUUID()) == arrow) {
+			arrows.add(arrow.getUUID());
+		}
 	}
 
 	/** The tag that gives a mob its box and its post. */

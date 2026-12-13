@@ -41,7 +41,11 @@ public final class RuinMobs {
 				WATCHED.put(mob.getUUID(), mob);
 			}
 		});
-		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> WATCHED.remove(entity.getUUID()));
+		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+			UUID id = entity.getUUID();
+			WATCHED.remove(id);
+			BossAttackCycle.releaseAllCycles(id);
+		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(RuinMobs::onDamage);
 		ServerLivingEntityEvents.AFTER_DEATH.register(RuinMobs::onDeath);
 		ServerTickEvents.END_SERVER_TICK.register(server -> tickAbilities());
@@ -103,7 +107,9 @@ public final class RuinMobs {
 		}
 		for (Mob mob : new ArrayList<>(WATCHED.values())) {
 			if (mob.isRemoved() || !mob.isAlive()) {
-				WATCHED.remove(mob.getUUID());
+				UUID id = mob.getUUID();
+				WATCHED.remove(id);
+				BossAttackCycle.releaseAllCycles(id);
 				continue;
 			}
 			RuinMobKind kind = kindOf(mob);
@@ -137,6 +143,9 @@ public final class RuinMobs {
 
 	private static void onDeath(final LivingEntity entity, final DamageSource source) {
 		heardHit(source, entity);
+		UUID id = entity.getUUID();
+		WATCHED.remove(id);
+		BossAttackCycle.releaseAllCycles(id);
 		if (!(entity instanceof Mob mob) || !isRuinMob(mob) || !(mob.level() instanceof ServerLevel level)) {
 			return;
 		}

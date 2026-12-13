@@ -39,6 +39,10 @@ public final class RuinsTab {
 		}
 	}
 
+	public static boolean contains(final ItemLike item) {
+		return ITEMS.contains(item);
+	}
+
 	public static List<ItemLike> items() {
 		return List.copyOf(ITEMS);
 	}
