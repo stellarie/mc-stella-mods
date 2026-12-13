@@ -22,6 +22,7 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -73,6 +74,8 @@ public final class SpellStatus {
 	/** The movement modifier Wind Walk adds, and how much faster its holder walks. */
 	public static final Identifier WIND_WALK_ID = id("effect/wind_walk");
 	public static final double WIND_WALK_SPEED = 1.25;
+	public static final double WIND_WALK_AWAKENED_SPEED = 1.40;
+	public static final int WIND_WALK_SLOW_FALLING_TICKS = 60;
 	/** A priest's own three: the holy bonus, the death ward, and the link that shares a blow. */
 	public static final Holder<MobEffect> HOLY_ARMS = register("holy_arms", new Status(MobEffectCategory.BENEFICIAL, 0xFFE08A));
 	public static final Holder<MobEffect> RESURRECTION_WARD = register("resurrection_ward", new Status(MobEffectCategory.BENEFICIAL, 0xF2E2A8));
@@ -222,7 +225,7 @@ public final class SpellStatus {
 		}
 	}
 
-	/** Wind Walk: a quarter more walking speed, granted and dropped with the effect itself. */
+	/** Wind Walk: a quarter more walking speed (+40% and brief Slow Falling when awakened), granted and dropped with the effect itself. */
 	private static final class WindWalk extends Status {
 		WindWalk() {
 			super(MobEffectCategory.BENEFICIAL, 0xC8F0B4);
@@ -231,13 +234,17 @@ public final class SpellStatus {
 		@Override
 		public void onEffectAdded(final MobEffectInstance instance, final LivingEntity entity) {
 			AttributeInstance speed = entity.getAttribute(Attributes.MOVEMENT_SPEED);
-			if (speed == null) {
-				return;
+			if (speed != null) {
+				boolean awakened = instance.getAmplifier() >= 1;
+				double bonus = (awakened ? WIND_WALK_AWAKENED_SPEED : WIND_WALK_SPEED) - 1.0;
+				speed.removeModifier(WIND_WALK_ID);
+				speed.addTransientModifier(new AttributeModifier(
+					WIND_WALK_ID, bonus, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+				));
+				if (awakened) {
+					entity.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, WIND_WALK_SLOW_FALLING_TICKS, 0), entity);
+				}
 			}
-			speed.removeModifier(WIND_WALK_ID);
-			speed.addTransientModifier(new AttributeModifier(
-				WIND_WALK_ID, WIND_WALK_SPEED - 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
-			));
 		}
 
 		@Override

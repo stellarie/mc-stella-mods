@@ -71,11 +71,17 @@ public final class ArcherSkills {
 	static final int TRIANGLE_SHOT_OFFER_TICKS = 36_000;
 	/** Concentrate: half an hour of a steadier aim, paid through the RPG mod's own stat and critical seams. */
 	static final int CONCENTRATE_TICKS = 36_000;
-	/** Spectral Quiver: half an hour of arrows the bow does not need, at three quarters the damage. */
+	static final double CONCENTRATE_AWAKENED_CRIT_FACTOR = 1.15;
+	/** Grappling Hook awakened speed burst. */
+	static final int GRAPPLE_AWAKENED_SPEED_TICKS = 60;
+	/** Aimed Bolt awakened cooldown refund and pierce reach. */
+	static final double AIMED_BOLT_AWAKENED_CD_REFUND = 0.40;
+	static final double AIMED_BOLT_PIERCE_RANGE = 8.0;
+	/** Spectral Quiver: half an hour of arrows the bow does not need, at full damage (1.15x when awakened). */
 	static final int SPECTRAL_QUIVER_TICKS = 36_000;
-	static final double QUIVER_DAMAGE_FACTOR = 0.75;
-	/** What a +15 Elemental Quiver keeps: its Elemental Edge signature. */
-	static final double EDGED_QUIVER_DAMAGE_FACTOR = 0.90;
+	static final double QUIVER_DAMAGE_FACTOR = 1.0;
+	/** What an awakened or +15 Elemental Quiver keeps: +15% damage. */
+	static final double EDGED_QUIVER_DAMAGE_FACTOR = 1.15;
 	/** What a +15 Triangle Shot rolls: its Barrage signature. */
 	static final double BARRAGE_CHANCE = 0.50;
 	/** Wind Walk: half an hour at a quarter more walking speed. */
@@ -155,13 +161,17 @@ public final class ArcherSkills {
 	static final int PARROT_HITS = 3;
 	static final int PARROT_GLOW_TICKS = 60;
 	static final double PARROT_XP_SHARE = 0.35;
-	/** Double Strafe's hits on its target, and the reach of its shot. */
+	/** Double Strafe (Ricochet Strafe): hits on its target, bounce count, and reach. */
 	static final int DOUBLE_STRAFE_HITS = 2;
+	static final int AWAKENED_STRAFE_HITS = 3;
+	static final double RICOCHET_RANGE = 5.0;
+	static final int RICOCHET_BOUNCES = 1;
+	static final int AWAKENED_RICOCHET_BOUNCES = 2;
 	static final double RAPID_FIRE_RANGE = SKILL_RANGE_BLOCKS;
-	/** Vultures Eye: half an hour in which a far hit gains this much per block beyond the near range, up to a cap. */
+	/** Vultures Eye: half an hour in which a far hit gains this much per block beyond the near range, up to a cap (reached within 20-24 blocks). */
 	static final int VULTURES_EYE_TICKS = 36_000;
 	static final double VULTURE_NEAR_BLOCKS = 8.0;
-	static final double VULTURE_PER_BLOCK = 0.02;
+	static final double VULTURE_PER_BLOCK = 0.0375;
 	static final double VULTURE_CAP = 0.40;
 	static final double VULTURE_AWAKENED_CAP = 0.60;
 	/** Blitz Beat: half an hour of a chance to call the falcon, which strikes this often, this many ticks apart. */
@@ -180,15 +190,22 @@ public final class ArcherSkills {
 	static final double SHARP_SHOOTING_CRIT_CHANCE = 0.30;
 	static final double TRUE_SIGHT_CRIT_CHANCE = 0.15;
 	static final double TRUE_SIGHT_AWAKENED_CRIT_CHANCE = 0.25;
-	/** Ankle Snare: how near a foe has to come to spring a trap, and how many traps one archer keeps. */
-	static final double ANKLE_SNARE_RADIUS = 1.5;
+	/** Ankle Snare (Caltrop Field): how near a foe has to come to spring a trap, and how many traps one archer keeps. */
+	static final double ANKLE_SNARE_RADIUS = 3.5;
+	static final double ANKLE_SNARE_AWAKENED_RADIUS = 5.0;
+	static final int ANKLE_SNARE_BLEED_TICKS = 100;
+	static final float ANKLE_SNARE_AWAKENED_DAMAGE = 3.0F;
 	static final int ANKLE_SNARE_LIFE_TICKS = 600;
 	static final int ANKLE_SNARE_ROOT_TICKS = 60;
 	static final int ANKLE_SNARE_MAX_TRAPS = 3;
-	/** Arrow Repel: the push on its target, and the distance the shipped text promises. */
-	static final double ARROW_REPEL_STRENGTH = 2.4;
+	/** Arrow Repel (Gale Shot): wind cone AoE push and stagger when awakened. */
+	static final double ARROW_REPEL_STRENGTH = 2.8;
 	static final double ARROW_REPEL_LIFT = 0.3;
-	static final double ARROW_REPEL_MIN_BLOCKS = 3.0;
+	static final double ARROW_REPEL_MIN_BLOCKS = 5.0;
+	static final double GALE_SHOT_CONE_DEGREES = 50.0;
+	static final double GALE_SHOT_AWAKENED_CONE_DEGREES = 70.0;
+	static final double GALE_SHOT_CONE_RANGE = 6.0;
+	static final int GALE_SHOT_STAGGER_TICKS = 30;
 	/** The books that need ammunition. Only Arrow Shower does; the rest need a bow, and a quiver adds its arrows. */
 	static final java.util.Set<String> AMMO_BOOKS = java.util.Set.of("arrow_rain");
 	/** Explosive Arrow's splash, and the three bomblets an awakened one scatters. */
@@ -414,6 +431,9 @@ public final class ArcherSkills {
 		Vec3 eye = caster.getEyePosition();
 		caster.teleportTo(landing.x, landing.y, landing.z);
 		caster.resetFallDistance();
+		if (modifiers.awakened()) {
+			caster.addEffect(new MobEffectInstance(MobEffects.SPEED, GRAPPLE_AWAKENED_SPEED_TICKS, 1), caster);
+		}
 		ArcherVisuals.trail(level, caster, book("multishot"), eye, landing, ArcherVisuals.colorOf(arrow));
 		Spellbooks.LOGGER.info("[SPELL] event=GRAPPLE caster={} from={} landing={} reach={}",
 			caster.getUUID(), from, landing, from.distanceTo(landing));
@@ -475,25 +495,36 @@ public final class ArcherSkills {
 		if (!bowReady(caster)) {
 			return false;
 		}
-		caster.addEffect(new MobEffectInstance(SpellStatus.CONCENTRATE, CONCENTRATE_TICKS, SpellNumbers.SNARE_TRAP.amplifier()), caster);
+		int amp = modifiers.awakened() ? 1 : SpellNumbers.SNARE_TRAP.amplifier();
+		caster.addEffect(new MobEffectInstance(SpellStatus.CONCENTRATE, CONCENTRATE_TICKS, amp), caster);
 		caster.level().sendParticles(ParticleTypes.ITEM_COBWEB, caster.getX(), caster.getY(1.0), caster.getZ(), 16, 0.4, 0.4, 0.4, 0.02);
-		Spellbooks.LOGGER.info("[SPELL] event=CONCENTRATE caster={} ticks={} dex={} half={} bow={}",
+		Spellbooks.LOGGER.info("[SPELL] event=CONCENTRATE caster={} ticks={} dex={} half={} bow={} awakened={}",
 			caster.getUUID(), CONCENTRATE_TICKS, ConcentrateStats.CONCENTRATE_DEXTERITY,
-			ConcentrateStats.CONCENTRATE_CRITICAL_HALF, hasBowOrCrossbow(caster));
+			ConcentrateStats.CONCENTRATE_CRITICAL_HALF, hasBowOrCrossbow(caster), modifiers.awakened());
 		return true;
 	}
 
-	/** Spectral Quiver: half an hour in which the bow needs no arrow, at three quarters the damage. */
+	/** Extra crit/damage multiplier from Awakened Concentrate; 1.0 otherwise. */
+	static double concentrateAwakenedFactor(final Player caster) {
+		MobEffectInstance conc = caster.getEffect(SpellStatus.CONCENTRATE);
+		if (conc != null && conc.getAmplifier() >= 1 && caster instanceof ServerPlayer player && hasBowOrCrossbow(player)) {
+			return CONCENTRATE_AWAKENED_CRIT_FACTOR;
+		}
+		return 1.0;
+	}
+
+	/** Spectral Quiver: half an hour in which the bow needs no arrow, at full damage (1.15x when awakened). */
 	static boolean applyElementalQuiver(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
 		if (!bowReady(caster)) {
 			return false;
 		}
-		caster.addEffect(new MobEffectInstance(SpellStatus.SPECTRAL_QUIVER, SPECTRAL_QUIVER_TICKS, SpellNumbers.ELEMENTAL_QUIVER.amplifier()), caster);
+		int amp = modifiers.awakened() ? 1 : SpellNumbers.ELEMENTAL_QUIVER.amplifier();
+		caster.addEffect(new MobEffectInstance(SpellStatus.SPECTRAL_QUIVER, SPECTRAL_QUIVER_TICKS, amp), caster);
 		caster.level().sendParticles(ParticleTypes.OMINOUS_SPAWNING, caster.getX(), caster.getY(1.0), caster.getZ(), 16, 0.4, 0.4, 0.4, 0.02);
-		Spellbooks.LOGGER.info("[SPELL] event=SPECTRAL_QUIVER caster={} ticks={} factor={}",
-			caster.getUUID(), SPECTRAL_QUIVER_TICKS, QUIVER_DAMAGE_FACTOR);
+		Spellbooks.LOGGER.info("[SPELL] event=SPECTRAL_QUIVER caster={} ticks={} factor={} awakened={}",
+			caster.getUUID(), SPECTRAL_QUIVER_TICKS, quiverDamageFactor(caster), modifiers.awakened());
 		return true;
 	}
 
@@ -645,8 +676,38 @@ public final class ArcherSkills {
 					SpellNumbers.AIMED_BOLT.extraAmplifier()
 				), shooter);
 				level.sendParticles(ParticleTypes.ENCHANTED_HIT, victim.getX(), victim.getY(1.0), victim.getZ(), 12, 0.3, 0.3, 0.3, 0.02);
-				Spellbooks.LOGGER.info("[SPELL] event=AIMED_BOLT_HIT shooter={} victim={} damage={}",
-					shooter.getUUID(), victim.getUUID(), damage);
+				if (shot.modifiers().awakened()) {
+					ItemStack bookStack = new ItemStack(BuiltInRegistries.ITEM.getValue(book("aimed_bolt")));
+					if (!bookStack.isEmpty() && shooter.getCooldowns().isOnCooldown(bookStack)) {
+						float remaining = shooter.getCooldowns().getCooldownPercent(bookStack, 0.0F);
+						int baseCd = Math.max(1, shot.modifiers().cooldownTicks());
+						int reduced = Math.max(1, (int) Math.round(baseCd * remaining * (1.0 - AIMED_BOLT_AWAKENED_CD_REFUND)));
+						shooter.getCooldowns().addCooldown(bookStack, reduced);
+					}
+					Vec3 dir = victim.position().subtract(shooter.position());
+					Vec3 flatDir = new Vec3(dir.x, 0.0, dir.z);
+					if (flatDir.lengthSqr() > 1.0E-6) {
+						flatDir = flatDir.normalize();
+						for (Mob behind : foesAroundPoint(shooter, victim.position(), AIMED_BOLT_PIERCE_RANGE)) {
+							if (behind == victim) {
+								continue;
+							}
+							Vec3 toBehind = behind.position().subtract(victim.position());
+							Vec3 flatBehind = new Vec3(toBehind.x, 0.0, toBehind.z);
+							if (flatBehind.lengthSqr() > 1.0E-6 && flatBehind.normalize().dot(flatDir) >= 0.7) {
+								behind.hurtServer(level, RpgBridge.skillSource(shooter), damage);
+								behind.addEffect(new MobEffectInstance(
+									MobEffects.SLOWNESS, SpellNumbers.AIMED_BOLT.extraTicks(shot.modifiers()),
+									SpellNumbers.AIMED_BOLT.extraAmplifier()
+								), shooter);
+								level.sendParticles(ParticleTypes.ENCHANTED_HIT, behind.getX(), behind.getY(1.0), behind.getZ(), 10, 0.3, 0.3, 0.3, 0.02);
+								break;
+							}
+						}
+					}
+				}
+				Spellbooks.LOGGER.info("[SPELL] event=AIMED_BOLT_HIT shooter={} victim={} damage={} awakened={}",
+					shooter.getUUID(), victim.getUUID(), damage, shot.modifiers().awakened());
 			}
 			case EXPLOSIVE_ARROW -> {
 				detonate(shooter, victim, shot.modifiers(), false);
@@ -1011,21 +1072,54 @@ public final class ArcherSkills {
 		return amount;
 	}
 
-	/** Double Strafe: two archer hits on the target at once, with no arrow spent. */
+	/** Ricochet Strafe (rapid_fire): two rapid hits that each bounce to 1 nearby hostile within 5 blocks (Awakened: 3rd crit arrow + up to 2 bounces). */
 	static boolean applyDoubleStrafe(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
 		if (!bowReady(caster) || target == null) {
 			return false;
 		}
-		ItemStack[] arrows = new ItemStack[DOUBLE_STRAFE_HITS];
-		for (int shot = 0; shot < DOUBLE_STRAFE_HITS; shot++) {
+		int shots = modifiers.awakened() ? AWAKENED_STRAFE_HITS : DOUBLE_STRAFE_HITS;
+		int maxBounces = modifiers.awakened() ? AWAKENED_RICOCHET_BOUNCES : RICOCHET_BOUNCES;
+		ItemStack[] arrows = new ItemStack[shots];
+		for (int shot = 0; shot < shots; shot++) {
 			arrows[shot] = takeSkillArrow(caster);
 		}
 		ArcherVisuals.note(caster, arrows[0]);
 		trail(caster, "rapid_fire", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrows[0]));
-		for (int shot = 0; shot < DOUBLE_STRAFE_HITS; shot++) {
-			hit(caster, target, SpellNumbers.RAPID_FIRE.damage(), modifiers, arrows[shot]);
+		ServerLevel level = (ServerLevel) caster.level();
+		List<Mob> bouncePool = new ArrayList<>();
+		for (Mob near : foesAroundPoint(caster, target.position(), RICOCHET_RANGE)) {
+			if (near != target) {
+				bouncePool.add(near);
+				if (bouncePool.size() >= maxBounces) {
+					break;
+				}
+			}
+		}
+		for (int shot = 0; shot < shots; shot++) {
+			boolean critShot = modifiers.awakened() && shot == 2;
+			float dmg = critShot ? SpellNumbers.RAPID_FIRE.damage() * 1.5F : SpellNumbers.RAPID_FIRE.damage();
+			if (critShot) {
+				SHARP_SHOOTING.set(Boolean.TRUE);
+			}
+			try {
+				hit(caster, target, dmg, modifiers, arrows[shot]);
+				for (Mob bounce : bouncePool) {
+					if (bounce.isAlive()) {
+						hit(caster, bounce, dmg, modifiers, arrows[shot]);
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_CHAIN, "rapid_fire",
+							target.getBoundingBox().getCenter(), bounce.getBoundingBox().getCenter(),
+							0.35F, ArcherVisuals.colorOf(arrows[shot]), 10, level.getRandom().nextInt()
+						);
+					}
+				}
+			} finally {
+				if (critShot) {
+					SHARP_SHOOTING.remove();
+				}
+			}
 		}
 		return true;
 	}
@@ -1067,7 +1161,11 @@ public final class ArcherSkills {
 		if (!arrow && !RpgBridge.isSkillSource(source)) {
 			return 1.0F;
 		}
-		return 1.0F + (float) vultureBonus(shooter, victim);
+		float factor = 1.0F + (float) vultureBonus(shooter, victim);
+		if (arrow) {
+			factor *= (float) concentrateAwakenedFactor(shooter);
+		}
+		return factor;
 	}
 
 	/** Blitz Beat: half an hour in which a hit may call a spectral falcon. It needs no bow and no target. */
@@ -1185,21 +1283,56 @@ public final class ArcherSkills {
 		return true;
 	}
 
-	/** Arrow Repel: one heavy shot that drives the target several blocks back, away from the caster. */
+	/** Gale Shot (arrow_repel): wind cone AoE that damages and pushes back all hostiles in a 50° cone (70° + Stagger when awakened). */
 	static boolean applyArrowRepel(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
 		if (!bowReady(caster) || target == null) {
 			return false;
 		}
+		ServerLevel level = (ServerLevel) caster.level();
 		Vec3 away = target.position().subtract(caster.position());
+		Vec3 flatDir = new Vec3(away.x, 0.0, away.z);
+		if (flatDir.lengthSqr() > 1.0E-6) {
+			flatDir = flatDir.normalize();
+		} else {
+			Vec3 look = caster.getLookAngle();
+			flatDir = new Vec3(look.x, 0.0, look.z).normalize();
+		}
+		double coneDeg = modifiers.awakened() ? GALE_SHOT_AWAKENED_CONE_DEGREES : GALE_SHOT_CONE_DEGREES;
+		double halfConeCos = Math.cos(Math.toRadians(coneDeg * 0.5));
 		ItemStack arrow = takeSkillArrow(caster);
 		ArcherVisuals.note(caster, arrow);
 		trail(caster, "arrow_repel", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrow));
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "arrow_repel",
+			target.getBoundingBox().getCenter(), target.getBoundingBox().getCenter(),
+			(float) GALE_SHOT_CONE_RANGE, 0xB8E8FF, 12, level.getRandom().nextInt()
+		);
+		int affected = 0;
 		hit(caster, target, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
-		shove(target, away, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
-		Spellbooks.LOGGER.info("[SPELL] event=ARROW_REPEL caster={} target={} strength={}",
-			caster.getUUID(), target.getUUID(), ARROW_REPEL_STRENGTH);
+		shove(target, flatDir, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
+		if (modifiers.awakened()) {
+			target.addEffect(new MobEffectInstance(SpellStatus.STAGGERED, GALE_SHOT_STAGGER_TICKS, 0), caster);
+		}
+		affected++;
+		for (Mob foe : foesAroundPoint(caster, target.position(), GALE_SHOT_CONE_RANGE)) {
+			if (foe == target) {
+				continue;
+			}
+			Vec3 rel = foe.position().subtract(target.position());
+			Vec3 flatRel = new Vec3(rel.x, 0.0, rel.z);
+			if (flatRel.lengthSqr() <= 2.25 || flatRel.normalize().dot(flatDir) >= halfConeCos) {
+				hit(caster, foe, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
+				shove(foe, flatDir, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
+				if (modifiers.awakened()) {
+					foe.addEffect(new MobEffectInstance(SpellStatus.STAGGERED, GALE_SHOT_STAGGER_TICKS, 0), caster);
+				}
+				affected++;
+			}
+		}
+		Spellbooks.LOGGER.info("[SPELL] event=ARROW_REPEL caster={} target={} affected={} cone={} strength={} awakened={}",
+			caster.getUUID(), target.getUUID(), affected, coneDeg, ARROW_REPEL_STRENGTH, modifiers.awakened());
 		return true;
 	}
 
@@ -1392,36 +1525,36 @@ public final class ArcherSkills {
 		}
 	}
 
-	// A snare springs on the nearest foe within its reach; true when it did.
+	// Caltrop Field (ankle_snare): springs on all hostiles within 3.5 blocks (5.0 blocks + bonus damage when awakened), rooting and bleeding them.
 	private static boolean springSnare(
 		final ServerLevel level, final UUID owner, final @Nullable ServerPlayer caster, final Snare snare
 	) {
-		Mob nearest = null;
-		double best = Double.MAX_VALUE;
-		for (Mob foe : level.getEntitiesOfClass(
-			Mob.class, new AABB(snare.at(), snare.at()).inflate(ANKLE_SNARE_RADIUS),
+		boolean awakened = snare.modifiers().awakened();
+		double radius = awakened ? ANKLE_SNARE_AWAKENED_RADIUS : ANKLE_SNARE_RADIUS;
+		List<Mob> caught = level.getEntitiesOfClass(
+			Mob.class, new AABB(snare.at(), snare.at()).inflate(radius),
 			candidate -> candidate.isAlive() && Friends.isFoe(candidate)
-				&& candidate.position().distanceToSqr(snare.at()) <= ANKLE_SNARE_RADIUS * ANKLE_SNARE_RADIUS
-		)) {
-			double distance = foe.position().distanceToSqr(snare.at());
-			if (distance < best) {
-				best = distance;
-				nearest = foe;
-			}
-		}
-		if (nearest == null) {
+				&& candidate.position().distanceToSqr(snare.at()) <= radius * radius
+		);
+		if (caught.isEmpty()) {
 			return false;
 		}
 		SpellNumbers numbers = SpellNumbers.ANKLE_SNARE;
-		int base = numbers.durationTicks(snare.modifiers()) * (snare.modifiers().awakened() ? 2 : 1);
-		int root = numbers.controlTicks(nearest, base);
-		nearest.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, root, numbers.amplifier()), caster);
-		level.sendParticles(ParticleTypes.ITEM_COBWEB, nearest.getX(), nearest.getY(0.2), nearest.getZ(), 16, 0.3, 0.1, 0.3, 0.02);
+		int base = numbers.durationTicks(snare.modifiers()) * (awakened ? 2 : 1);
+		for (Mob foe : caught) {
+			int root = numbers.controlTicks(foe, base);
+			foe.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, root, numbers.amplifier()), caster);
+			SpellStatusApi.bleed(foe, ANKLE_SNARE_BLEED_TICKS, 2, caster);
+			if (awakened && caster != null) {
+				hit(caster, foe, ANKLE_SNARE_AWAKENED_DAMAGE, snare.modifiers());
+			}
+			level.sendParticles(ParticleTypes.ITEM_COBWEB, foe.getX(), foe.getY(0.2), foe.getZ(), 12, 0.3, 0.1, 0.3, 0.02);
+		}
 		level.playSound(null, snare.at().x, snare.at().y, snare.at().z, SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.PLAYERS, 0.8F, 0.8F);
 		if (caster != null) {
 			ArcherVisuals.impact(level, caster, book("ankle_snare"), snare.at().add(0.0, 0.2, 0.0), ArcherVisuals.PLAIN_COLOR);
 		}
-		Spellbooks.LOGGER.info("[SPELL] event=ANKLE_SNARE_SPRUNG owner={} foe={} root={}", owner, nearest.getUUID(), root);
+		Spellbooks.LOGGER.info("[SPELL] event=ANKLE_SNARE_SPRUNG owner={} caught={} radius={} awakened={}", owner, caught.size(), radius, awakened);
 		return true;
 	}
 
@@ -1575,7 +1708,7 @@ public final class ArcherSkills {
 		final ServerPlayer caster, final Mob target, final float flat, final SpellModifiers.CastModifiers modifiers, final ItemStack arrow
 	) {
 		float amount = (float) (RpgBridge.skillDamage(caster, School.ARCHER, flat, modifiers.powerMultiplier())
-			* eagleEyeFactor(caster) * quiverDamageFactor(caster) * ArrowHits.skillFactor(arrow));
+			* eagleEyeFactor(caster) * quiverDamageFactor(caster) * concentrateAwakenedFactor(caster) * ArrowHits.skillFactor(arrow));
 		if (target.damageCooldownTime > 0) {
 			target.damageCooldownTime = 0;
 		}

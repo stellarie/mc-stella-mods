@@ -126,13 +126,15 @@ public final class MoreSpells {
 		if (toward.lengthSqr() < 1.0e-6) {
 			return false;
 		}
+		double width = modifiers.awakened() ? 1.6 : ICE_LANCE_WIDTH;
+		float damage = RpgBridge.damage(caster, ICE_LANCE_DAMAGE, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.3F : 1.0F);
 		Vec3 to = from.add(toward.normalize().scale(ICE_LANCE_RANGE * modifiers.radiusMultiplier()));
-		List<Mob> struck = new java.util.ArrayList<>(level.getEntitiesOfClass(Mob.class, new AABB(from, to).inflate(ICE_LANCE_WIDTH),
+		List<Mob> struck = new java.util.ArrayList<>(level.getEntitiesOfClass(Mob.class, new AABB(from, to).inflate(width),
 			candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
-				&& distanceToSegment(candidate.getBoundingBox().getCenter(), from, to) <= ICE_LANCE_WIDTH + candidate.getBbWidth() / 2.0));
+				&& distanceToSegment(candidate.getBoundingBox().getCenter(), from, to) <= width + candidate.getBbWidth() / 2.0));
 		struck.add(0, target);
 		for (Mob mob : struck) {
-			hurt(caster, mob, RpgBridge.damage(caster, ICE_LANCE_DAMAGE, modifiers.powerMultiplier()));
+			hurt(caster, mob, damage);
 			freeze(mob, SpellNumbers.ICE_LANCE.controlTicks(mob, SpellNumbers.ICE_LANCE.durationTicks(modifiers)));
 			if (mob != target) {
 				SpellVisuals.crystallineImpactRays(level, caster, mob.getBoundingBox().getCenter(), 6, 0x74D7FF);
@@ -156,14 +158,34 @@ public final class MoreSpells {
 		return point.distanceTo(from.add(line.scale(t)));
 	}
 
-	// The caster gains the health the mob lost; heal scales by K.
+	// Soul Harvest AoE: drains up to 4 hostiles (6 awakened) within 4b simultaneously and heals caster with guaranteed minimum scaling.
 	static boolean applySoulSiphon(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null) {
 			return false;
 		}
-		float before = target.getHealth();
-		hurt(caster, target, RpgBridge.damage(caster, SOUL_SIPHON_DAMAGE, modifiers.powerMultiplier()));
-		CastHits.heal(caster, caster, RpgBridge.vanilla(before - Math.max(0.0F, target.getHealth())));
+		ServerLevel level = caster.level();
+		double radius = 4.0 * modifiers.radiusMultiplier();
+		int maxTargets = modifiers.awakened() ? 6 : 4;
+		List<Mob> candidates = new java.util.ArrayList<>(hostiles(level, target.position(), radius));
+		candidates.remove(target);
+		candidates.sort(java.util.Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(target.position())).thenComparingInt(Mob::getId));
+		candidates.add(0, target);
+		int count = Math.min(maxTargets, candidates.size());
+		float drainDamage = RpgBridge.damage(caster, SOUL_SIPHON_DAMAGE, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
+		float totalLost = 0.0F;
+		Vec3 casterCenter = caster.getBoundingBox().getCenter();
+		for (int i = 0; i < count; i++) {
+			Mob foe = candidates.get(i);
+			float before = foe.getHealth();
+			hurt(caster, foe, drainDamage);
+			totalLost += Math.max(0.0F, before - Math.max(0.0F, foe.getHealth()));
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_BEAM, "soul_siphon",
+				foe.getBoundingBox().getCenter(), casterCenter, 0.35F, 0xA64DFF, 12, level.getRandom().nextInt()
+			);
+		}
+		float minHeal = RpgBridge.heal(caster, 2.0F * count, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
+		CastHits.heal(caster, caster, Math.max(minHeal, RpgBridge.vanilla(totalLost)));
 		return true;
 	}
 
@@ -172,7 +194,8 @@ public final class MoreSpells {
 		if (target == null) {
 			return false;
 		}
-		hurt(caster, target, RpgBridge.damage(caster, VENOM_DAMAGE, modifiers.powerMultiplier()));
+		float damage = RpgBridge.damage(caster, Math.max(VENOM_DAMAGE, 4.0F), modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
+		hurt(caster, target, damage);
 		target.addEffect(new MobEffectInstance(MobEffects.POISON, SpellNumbers.VENOM_DART.durationTicks(modifiers), VENOM_AMPLIFIER), caster);
 		return true;
 	}
@@ -207,8 +230,27 @@ public final class MoreSpells {
 		if (target == null) {
 			return false;
 		}
-		target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, SpellNumbers.BLINDING_FLASH.durationTicks(modifiers), 0), caster);
-		SpellStatusApi.mark(target, SpellNumbers.BLINDING_FLASH.extraTicks(modifiers), caster);
+		ServerLevel level = caster.level();
+		Vec3 center = target.position();
+		double radius = (modifiers.awakened() ? 7.0 : 5.0) * modifiers.radiusMultiplier();
+		List<Mob> affected = new java.util.ArrayList<>(hostiles(level, center, radius));
+		if (!affected.contains(target)) {
+			affected.add(0, target);
+		}
+		int blindTicks = SpellNumbers.BLINDING_FLASH.durationTicks(modifiers);
+		int markTicks = SpellNumbers.BLINDING_FLASH.extraTicks(modifiers);
+		float burstDamage = RpgBridge.damage(caster, 3.0F, modifiers.powerMultiplier());
+		for (Mob hostile : affected) {
+			hostile.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, blindTicks, 0), caster);
+			SpellStatusApi.mark(hostile, markTicks, caster);
+			hurt(caster, hostile, burstDamage);
+			if (modifiers.awakened()) {
+				SpellStatusApi.stagger(hostile, 40, caster);
+			}
+		}
+		int seed = level.getRandom().nextInt();
+		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_FLARE, "blinding_flash", center, center, (float) radius, 0xFFF2A6, 14, seed);
+		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_SHOCKWAVE, "blinding_flash", center, center, (float) radius, 0xFFF2A6, 14, seed);
 		return true;
 	}
 
@@ -216,15 +258,30 @@ public final class MoreSpells {
 		if (target == null) {
 			return false;
 		}
-		hurt(caster, target, RpgBridge.damage(caster, EMBER_DAMAGE, modifiers.powerMultiplier()));
-		// Fire boils the water off first, so a Soaked mob does not catch light on this cast.
-		if (target.hasEffect(SpellStatus.SOAKED)) {
-			target.removeEffect(SpellStatus.SOAKED);
-			return true;
+		ServerLevel level = caster.level();
+		Vec3 center = target.position();
+		double radius = (modifiers.awakened() ? 4.5 : 3.0) * modifiers.radiusMultiplier();
+		List<Mob> affected = new java.util.ArrayList<>(hostiles(level, center, radius));
+		if (!affected.contains(target)) {
+			affected.add(0, target);
 		}
 		int burn = SpellNumbers.EMBER_BRAND.durationTicks(modifiers);
-		target.igniteForTicks(burn);
-		SpellStatusApi.scorch(target, burn, caster);
+		float baseDamage = RpgBridge.damage(caster, EMBER_DAMAGE, modifiers.powerMultiplier());
+		for (Mob hostile : affected) {
+			float multiplier = hostile.isOnFire() ? 1.5F : 1.0F;
+			hurt(caster, hostile, baseDamage * multiplier);
+			// Fire boils the water off first, so a Soaked mob does not catch light on this cast.
+			if (hostile.hasEffect(SpellStatus.SOAKED)) {
+				hostile.removeEffect(SpellStatus.SOAKED);
+				continue;
+			}
+			hostile.igniteForTicks(burn);
+			SpellStatusApi.scorch(hostile, burn, caster);
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "ember_brand",
+			center, center, (float) radius, 0xFF6B2B, 14, level.getRandom().nextInt()
+		);
 		return true;
 	}
 
@@ -290,7 +347,8 @@ public final class MoreSpells {
 
 	static boolean applyFrostNova(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		for (Mob hostile : hostiles(caster.level(), caster.position(), FROST_NOVA_RADIUS * modifiers.radiusMultiplier())) {
-			hurt(caster, hostile, RpgBridge.damage(caster, FROST_NOVA_DAMAGE, modifiers.powerMultiplier()));
+			float bonus = modifiers.awakened() && hostile.hasEffect(SpellStatus.CHILLED) ? 1.35F : 1.0F;
+			hurt(caster, hostile, RpgBridge.damage(caster, FROST_NOVA_DAMAGE, modifiers.powerMultiplier()) * bonus);
 			int slow = SpellNumbers.FROST_NOVA.controlTicks(hostile, SpellNumbers.FROST_NOVA.durationTicks(modifiers));
 			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, slow, FROST_NOVA_SLOW_AMPLIFIER), caster);
 			SpellStatusApi.chill(hostile, slow, SpellStatusApi.CHILL_FREEZE_TICKS, caster);
@@ -312,20 +370,36 @@ public final class MoreSpells {
 	}
 
 	static boolean applyPlagueCloud(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		if (point == null) {
+			return false;
+		}
+		float awakenedMult = modifiers.awakened() ? 1.35F : 1.0F;
+		float radius = PLAGUE_RADIUS * (float) modifiers.radiusMultiplier() * awakenedMult;
+		float burstDamage = RpgBridge.damage(caster, 3.5F, modifiers.powerMultiplier()) * awakenedMult;
+		for (Mob hostile : hostiles(caster.level(), point, radius)) {
+			hurt(caster, hostile, burstDamage);
+		}
 		int poisonAmplifier = RpgBridge.scaledAmplifier(caster, SpellNumbers.PLAGUE_CLOUD.amplifier());
-		return point != null && cloud(caster, point, PLAGUE_RADIUS * (float) modifiers.radiusMultiplier(), SpellNumbers.PLAGUE_CLOUD.durationTicks(modifiers),
+		return cloud(caster, point, radius, SpellNumbers.PLAGUE_CLOUD.durationTicks(modifiers),
 			new MobEffectInstance(MobEffects.POISON, PLAGUE_POISON_TICKS, poisonAmplifier));
 	}
 
 	// The caster wears a burning aura: every second it scorches the hostiles close around and never its wearer.
 	static boolean applyFlameRing(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		float auraDamage = RpgBridge.damage(caster, FLAME_RING_DAMAGE, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
 		SpellTimers.flameAura(caster, SpellNumbers.FLAME_RING.durationTicks(modifiers), FLAME_RING_RADIUS * modifiers.radiusMultiplier(),
-			RpgBridge.damage(caster, FLAME_RING_DAMAGE, modifiers.powerMultiplier()), SpellNumbers.FLAME_RING.extraTicks(modifiers));
+			auraDamage, SpellNumbers.FLAME_RING.extraTicks(modifiers));
 		return true;
 	}
 
 	static boolean applyBulwarkHymn(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		return bless(caster, modifiers, new MobEffectInstance(MobEffects.ABSORPTION, SpellNumbers.BULWARK_HYMN.durationTicks(modifiers), BULWARK_AMPLIFIER), "bulwark_hymn");
+		int duration = SpellNumbers.BULWARK_HYMN.durationTicks(modifiers);
+		int absorptionAmplifier = RpgBridge.scaledAmplifier(caster, BULWARK_AMPLIFIER);
+		boolean applied = bless(caster, modifiers, new MobEffectInstance(MobEffects.ABSORPTION, duration, absorptionAmplifier), "bulwark_hymn");
+		if (modifiers.awakened()) {
+			bless(caster, modifiers, new MobEffectInstance(MobEffects.RESISTANCE, duration, 0), "bulwark_hymn");
+		}
+		return applied;
 	}
 
 	static boolean applyTailwind(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {

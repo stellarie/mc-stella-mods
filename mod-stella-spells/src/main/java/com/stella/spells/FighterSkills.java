@@ -48,13 +48,18 @@ public final class FighterSkills {
 	static final double EARTHSPLITTER_UP = 0.5;
 	/** The half-width of the broken ground Earthsplitter hits along, in blocks. */
 	static final double EARTHSPLITTER_WIDTH = 1.5;
-	/** Charge's own reach, and the reach of the ground it stops on. */
+	/** Charge's own reach, and the 3-block trampling corridor width. */
 	static final double CHARGE_REACH = 8.0;
-	static final double CHARGE_WIDTH = 1.5;
+	static final double CHARGE_WIDTH = 3.0;
+	/** Shield Bash's forward shockwave cone: 45 degrees either side (90 degree cone), 3.5-block reach. */
+	static final double SHIELD_BASH_HALF_ANGLE = 45.0;
+	static final double SHIELD_BASH_REACH = 3.5;
+	/** Vertical step offsets (+/-1.5 blocks) allowed for Charge and Leap Slam terrain clearance. */
+	private static final double[] STEP_Y_OFFSETS = {0.0, 0.5, 1.0, 1.5, -0.5, -1.0, -1.5};
 	/** How long a Whirlwind waits between its three pulses, in ticks. */
-	static final int WHIRLWIND_INTERVAL_TICKS = 20;
+	static final int WHIRLWIND_INTERVAL_TICKS = 10;
 	static final int WHIRLWIND_PULSES = 3;
-	static final double WHIRLWIND_PULL = 0.5;
+	static final double WHIRLWIND_PULL = 2.0;
 	/** War Cry's and Iron Skin's reach and window. */
 	static final double WAR_CRY_RADIUS = 8.0;
 	static final int WAR_CRY_BUFF_TICKS = 200;
@@ -70,9 +75,14 @@ public final class FighterSkills {
 	/** What a target at or under the threshold takes, and what a bleeding one takes on top. */
 	static final float EXECUTE_LOW_FACTOR = 3.0F;
 	static final float EXECUTE_BLEED_FACTOR = 2.0F;
+	static final double EXECUTE_AWAKENED_SPLASH_RADIUS = 3.0;
 
-	/** The tick each Counter Stance window ends on, by caster. */
-	private static final Map<UUID, Integer> COUNTER_UNTIL = new ConcurrentHashMap<>();
+	/** Saved Counter Stance state: expiry tick, scaled power multiplier, and stagger duration. */
+	private record CounterState(int until, double power, int staggerTicks) {
+	}
+
+	/** The active Counter Stance state, by caster. */
+	private static final Map<UUID, CounterState> COUNTER_STATES = new ConcurrentHashMap<>();
 	/** The tick each Iron Skin lasts until, by holder; the tag says whether that skin is awakened. */
 	private static final Map<UUID, Integer> IRON_SKIN_UNTIL = new ConcurrentHashMap<>();
 	/** Whirlwind pulses still owed, by caster, oldest first. */
@@ -91,7 +101,7 @@ public final class FighterSkills {
 
 	/** A new server's tick counter starts again at zero, so no window outlives the server it was set on. */
 	static void clear() {
-		COUNTER_UNTIL.clear();
+		COUNTER_STATES.clear();
 		IRON_SKIN_UNTIL.clear();
 		WHIRLWINDS.clear();
 	}
@@ -121,26 +131,31 @@ public final class FighterSkills {
 		if (amount <= 0.0F || REFLECTING.get() || !(source.getEntity() instanceof LivingEntity attacker) || attacker == victim) {
 			return true;
 		}
-		if (!melee(source)) {
+		boolean isMelee = melee(source);
+		boolean isProjectile = source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE);
+		if (!isMelee && !isProjectile) {
 			return true;
 		}
 		int now = victim.level().getServer().getTickCount();
-		if (victim instanceof ServerPlayer player && countered(player, now)) {
-			if (!player.entityTags().contains(COUNTER_AWAKENED_TAG)) {
-				COUNTER_UNTIL.remove(player.getUUID());
+		if (victim instanceof ServerPlayer player) {
+			CounterState state = COUNTER_STATES.get(player.getUUID());
+			if (state != null && now < state.until()) {
+				if (!player.entityTags().contains(COUNTER_AWAKENED_TAG)) {
+					COUNTER_STATES.remove(player.getUUID());
+				}
+				answerBack(player, attacker, state);
+				return false;
 			}
-			answerBack(player, attacker);
-			return false;
 		}
-		if (ironSkinAwakened(victim, now)) {
+		if (isMelee && ironSkinAwakened(victim, now)) {
 			reflect(victim, attacker, amount);
 		}
 		return true;
 	}
 
 	private static boolean countered(final ServerPlayer player, final int now) {
-		Integer until = COUNTER_UNTIL.get(player.getUUID());
-		return until != null && now < until;
+		CounterState state = COUNTER_STATES.get(player.getUUID());
+		return state != null && now < state.until();
 	}
 
 	private static boolean ironSkinAwakened(final LivingEntity holder, final int now) {
@@ -148,9 +163,9 @@ public final class FighterSkills {
 		return until != null && now < until && holder.entityTags().contains(IRON_SKIN_AWAKENED_TAG);
 	}
 
-	private static void answerBack(final ServerPlayer player, final LivingEntity attacker) {
-		hitFor(player, attacker, SpellNumbers.COUNTER_STANCE.damage(), BookRefine.statFactor(BookRefine.castLevel(player.getUUID(), "counter_stance")));
-		SpellStatusApi.stagger(attacker, SpellNumbers.COUNTER_STANCE.extra().ticks(), player);
+	private static void answerBack(final ServerPlayer player, final LivingEntity attacker, final CounterState state) {
+		hitFor(player, attacker, SpellNumbers.COUNTER_STANCE.damage(), state.power());
+		SpellStatusApi.stagger(attacker, state.staggerTicks(), player);
 		player.level().playSound(null, player.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.8F, 1.6F);
 	}
 
@@ -168,7 +183,7 @@ public final class FighterSkills {
 	// A window that has run out is dropped on its own tick, so no map outlives its buff.
 	private static void tick(final net.minecraft.server.MinecraftServer server) {
 		int now = server.getTickCount();
-		COUNTER_UNTIL.entrySet().removeIf(entry -> now >= entry.getValue());
+		COUNTER_STATES.entrySet().removeIf(entry -> now >= entry.getValue().until());
 		IRON_SKIN_UNTIL.entrySet().removeIf(entry -> now >= entry.getValue());
 		pulseWhirlwinds(server, now);
 	}
@@ -278,20 +293,28 @@ public final class FighterSkills {
 		}
 	}
 
-	/** Shield Bash: a shield in either hand, a stagger, and an awakened wake behind the target. */
+	/** Shield Bash: Shield Shockwave AoE hitting all hostiles in a 90-degree forward cone (3.5-block reach) with damage, stagger, and knockback. */
 	static boolean applyShieldBash(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null || !carriesShield(caster)) {
 			return false;
 		}
 		SpellNumbers numbers = SpellNumbers.SHIELD_BASH;
-		hit(caster, target, numbers.damage(), modifiers);
-		SpellStatusApi.stagger(target, numbers.durationTicks(modifiers), caster);
+		double reach = Math.max(SHIELD_BASH_REACH, numbers.radius(modifiers));
+		List<Mob> struck = new ArrayList<>(foesInCone(caster, reach, SHIELD_BASH_HALF_ANGLE));
+		if (!struck.contains(target)) {
+			struck.add(target);
+		}
+		for (Mob foe : struck) {
+			hit(caster, foe, numbers.damage(), modifiers);
+			SpellStatusApi.stagger(foe, numbers.durationTicks(modifiers), caster);
+			knockbackAway(caster, foe, 0.8, 0.25);
+		}
 		if (modifiers.awakened()) {
 			Vec3 behind = target.position().subtract(caster.position());
 			double wake = numbers.radius(modifiers);
 			// The wake stands behind the target, so the search runs from the target and not from the caster.
 			for (Mob foe : foesAround(caster, target.position().distanceTo(caster.position()) + wake + 0.5)) {
-				if (foe == target || foe.position().distanceTo(target.position()) > wake + 0.5 || !behind(target, foe, behind, wake)) {
+				if (struck.contains(foe) || foe.position().distanceTo(target.position()) > wake + 0.5 || !behind(target, foe, behind, wake)) {
 					continue;
 				}
 				SpellStatusApi.stagger(foe, numbers.durationTicks(modifiers), caster);
@@ -323,22 +346,18 @@ public final class FighterSkills {
 		SpellNumbers numbers = SpellNumbers.CHARGE;
 		move(caster, landing, caster.getYRot());
 		boolean struck = false;
-		Mob first = null;
 		for (Mob foe : foesNearLine(caster, from, landing, CHARGE_WIDTH)) {
-			if (first == null) {
-				first = foe;
-			}
 			struck = true;
 			hit(caster, foe, numbers.damage(), modifiers);
 			shoveSideways(caster, foe, horizontal);
-		}
-		if (modifiers.awakened() && first != null) {
-			SpellStatusApi.stagger(first, numbers.durationTicks(modifiers), caster);
+			if (modifiers.awakened()) {
+				SpellStatusApi.stagger(foe, numbers.durationTicks(modifiers), caster);
+			}
 		}
 		return struck || true;
 	}
 
-	/** Execute: a heavier blow the weaker the target is, and a heavier one again while it bleeds. */
+	/** Execute: a heavier blow the weaker the target is, and a heavier one again while it bleeds. Awakened kill triggers cooldown reset + 3-block blood-burst AoE + Bleed. */
 	static boolean applyExecute(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null) {
 			return false;
@@ -356,30 +375,54 @@ public final class FighterSkills {
 		hitFor(caster, target, numbers.damage() * factor, modifiers);
 		if (modifiers.awakened() && !target.isAlive()) {
 			SpellCasting.skipCooldown();
+			ServerLevel level = (ServerLevel) caster.level();
+			Vec3 burst = target.position();
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "execute", burst, burst,
+				(float) EXECUTE_AWAKENED_SPLASH_RADIUS, 0xB81D24, 14, level.getRandom().nextInt()
+			);
+			for (Mob foe : level.getEntitiesOfClass(
+				Mob.class,
+				target.getBoundingBox().inflate(EXECUTE_AWAKENED_SPLASH_RADIUS),
+				candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
+					&& candidate.position().distanceToSqr(burst) <= EXECUTE_AWAKENED_SPLASH_RADIUS * EXECUTE_AWAKENED_SPLASH_RADIUS
+			)) {
+				hit(caster, foe, numbers.damage(), modifiers);
+				SpellStatusApi.bleed(foe, numbers.durationTicks(modifiers), 0, caster);
+			}
 		}
 		return true;
 	}
 
-	/** War Cry: the caster's foes turn on it, and its side is heartened. */
+	/** War Cry: the caster's foes turn on it, and its side is heartened. Awakened grants Resistance II and scaled physical damage boost. */
 	static boolean applyWarCry(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		for (Mob foe : foesAround(caster, WAR_CRY_RADIUS)) {
 			foe.setTarget(caster);
 		}
-		caster.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, WAR_CRY_BUFF_TICKS, SpellNumbers.WAR_CRY.amplifier()), caster);
+		int resistAmp = modifiers.awakened() ? Math.max(1, SpellNumbers.WAR_CRY.amplifier() + 1) : SpellNumbers.WAR_CRY.amplifier();
+		caster.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, WAR_CRY_BUFF_TICKS, resistAmp), caster);
 		if (modifiers.awakened()) {
+			int strengthAmp = RpgBridge.scaledAmplifier(caster, SpellNumbers.WAR_CRY.amplifier() + 1);
 			for (LivingEntity ally : alliesAround(caster, WAR_CRY_RADIUS)) {
-				ally.addEffect(new MobEffectInstance(MobEffects.STRENGTH, WAR_CRY_BUFF_TICKS, SpellNumbers.WAR_CRY.amplifier()), caster);
+				ally.addEffect(new MobEffectInstance(MobEffects.STRENGTH, WAR_CRY_BUFF_TICKS, strengthAmp), caster);
 			}
-			caster.addEffect(new MobEffectInstance(MobEffects.STRENGTH, WAR_CRY_BUFF_TICKS, SpellNumbers.WAR_CRY.amplifier()), caster);
+			caster.addEffect(new MobEffectInstance(MobEffects.STRENGTH, WAR_CRY_BUFF_TICKS, strengthAmp), caster);
 		}
 		caster.level().playSound(null, caster.blockPosition(), SoundEvents.RAVAGER_ROAR, SoundSource.PLAYERS, 0.9F, 0.8F);
 		return true;
 	}
 
-	/** Counter Stance: the first melee blow inside the window is turned aside and answered. */
+	/** Counter Stance: the first melee or projectile blow inside the window is turned aside and answered. */
 	static boolean applyCounterStance(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		int now = caster.level().getServer().getTickCount();
-		COUNTER_UNTIL.put(caster.getUUID(), now + SpellNumbers.COUNTER_STANCE.duration().ticks());
+		COUNTER_STATES.put(
+			caster.getUUID(),
+			new CounterState(
+				now + SpellNumbers.COUNTER_STANCE.duration().ticks(),
+				modifiers.powerMultiplier(),
+				SpellNumbers.COUNTER_STANCE.extraTicks(modifiers)
+			)
+		);
 		if (modifiers.awakened()) {
 			caster.addTag(COUNTER_AWAKENED_TAG);
 		} else {
@@ -492,12 +535,22 @@ public final class FighterSkills {
 		return point.distanceTo(from.add(span.scale(along)));
 	}
 
-	/** The farthest standable spot along a direction before a solid block, or null when the first step is blocked. */
+	/** The farthest standable spot along a direction before a solid block (allowing +/-1.5-block vertical step), or null when blocked. */
 	static @Nullable Vec3 lastSafeSpot(final ServerPlayer caster, final Vec3 direction, final double blocks) {
 		Vec3 from = caster.position();
 		for (double step = blocks; step >= 1.0; step -= 1.0) {
-			Vec3 candidate = new Vec3(from.x + direction.x * step, from.y, from.z + direction.z * step);
-			if (flightPathClear(caster, from, candidate) && standsAt(caster, candidate)) {
+			Vec3 candidate = findStandableY(caster, from.x + direction.x * step, from.y, from.z + direction.z * step);
+			if (candidate != null && flightPathClear(caster, from, candidate)) {
+				return candidate;
+			}
+		}
+		return null;
+	}
+
+	private static @Nullable Vec3 findStandableY(final ServerPlayer caster, final double x, final double baseY, final double z) {
+		for (double dy : STEP_Y_OFFSETS) {
+			Vec3 candidate = new Vec3(x, baseY + dy, z);
+			if (standsAt(caster, candidate)) {
 				return candidate;
 			}
 		}
@@ -522,14 +575,14 @@ public final class FighterSkills {
 		return !floor.isEmpty() && level.noCollision(caster, moved);
 	}
 
-	/** A free spot beside the target, facing the way the target faces, or null when there is none. */
+	/** A free spot beside the target (allowing +/-1.5-block vertical step), or null when there is none. */
 	static @Nullable Vec3 spotBeside(final ServerPlayer caster, final Mob target) {
 		Vec3 from = target.position();
 		double reach = target.getBbWidth() / 2.0 + caster.getBbWidth() / 2.0 + 0.5;
 		for (double degrees = 0.0; degrees < 360.0; degrees += 45.0) {
 			Vec3 direction = rotate(new Vec3(1.0, 0.0, 0.0), degrees);
-			Vec3 candidate = new Vec3(from.x + direction.x * reach, target.getY(), from.z + direction.z * reach);
-			if (standsAt(caster, candidate)) {
+			Vec3 candidate = findStandableY(caster, from.x + direction.x * reach, target.getY(), from.z + direction.z * reach);
+			if (candidate != null) {
 				return candidate;
 			}
 		}
@@ -562,6 +615,15 @@ public final class FighterSkills {
 	private static void shoveSideways(final ServerPlayer caster, final Mob foe, final Vec3 path) {
 		Vec3 side = new Vec3(-path.z, 0.0, path.x);
 		foe.setDeltaMovement(side.x * 0.6, 0.2, side.z * 0.6);
+	}
+
+	private static void knockbackAway(final ServerPlayer caster, final Mob foe, final double horizontalStrength, final double up) {
+		Vec3 away = foe.position().subtract(caster.position());
+		Vec3 horizontal = new Vec3(away.x, 0.0, away.z);
+		if (horizontal.lengthSqr() > 1.0E-6) {
+			horizontal = horizontal.normalize();
+		}
+		foe.setDeltaMovement(horizontal.x * horizontalStrength, up, horizontal.z * horizontalStrength);
 	}
 
 	private static void pullToward(final ServerPlayer caster, final Mob foe, final double blocks) {

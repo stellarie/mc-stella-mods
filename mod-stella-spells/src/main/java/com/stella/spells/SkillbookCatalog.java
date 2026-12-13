@@ -10,7 +10,7 @@ public final class SkillbookCatalog {
 	public static final List<SpellDefinition> DEFINITIONS = List.of(
 		definition("cleave", Items.IRON_AXE, 100, 11_653_955, TargetMode.SELF, FighterSkills::applyCleave),
 		definition("leap_slam", Items.PISTON, 240, 9_267_931, TargetMode.HOSTILE, FighterSkills::applyLeapSlam),
-		definition("whirlwind", Items.BREEZE_ROD, 300, 8_860_204, TargetMode.SELF, FighterSkills::applyWhirlwind),
+		definition("whirlwind", Items.BREEZE_ROD, 200, 8_860_204, TargetMode.SELF, FighterSkills::applyWhirlwind),
 		definition("shield_bash", Items.SHIELD, 160, 9_267_158, TargetMode.HOSTILE, FighterSkills::applyShieldBash),
 		definition("charge", Items.LEATHER, 200, 11_329_321, TargetMode.SELF, FighterSkills::applyCharge),
 		definition("execute", Items.IRON_SWORD, 240, 14_746_249, TargetMode.HOSTILE, FighterSkills::applyExecute),

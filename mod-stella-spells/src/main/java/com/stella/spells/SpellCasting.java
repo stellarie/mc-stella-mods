@@ -314,8 +314,30 @@ public final class SpellCasting {
 		}
 
 		SpellNumbers numbers = SpellNumbers.SPARK_SHOT;
-		target.hurt(spellSource(caster), RpgBridge.damage(caster, numbers.damage(), modifiers.powerMultiplier()));
-		target.igniteForSeconds(numbers.extraTicks(modifiers) / 20.0f);
+		float damage = RpgBridge.damage(caster, numbers.damage(), modifiers.powerMultiplier());
+		float fireSeconds = numbers.extraTicks(modifiers) / 20.0f;
+		target.hurt(spellSource(caster), damage);
+		target.igniteForSeconds(fireSeconds);
+		if (modifiers.awakened()) {
+			double forkRadius = 5.0 * modifiers.radiusMultiplier();
+			List<Mob> nearby = new ArrayList<>(caster.level().getEntitiesOfClass(
+				Mob.class,
+				target.getBoundingBox().inflate(forkRadius),
+				candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
+					&& candidate.position().distanceToSqr(target.position()) <= forkRadius * forkRadius
+			));
+			nearby.sort(Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(target.position())).thenComparingInt(Mob::getId));
+			if (!nearby.isEmpty()) {
+				Mob forked = nearby.get(0);
+				forked.hurt(spellSource(caster), damage);
+				forked.igniteForSeconds(fireSeconds);
+				SpellEffectPayload.sendToNearby(
+					caster.level(), SpellEffectPayload.KIND_CHAIN, "spark_shot",
+					target.getBoundingBox().getCenter(), forked.getBoundingBox().getCenter(),
+					0.35F, 0xFF9C3B, 10, caster.level().getRandom().nextInt()
+				);
+			}
+		}
 		return true;
 	}
 
@@ -323,17 +345,54 @@ public final class SpellCasting {
 		if (target == null) {
 			return false;
 		}
-		int ticks = SpellNumbers.FROSTBIND.controlTicks(target, SpellNumbers.FROSTBIND.durationTicks(modifiers));
-		boolean slowed = target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, SpellNumbers.FROSTBIND.amplifier()), caster);
-		SpellStatusApi.chill(target, ticks, SpellStatusApi.CHILL_FREEZE_TICKS, caster);
-		return slowed;
+		ServerLevel level = caster.level();
+		Vec3 center = target.position();
+		double radius = (modifiers.awakened() ? 4.5 : 3.0) * modifiers.radiusMultiplier();
+		List<Mob> affected = new ArrayList<>(MoreSpells.hostiles(level, center, radius));
+		if (!affected.contains(target)) {
+			affected.add(0, target);
+		}
+		boolean anySlowed = false;
+		for (Mob hostile : affected) {
+			int ticks = SpellNumbers.FROSTBIND.controlTicks(hostile, SpellNumbers.FROSTBIND.durationTicks(modifiers));
+			boolean slowed = hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, SpellNumbers.FROSTBIND.amplifier()), caster);
+			SpellStatusApi.chill(hostile, ticks, SpellStatusApi.CHILL_FREEZE_TICKS, caster);
+			if (modifiers.awakened() && hostile.hasEffect(SpellStatus.CHILLED)) {
+				MoreSpells.hurt(caster, hostile, RpgBridge.damage(caster, 3.0F, modifiers.powerMultiplier()));
+			}
+			anySlowed |= slowed;
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "frostbind",
+			center, center, (float) radius, 0x74D7FF, 14, level.getRandom().nextInt()
+		);
+		return anySlowed;
 	}
 
 	static boolean applyBriarSnare(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		return target != null && target.addEffect(
-			new MobEffectInstance(MobEffects.SLOWNESS, SpellNumbers.BRIAR_SNARE.controlTicks(target, SpellNumbers.BRIAR_SNARE.durationTicks(modifiers)),
-				SpellNumbers.BRIAR_SNARE.amplifier()), caster
-		);
+		if (target == null) {
+			return false;
+		}
+		ServerLevel level = caster.level();
+		Vec3 center = target.position();
+		double radius = (modifiers.awakened() ? 5.5 : 4.0) * modifiers.radiusMultiplier();
+		List<Mob> affected = new ArrayList<>(MoreSpells.hostiles(level, center, radius));
+		if (!affected.contains(target)) {
+			affected.add(0, target);
+		}
+		float thornsDamage = RpgBridge.damage(caster, 2.5F, modifiers.powerMultiplier());
+		boolean anySnared = false;
+		for (Mob hostile : affected) {
+			int ticks = SpellNumbers.BRIAR_SNARE.controlTicks(hostile, SpellNumbers.BRIAR_SNARE.durationTicks(modifiers));
+			boolean snared = hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, SpellNumbers.BRIAR_SNARE.amplifier()), caster);
+			MoreSpells.hurt(caster, hostile, thornsDamage);
+			if (modifiers.awakened()) {
+				SpellStatusApi.bleed(hostile, 160, 2, caster);
+			}
+			anySnared |= snared;
+		}
+		MagicCirclePayload.sendToNearby(level, "plague", center, (float) radius, 0x3E8E41, 45, MagicCirclePayload.NO_ANCHOR);
+		return anySnared;
 	}
 
 	static boolean applyGaleStep(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
@@ -378,14 +437,30 @@ public final class SpellCasting {
 	}
 
 	static boolean applyWitherSeal(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		return target != null && target.addEffect(
-			new MobEffectInstance(
-				MobEffects.WITHER,
-				SpellNumbers.WITHER_SEAL.durationTicks(modifiers),
-				RpgBridge.scaledAmplifier(caster, SpellNumbers.WITHER_SEAL.amplifier())
-			),
-			caster
+		if (target == null) {
+			return false;
+		}
+		ServerLevel level = caster.level();
+		Vec3 center = target.position();
+		double radius = (modifiers.awakened() ? 5.0 : 3.5) * modifiers.radiusMultiplier();
+		List<Mob> affected = new ArrayList<>(MoreSpells.hostiles(level, center, radius));
+		if (!affected.contains(target)) {
+			affected.add(0, target);
+		}
+		int duration = SpellNumbers.WITHER_SEAL.durationTicks(modifiers);
+		int amplifier = RpgBridge.scaledAmplifier(caster, SpellNumbers.WITHER_SEAL.amplifier());
+		float burst = RpgBridge.damage(caster, 3.5F, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
+		boolean anyApplied = false;
+		for (Mob hostile : affected) {
+			boolean applied = hostile.addEffect(new MobEffectInstance(MobEffects.WITHER, duration, amplifier), caster);
+			MoreSpells.hurt(caster, hostile, burst);
+			anyApplied |= applied;
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "wither_seal",
+			center, center, (float) radius, 0x5A3A6E, 14, level.getRandom().nextInt()
 		);
+		return anyApplied;
 	}
 
 	static boolean applyPhoenixMantle(
@@ -476,7 +551,31 @@ public final class SpellCasting {
 	static boolean applyChainstorm(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		return point != null && SpellStorms.start(caster, point, modifiers);
+		if (point == null || !SpellStorms.start(caster, point, modifiers)) {
+			return false;
+		}
+		if (modifiers.awakened()) {
+			ServerLevel level = caster.level();
+			double radius = SpellNumbers.CHAINSTORM.radius(modifiers);
+			List<Mob> candidates = new ArrayList<>(MoreSpells.hostiles(level, point, radius));
+			candidates.sort(Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(point)).thenComparingInt(Mob::getId));
+			int baseMax = SpellNumbers.CHAINSTORM.targets();
+			int limit = Math.min(baseMax + 3, candidates.size());
+			Vec3 prev = baseMax > 0 && baseMax - 1 < candidates.size() ? candidates.get(baseMax - 1).getBoundingBox().getCenter() : point;
+			for (int i = baseMax; i < limit; i++) {
+				Mob extra = candidates.get(i);
+				float damage = RpgBridge.damage(caster, SpellNumbers.CHAINSTORM.damage(), modifiers.powerMultiplier())
+					* SpellStatusApi.lightningFactor(extra);
+				MoreSpells.hurt(caster, extra, damage);
+				Vec3 next = extra.getBoundingBox().getCenter();
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_CHAIN, "chainstorm",
+					prev, next, 0.35F, 0xC8A2FF, 10, level.getRandom().nextInt()
+				);
+				prev = next;
+			}
+		}
+		return true;
 	}
 
 	static boolean applyTimeLock(
@@ -487,8 +586,9 @@ public final class SpellCasting {
 		}
 
 		SpellNumbers numbers = SpellNumbers.TIME_LOCK;
-		double radius = numbers.radius(modifiers);
-		int duration = numbers.durationTicks(modifiers);
+		double radius = (modifiers.awakened() ? 6.5 : 5.0) * modifiers.radiusMultiplier();
+		int duration = modifiers.durationTicks(modifiers.awakened() ? 90 : 60, false);
+		float detonation = RpgBridge.damage(caster, 4.0F, modifiers.powerMultiplier());
 		for (Mob hostile : caster.level().getEntitiesOfClass(
 			Mob.class,
 			new AABB(point, point).inflate(radius),
@@ -496,7 +596,8 @@ public final class SpellCasting {
 				&& Friends.isFoe(candidate)
 				&& candidate.position().distanceToSqr(point) <= radius * radius
 		)) {
-			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), numbers.amplifier()), caster);
+			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), SpellNumbers.SLOWNESS_ROOT_AMPLIFIER), caster);
+			MoreSpells.hurt(caster, hostile, detonation);
 		}
 		return true;
 	}
@@ -511,6 +612,7 @@ public final class SpellCasting {
 		SpellNumbers numbers = SpellNumbers.VOID_WELL;
 		double radius = numbers.radius(modifiers);
 		int duration = numbers.durationTicks(modifiers);
+		float implosion = modifiers.awakened() ? RpgBridge.damage(caster, 4.0F, modifiers.powerMultiplier()) : 0.0F;
 		for (Mob hostile : caster.level().getEntitiesOfClass(
 			Mob.class,
 			new AABB(point, point).inflate(radius),
@@ -522,6 +624,9 @@ public final class SpellCasting {
 			Vec3 horizontal = new Vec3(toward.x, 0.0, toward.z).normalize();
 			hostile.setDeltaMovement(horizontal.x * 0.8, 0.1, horizontal.z * 0.8);
 			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), numbers.amplifier()), caster);
+			if (implosion > 0.0F) {
+				MoreSpells.hurt(caster, hostile, implosion);
+			}
 		}
 		return true;
 	}
@@ -531,10 +636,44 @@ public final class SpellCasting {
 			return false;
 		}
 
-		Vec3 away = target.position().subtract(caster.position());
-		Vec3 horizontal = new Vec3(away.x, 0.0, away.z).normalize();
-		target.setDeltaMovement(horizontal.x * 1.2, 0.2, horizontal.z * 1.2);
-		SpellStatusApi.soak(target, modifiers.durationTicks(TIDAL_SOAK_TICKS, false), caster);
+		ServerLevel level = caster.level();
+		double reach = (modifiers.awakened() ? 9.0 : 7.0) * modifiers.radiusMultiplier();
+		Vec3 origin = caster.position();
+		Vec3 look = caster.getLookAngle();
+		Vec3 forward = new Vec3(look.x, 0.0, look.z);
+		if (forward.lengthSqr() < 1.0e-6) {
+			Vec3 toTarget = target.position().subtract(origin);
+			forward = new Vec3(toTarget.x, 0.0, toTarget.z);
+		}
+		forward = forward.normalize();
+		double cosHalfAngle = Math.cos(Math.toRadians(30.0));
+		List<Mob> affected = new ArrayList<>();
+		for (Mob hostile : MoreSpells.hostiles(level, origin, reach)) {
+			Vec3 offset = hostile.position().subtract(origin);
+			Vec3 horizontal = new Vec3(offset.x, 0.0, offset.z);
+			if (hostile == target || (horizontal.lengthSqr() > 1.0e-6 && horizontal.normalize().dot(forward) >= cosHalfAngle)) {
+				affected.add(hostile);
+			}
+		}
+		if (!affected.contains(target)) {
+			affected.add(0, target);
+		}
+		int soakTicks = modifiers.durationTicks(TIDAL_SOAK_TICKS, false);
+		float waveDamage = modifiers.awakened() ? RpgBridge.damage(caster, 3.5F, modifiers.powerMultiplier()) : 0.0F;
+		for (Mob hostile : affected) {
+			Vec3 away = hostile.position().subtract(origin);
+			Vec3 horizontal = new Vec3(away.x, 0.0, away.z);
+			Vec3 dir = horizontal.lengthSqr() > 1.0e-6 ? horizontal.normalize() : forward;
+			hostile.setDeltaMovement(dir.x * 1.2, 0.2, dir.z * 1.2);
+			SpellStatusApi.soak(hostile, soakTicks, caster);
+			if (waveDamage > 0.0F) {
+				MoreSpells.hurt(caster, hostile, waveDamage);
+			}
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "tidal_push",
+			origin, origin.add(forward.scale(reach)), (float) reach, 0x3CAEFF, 14, level.getRandom().nextInt()
+		);
 		CastHits.touch(caster);
 		return true;
 	}
@@ -570,7 +709,9 @@ public final class SpellCasting {
 		}
 
 		ServerLevel level = caster.level();
-		double radius = SpellNumbers.DRAGONFALL.radius(modifiers);
+		double radius = (modifiers.awakened() ? 4.5 : SpellNumbers.DRAGONFALL.radius()) * modifiers.radiusMultiplier();
+		float impactDamage = RpgBridge.damage(caster, SpellNumbers.DRAGONFALL.damage(), modifiers.powerMultiplier())
+			* (modifiers.awakened() ? 1.3F : 1.0F);
 		// The hit lands after the cast ends, so the book's awakening credit is claimed now and paid on the hit.
 		CastHits.PendingCredit credit = CastHits.deferred(caster);
 		DragonCharge.fall(level, caster, point, () -> {
@@ -583,7 +724,7 @@ public final class SpellCasting {
 					&& Friends.isFoe(candidate)
 					&& candidate.position().distanceToSqr(point) <= radius * radius
 			)) {
-				hostile.hurt(spellSource(caster), RpgBridge.damage(caster, SpellNumbers.DRAGONFALL.damage(), modifiers.powerMultiplier()));
+				hostile.hurt(spellSource(caster), impactDamage);
 				struck = true;
 			}
 			if (struck && credit != null) {

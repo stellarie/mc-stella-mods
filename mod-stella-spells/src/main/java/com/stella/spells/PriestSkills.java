@@ -47,6 +47,8 @@ public final class PriestSkills {
 	/** Holy Light: the flat heal, and the ward an awakened overheal becomes. */
 	public static final float HOLY_LIGHT_HEAL = 6.0F;
 	public static final double HOLY_LIGHT_WARD_SHARE = 0.5;
+	public static final double HOLY_LIGHT_AWAKENED_SPLASH_RADIUS = 3.0;
+	public static final float HOLY_LIGHT_AWAKENED_SPLASH_SHARE = 0.50F;
 	/** Prayer of Mending: one heal a jump, and how long a jump waits. */
 	public static final float PRAYER_HEAL = 3.0F;
 	public static final int PRAYER_JUMPS = 4;
@@ -76,14 +78,16 @@ public final class PriestSkills {
 	public static final int FORTITUDE_TICKS = 36_000;
 	public static final int FORTITUDE_AMPLIFIER = 1;
 	public static final double FORTITUDE_RADIUS = 8.0;
-	/** Smite: the holy hit, twice against the undead, and the chain an awakened cast adds. */
+	/** Smite: the holy hit, twice against the undead, a 3-block pillar splash, and the chain an awakened cast adds. */
 	public static final float SMITE_DAMAGE = 4.0F;
 	public static final float SMITE_UNDEAD_FACTOR = 2.0F;
+	public static final double SMITE_SPLASH_RADIUS = 3.0;
 	public static final double SMITE_CHAIN_RADIUS = 8.0;
 	public static final int SMITE_CHAIN_TARGETS = 3;
-	/** Resurrection Ward: how long it waits, and what is left of the ally it saves. */
+	/** Resurrection Ward: how long it waits, what is left of the ally it saves, and brief immunity on trigger. */
 	public static final int RESURRECTION_WARD_TICKS = 6000;
 	public static final float RESURRECTION_WARD_HEALTH_SHARE = 0.30F;
+	public static final int RESURRECTION_WARD_IMMUNITY_TICKS = 40;
 	/** Consecrate: the ground, its reach, its span, and what a pulse does. */
 	public static final double CONSECRATE_RADIUS = 4.0;
 	public static final int CONSECRATE_TICKS = 600;
@@ -96,8 +100,8 @@ public final class PriestSkills {
 	static final double GUARDIAN_MAX_SHARE = 0.60;
 	public static final int GUARDIAN_ANGEL_TICKS = 600;
 
-	/** A holder's holy bonus, and the tick it lapses. Keyed by holder, cleared on death and on server stop. */
-	private record HolyBonus(float amount, int endsAt) {
+	/** A holder's holy bonus, its power multiplier, and the tick it lapses. Keyed by holder, cleared on death and on server stop. */
+	private record HolyBonus(float amount, int endsAt, double power) {
 	}
 
 	/** A blow one ally takes for another: a share of it goes to the priest. */
@@ -131,12 +135,16 @@ public final class PriestSkills {
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(PriestSkills::afterDamage);
 		ServerLivingEntityEvents.ALLOW_DEATH.register(PriestSkills::allowDeath);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> forget());
-		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> HOLY_ARMS.remove(entity.getUUID()));
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+			HOLY_ARMS.remove(entity.getUUID());
+			AWAKENED_HOLY_ARMS.remove(entity.getUUID());
+		});
 	}
 
 	/** Every table this class keeps, dropped when the server stops. */
 	static void forget() {
 		HOLY_ARMS.clear();
+		AWAKENED_HOLY_ARMS.clear();
 		GUARDIANS.clear();
 		WARDS.clear();
 		GROUNDS.clear();
@@ -182,25 +190,38 @@ public final class PriestSkills {
 		float heal = RpgBridge.skillHeal(caster, School.PRIEST, HOLY_LIGHT_HEAL, modifiers.powerMultiplier());
 		float before = ally.getHealth();
 		CastHits.heal(caster, ally, heal);
-		if (modifiers.awakened() && ally.getHealth() >= ally.getMaxHealth()) {
-			float spare = heal - (ally.getMaxHealth() - before);
-			if (spare > 0.0F) {
-				float cap = (float) (ally.getMaxHealth() * HOLY_LIGHT_WARD_SHARE);
-				SpellStatusApi.ward(ally, Math.min(spare, cap), DIVINE_SHIELD_TICKS);
+		if (modifiers.awakened()) {
+			if (ally.getHealth() >= ally.getMaxHealth()) {
+				float spare = heal - (ally.getMaxHealth() - before);
+				if (spare > 0.0F) {
+					float cap = (float) (ally.getMaxHealth() * HOLY_LIGHT_WARD_SHARE);
+					SpellStatusApi.ward(ally, Math.min(spare, cap), DIVINE_SHIELD_TICKS);
+				}
+			}
+			float splashHeal = heal * HOLY_LIGHT_AWAKENED_SPLASH_SHARE;
+			for (LivingEntity near : ally.level().getEntitiesOfClass(
+				LivingEntity.class,
+				ally.getBoundingBox().inflate(HOLY_LIGHT_AWAKENED_SPLASH_RADIUS),
+				candidate -> candidate != ally && candidate.isAlive() && SkillTargeting.isAlly(caster, candidate)
+					&& candidate.position().distanceToSqr(ally.position()) <= HOLY_LIGHT_AWAKENED_SPLASH_RADIUS * HOLY_LIGHT_AWAKENED_SPLASH_RADIUS
+			)) {
+				CastHits.heal(caster, near, splashHeal);
 			}
 		}
 		return true;
 	}
 
-	/** Prayer of Mending: heals the ally, then bounces to the most wounded ally near, a jump at a time. */
+	/** Prayer of Mending: heals the ally immediately, then bounces to the most wounded ally near, a jump at a time. */
 	static boolean applyPrayerOfMending(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		LivingEntity ally = CastContext.ally();
 		if (ally == null) {
 			return false;
 		}
+		float heal = RpgBridge.skillHeal(caster, School.PRIEST, PRAYER_HEAL, modifiers.powerMultiplier());
+		CastHits.heal(caster, ally, heal);
 		int jumps = modifiers.awakened() ? PRAYER_AWAKENED_JUMPS : PRAYER_JUMPS;
 		int now = caster.level().getServer().getTickCount();
-		PRAYERS.add(new Prayer(caster.getUUID(), ally.getUUID(), RpgBridge.skillHeal(caster, School.PRIEST, PRAYER_HEAL, modifiers.powerMultiplier()),
+		PRAYERS.add(new Prayer(caster.getUUID(), ally.getUUID(), heal,
 			jumps, now + PRAYER_JUMP_TICKS, now, modifiers.awakened()));
 		return true;
 	}
@@ -250,21 +271,27 @@ public final class PriestSkills {
 	/** Holy Arms: the caster and every ally near carry the holy bonus; an awakened one novas and mends. */
 	static boolean applyHolyArms(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		int now = caster.level().getServer().getTickCount();
-		float bonus = RpgBridge.skillHeal(caster, School.PRIEST, HOLY_ARMS_BONUS, modifiers.powerMultiplier());
-		giveHolyArms(caster, bonus, now);
+		double power = modifiers.powerMultiplier();
+		float bonus = RpgBridge.skillHeal(caster, School.PRIEST, HOLY_ARMS_BONUS, power);
+		giveHolyArms(caster, bonus, now, power, modifiers.awakened());
 		for (LivingEntity ally : SkillTargeting.alliesAround(caster, HOLY_ARMS_RADIUS)) {
-			giveHolyArms(ally, bonus, now);
+			giveHolyArms(ally, bonus, now, power, modifiers.awakened());
 		}
 		caster.level().playSound(null, caster.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.8F, 1.3F);
 		return true;
 	}
 
-	private static void giveHolyArms(final LivingEntity holder, final float bonus, final int now) {
+	private static void giveHolyArms(final LivingEntity holder, final float bonus, final int now, final double power, final boolean awakened) {
 		holder.addEffect(new MobEffectInstance(SpellStatus.HOLY_ARMS, HOLY_ARMS_TICKS, 0, false, true), holder);
-		HOLY_ARMS.put(holder.getUUID(), new HolyBonus(bonus, now + HOLY_ARMS_TICKS));
+		HOLY_ARMS.put(holder.getUUID(), new HolyBonus(bonus, now + HOLY_ARMS_TICKS, power));
+		if (awakened) {
+			AWAKENED_HOLY_ARMS.add(holder.getUUID());
+		} else {
+			AWAKENED_HOLY_ARMS.remove(holder.getUUID());
+		}
 	}
 
-	/** Blessing of Fortitude: Health Boost II on the caster and every ally near; awakened adds two more. */
+	/** Blessing of Fortitude: scaled Health Boost on the caster and every ally near; awakened adds two more. */
 	static boolean applyBlessingOfFortitude(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		bless(caster, caster, modifiers);
 		for (LivingEntity ally : SkillTargeting.alliesAround(caster, FORTITUDE_RADIUS)) {
@@ -274,32 +301,57 @@ public final class PriestSkills {
 	}
 
 	private static void bless(final ServerPlayer caster, final LivingEntity ally, final SpellModifiers.CastModifiers modifiers) {
-		ally.addEffect(new MobEffectInstance(MobEffects.HEALTH_BOOST, FORTITUDE_TICKS, FORTITUDE_AMPLIFIER), caster);
+		int amplifier = RpgBridge.scaledAmplifier(caster, FORTITUDE_AMPLIFIER);
+		ally.addEffect(new MobEffectInstance(MobEffects.HEALTH_BOOST, FORTITUDE_TICKS, amplifier), caster);
 		if (modifiers.awakened()) {
 			ally.addEffect(new MobEffectInstance(MobEffects.REGENERATION, FORTITUDE_TICKS, 0), caster);
 			ally.addEffect(new MobEffectInstance(MobEffects.STRENGTH, FORTITUDE_TICKS, 0), caster);
 		}
 	}
 
-	/** Smite: a holy hit, doubled against the undead; an awakened cast chains to undead near the mark. */
+	/** Smite: a Judgment Pillar AoE (3-block splash, 2x vs undead); an awakened cast chains pillars to nearby foes. */
 	static boolean applySmite(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null || !mayDamage(target)) {
 			return false;
 		}
-		hitHoly(caster, target, SMITE_DAMAGE, modifiers);
+		smitePillar(caster, target, modifiers);
 		if (modifiers.awakened()) {
 			List<LivingEntity> chain = new ArrayList<>(caster.level().getEntitiesOfClass(
 				LivingEntity.class,
 				target.getBoundingBox().inflate(SMITE_CHAIN_RADIUS),
-				candidate -> candidate != target && candidate.isAlive() && candidate.is(EntityTypeTags.UNDEAD)
+				candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
 					&& mayDamage(candidate) && candidate.distanceToSqr(target) <= SMITE_CHAIN_RADIUS * SMITE_CHAIN_RADIUS
 			));
 			chain.sort(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(target)));
 			for (int i = 0; i < Math.min(SMITE_CHAIN_TARGETS, chain.size()); i++) {
-				hitHoly(caster, chain.get(i), SMITE_DAMAGE, modifiers);
+				smitePillar(caster, chain.get(i), modifiers);
 			}
 		}
 		return true;
+	}
+
+	/** One Judgment Pillar: holy hit on center + 3-block holy splash around it, with pillar and shockwave visuals. */
+	private static void smitePillar(final ServerPlayer caster, final LivingEntity center, final SpellModifiers.CastModifiers modifiers) {
+		hitHoly(caster, center, SMITE_DAMAGE, modifiers);
+		for (LivingEntity splash : center.level().getEntitiesOfClass(
+			LivingEntity.class,
+			center.getBoundingBox().inflate(SMITE_SPLASH_RADIUS),
+			candidate -> candidate != center && candidate.isAlive() && Friends.isFoe(candidate)
+				&& mayDamage(candidate) && candidate.position().distanceToSqr(center.position()) <= SMITE_SPLASH_RADIUS * SMITE_SPLASH_RADIUS
+		)) {
+			hitHoly(caster, splash, SMITE_DAMAGE, modifiers);
+		}
+		if (center.level() instanceof ServerLevel level) {
+			Vec3 base = center.position();
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_PILLAR, "smite", base, base.add(0.0, 5.5, 0.0),
+				(float) SMITE_SPLASH_RADIUS, 0xF7D046, 16, level.getRandom().nextInt()
+			);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "smite", base, base,
+				(float) SMITE_SPLASH_RADIUS, 0xFFF3B0, 12, level.getRandom().nextInt()
+			);
+		}
 	}
 
 	/** One holy hit through the shared gate. */
@@ -374,6 +426,7 @@ public final class PriestSkills {
 	private static final Map<UUID, Shield> SHIELDS = new ConcurrentHashMap<>();
 	private static final java.util.Set<UUID> FULL_WARDS = ConcurrentHashMap.newKeySet();
 	private static final java.util.Set<UUID> MENDING_LINKS = ConcurrentHashMap.newKeySet();
+	private static final java.util.Set<UUID> AWAKENED_HOLY_ARMS = ConcurrentHashMap.newKeySet();
 	private static final java.util.Set<UUID> FOLLOWING_GROUNDS = ConcurrentHashMap.newKeySet();
 
 	private static void tick(final MinecraftServer server) {
@@ -400,7 +453,7 @@ public final class PriestSkills {
 				PRAYERS.remove(prayer);
 				continue;
 			}
-			LivingEntity target = findJumpTarget(server, prayer);
+			LivingEntity target = findJumpTarget(server, caster, prayer);
 			if (target == null) {
 				PRAYERS.remove(prayer);
 				continue;
@@ -413,7 +466,7 @@ public final class PriestSkills {
 	}
 
 	/** The ally the next jump reaches: a wounded ally near the last one, or none to stop on. */
-	private static @Nullable LivingEntity findJumpTarget(final MinecraftServer server, final Prayer prayer) {
+	private static @Nullable LivingEntity findJumpTarget(final MinecraftServer server, final ServerPlayer caster, final Prayer prayer) {
 		for (var level : server.getAllLevels()) {
 			var last = level.getEntity(prayer.target());
 			if (!(last instanceof LivingEntity body)) {
@@ -422,7 +475,8 @@ public final class PriestSkills {
 			List<LivingEntity> near = new ArrayList<>(level.getEntitiesOfClass(
 				LivingEntity.class,
 				body.getBoundingBox().inflate(PRAYER_RADIUS),
-				candidate -> candidate.isAlive() && candidate.getHealth() < candidate.getMaxHealth()
+				candidate -> candidate.isAlive() && SkillTargeting.isAlly(caster, candidate)
+					&& candidate.getHealth() < candidate.getMaxHealth()
 					&& candidate.position().distanceToSqr(body.position()) <= PRAYER_RADIUS * PRAYER_RADIUS
 			));
 			near.sort(Comparator.comparingDouble(LivingEntity::getHealth));
@@ -559,25 +613,26 @@ public final class PriestSkills {
 		victim.hurtServer(level, holy(attacker), hit);
 		int hits = HOLY_HITS.merge(attacker.getUUID(), 1, Integer::sum);
 		if (hits % HOLY_ARMS_NOVA_EVERY == 0 && attacker instanceof ServerPlayer priest) {
-			holyNova(priest, victim);
+			holyNova(priest, victim, bonus.power());
 		}
 	}
 
 	/** Every fifth holy hit releases a nova on the foes near the mark; an awakened Arms mends its holder. */
-	private static void holyNova(final ServerPlayer priest, final LivingEntity mark) {
+	private static void holyNova(final ServerPlayer priest, final LivingEntity mark, final double power) {
 		ServerLevel level = (ServerLevel) priest.level();
+		float novaDamage = RpgBridge.skillHeal(priest, School.PRIEST, HOLY_ARMS_NOVA_DAMAGE, power);
 		for (LivingEntity foe : level.getEntitiesOfClass(
 			LivingEntity.class,
 			mark.getBoundingBox().inflate(HOLY_ARMS_NOVA_RADIUS),
 			candidate -> candidate.isAlive() && Friends.isFoe(candidate) && mayDamage(candidate)
 				&& candidate.position().distanceToSqr(mark.position()) <= HOLY_ARMS_NOVA_RADIUS * HOLY_ARMS_NOVA_RADIUS
 		)) {
-			foe.hurtServer(level, holy(priest), RpgBridge.skillHeal(priest, School.PRIEST, HOLY_ARMS_NOVA_DAMAGE, 1.0));
+			foe.hurtServer(level, holy(priest), novaDamage);
 		}
 		// The nova is a light, and a light is drawn where it lands: one burst at the mark, seen by everyone near.
 		level.sendParticles(ParticleTypes.END_ROD, mark.getX(), mark.getY() + 1.0, mark.getZ(), 24, 0.6, 0.6, 0.6, 0.05);
-		if (MENDING_LINKS.contains(priest.getUUID())) {
-			CastHits.heal(priest, priest, RpgBridge.skillHeal(priest, School.PRIEST, HOLY_ARMS_NOVA_DAMAGE, 1.0) * HOLY_ARMS_AWAKENED_HEAL_SHARE);
+		if (AWAKENED_HOLY_ARMS.contains(priest.getUUID())) {
+			CastHits.heal(priest, priest, novaDamage * HOLY_ARMS_AWAKENED_HEAL_SHARE);
 		}
 	}
 
@@ -619,6 +674,7 @@ public final class PriestSkills {
 		entity.removeEffect(SpellStatus.RESURRECTION_WARD);
 		float health = full ? entity.getMaxHealth() : entity.getMaxHealth() * RESURRECTION_WARD_HEALTH_SHARE;
 		entity.setHealth(Math.max(1.0F, health));
+		entity.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, RESURRECTION_WARD_IMMUNITY_TICKS, 4), entity);
 		if (full) {
 			for (MobEffectInstance instance : List.copyOf(entity.getActiveEffects())) {
 				if (instance.getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL) {
@@ -677,15 +733,25 @@ public final class PriestSkills {
 		tick(server, tick);
 	}
 
-	/** Unbroken Vow: the caster's gear spends one durability per level of Vitality and Intelligence of wear. */
+	/** Unbroken Vow: the caster's gear spends one durability per level of Vitality and Intelligence of wear, plus scaled Health Boost; awakened adds Resistance I. */
 	static boolean applyUnbrokenVow(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		caster.addEffect(new MobEffectInstance(SpellStatus.UNBROKEN_VOW, UnbrokenVow.VOW_TICKS, 0), caster);
+		int healthAmp = RpgBridge.scaledAmplifier(caster, UnbrokenVow.HEALTH_BOOST_AMPLIFIER);
+		caster.addEffect(new MobEffectInstance(MobEffects.HEALTH_BOOST, UnbrokenVow.VOW_TICKS, healthAmp), caster);
+		if (modifiers.awakened()) {
+			caster.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, UnbrokenVow.VOW_TICKS, 0), caster);
+		}
 		return true;
 	}
 
-	/** Steadfast Prayer: no harmful status lands on the caster, and the caster's blows are worth a tenth. */
+	/** Steadfast Prayer: no harmful status lands on the caster for 12s; awakened shares immunity to allies within 8 blocks. */
 	static boolean applySteadfastPrayer(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		caster.addEffect(new MobEffectInstance(SpellStatus.STEADFAST_PRAYER, SteadfastPrayer.PRAYER_TICKS, 0), caster);
+		if (modifiers.awakened()) {
+			for (LivingEntity ally : SkillTargeting.alliesAround(caster, SteadfastPrayer.AWAKENED_RADIUS)) {
+				ally.addEffect(new MobEffectInstance(SpellStatus.STEADFAST_PRAYER, SteadfastPrayer.PRAYER_TICKS, 0), caster);
+			}
+		}
 		return true;
 	}
 }

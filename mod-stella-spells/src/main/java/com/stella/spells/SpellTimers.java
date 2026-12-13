@@ -170,7 +170,7 @@ public final class SpellTimers {
 			double reach = zone.radius() * zone.radius();
 			for (ServerPlayer player : level.players()) {
 				if (player.isAlive() && player.position().distanceToSqr(zone.center()) <= reach) {
-					boolean touched = player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, MoreSpells.SANCTUARY_REGEN_TICKS, 0), caster);
+					boolean touched = CastHits.heal(caster, player, RpgBridge.heal(caster, MoreSpells.SANCTUARY_ALLY_HEAL, zone.power()));
 					if (touched && zone.credit() != null) {
 						zone.credit().fire(server);
 					}
