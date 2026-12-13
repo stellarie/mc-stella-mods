@@ -835,6 +835,13 @@ public final class SpellVisuals {
 		final ServerLevel level, final ServerPlayer caster, final Identifier spell, final int elementColor,
 		final Vec3 center, final double radius
 	) {
+		int durationTicks = switch (spell.getPath()) {
+			case "chainstorm", "void_well", "plague_cloud", "sanctuary", "consecrate" -> 60;
+			default -> 40;
+		};
+		MagicCirclePayload.sendToNearby(
+			level, spell.getPath(), center, (float) radius, elementColor, durationTicks, MagicCirclePayload.NO_ANCHOR
+		);
 		DustParticleOptions dust = new DustParticleOptions(elementColor, 1.0F);
 		for (int i = 0; i < RING_POINTS; i++) {
 			double angle = 2.0 * Math.PI * i / RING_POINTS;
