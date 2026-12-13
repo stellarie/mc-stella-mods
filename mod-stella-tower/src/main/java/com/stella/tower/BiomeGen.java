@@ -163,31 +163,17 @@ final class BiomeGen {
 		w.prepare();
 		if (features) {
 			if (biome.openRoof()) {
-				// A larger floor may take a layout; it is laid first, then the cover, then the biome's own features grow round both.
-				w.layout = BiomeLayout.of(seed, floor, biome, size);
-				if (!BiomeLayouts.place(w)) {
-					return null;
+				// Composed silhouette + aesthetic interior replaces chaotic random cover towers and prop scatter.
+				TowerComposedInterior.compose(w);
+			} else {
+				switch (biome) {
+					case BASALT_DELTAS -> w.basalt();
+					case AMETHYST_CAVE -> w.cave();
+					case SUNKEN_CATACOMBS -> w.catacombs();
+					case GREAT_HALL -> w.hall();
+					default -> {
+					}
 				}
-				// The cover is set down before the features, so they grow round it. A draw too crowded for it is drawn again.
-				BiomeCover.place(w);
-				if (w.cover.size() < w.n(BiomeCover.LEAST)) {
-					return null;
-				}
-			}
-			switch (biome) {
-				case RAINY_FOREST -> w.rainyForest();
-				case DESTROYED_VILLAGE -> w.village();
-				case DESTROYED_CASTLE -> w.castle();
-				case ADVENTURERS_GRAVEYARD -> w.graveyard();
-				case SCORCHED_BATTLEFIELD -> w.battlefield();
-				case JUNGLE -> w.jungle();
-				case MISTBOUND_MARSH -> w.marsh();
-				case BASALT_DELTAS -> w.basalt();
-				case ETERNAL_SNOWSTORM -> w.snow();
-				case DESERT_STORM -> w.desert();
-				case AMETHYST_CAVE -> w.cave();
-				case SUNKEN_CATACOMBS -> w.catacombs();
-				case GREAT_HALL -> w.hall();
 			}
 			if (biome.openRoof() && w.rise() < MIN_RISE) {
 				// A draw with no hill left to climb is drawn again.
@@ -197,7 +183,9 @@ final class BiomeGen {
 		w.finishHub();
 		w.nooks();
 		w.clearSpine();
-		w.props();
+		if (!features || !biome.openRoof()) {
+			w.props();
+		}
 		TowerPlan first = w.assemble(attempt, w.draft());
 		TowerVolume volume = TowerVolume.of(first);
 		if (!volume.reaches(first)) {

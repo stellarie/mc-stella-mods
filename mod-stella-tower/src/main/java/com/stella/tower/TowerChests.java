@@ -74,7 +74,7 @@ public final class TowerChests {
 		SCROLLS(1400),
 		RETURN_SCROLL(600),
 		ENCHANTED_BOOK(900),
-		SPELLBOOK(500),
+		SPELLBOOK(800),
 		EMERALD(1100),
 		MISC(700),
 		DIAMOND(400),
@@ -82,7 +82,7 @@ public final class TowerChests {
 		DIAMOND_GEAR(80),
 		NETHERITE_GEAR(5),
 		/** The weight no other category takes. */
-		NOTHING(TOTAL_WEIGHT - 9005);
+		NOTHING(TOTAL_WEIGHT - 9305);
 
 		public final int weight;
 
