@@ -44,6 +44,11 @@ public final class TomeOfKnowledge extends Item {
 		builder -> builder.persistent(Codec.INT).copyOnDeath()
 	);
 
+	public static final AttachmentType<Boolean> REFUNDED_V1 = AttachmentRegistry.create(
+		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "tome_refunded_v1"),
+		builder -> builder.persistent(Codec.BOOL).copyOnDeath()
+	);
+
 	public TomeOfKnowledge(final Properties properties) {
 		super(properties);
 	}
@@ -57,12 +62,19 @@ public final class TomeOfKnowledge extends Item {
 			return;
 		}
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			int lastMilestone = player.getAttachedOrElse(MILESTONE, 0);
+			if (lastMilestone > 0 && !player.getAttachedOrElse(REFUNDED_V1, false)) {
+				player.setAttached(REFUNDED_V1, true);
+				giveOrDrop(player, new ItemStack(Spellbooks.TOME_OF_KNOWLEDGE, 1));
+				player.sendSystemMessage(
+					Component.literal("✦ Refunded 1 Tome of Knowledge!").withStyle(ChatFormatting.GOLD)
+				);
+			}
 			int level = player.experienceLevel;
 			if (level < LEVELS_PER_TOME) {
 				continue;
 			}
 			int milestone = level / LEVELS_PER_TOME;
-			int lastMilestone = player.getAttachedOrElse(MILESTONE, 0);
 			if (milestone <= lastMilestone) {
 				continue;
 			}
@@ -124,6 +136,7 @@ public final class TomeOfKnowledge extends Item {
 			reward.set(Awakening.AWAKENED, Unit.INSTANCE);
 			reward.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 		}
+		Component rewardName = reward.getHoverName().copy();
 		giveOrDrop(serverPlayer, reward);
 		if (jackpot) {
 			ServerLevel serverLevel = serverPlayer.level();
@@ -145,7 +158,7 @@ public final class TomeOfKnowledge extends Item {
 			serverPlayer.sendSystemMessage(
 				Component.literal("✦ Astral Jackpot! The Tome revealed an Awakened ")
 					.withStyle(ChatFormatting.GOLD)
-					.append(reward.getHoverName().copy().withStyle(ChatFormatting.LIGHT_PURPLE))
+					.append(rewardName.copy().withStyle(ChatFormatting.LIGHT_PURPLE))
 					.append(Component.literal("!").withStyle(ChatFormatting.GOLD))
 			);
 		} else {
@@ -156,7 +169,7 @@ public final class TomeOfKnowledge extends Item {
 			serverPlayer.sendSystemMessage(
 				Component.literal("The Tome of Knowledge reveals: ")
 					.withStyle(ChatFormatting.AQUA)
-					.append(reward.getHoverName().copy().withStyle(ChatFormatting.GOLD))
+					.append(rewardName.copy().withStyle(ChatFormatting.GOLD))
 			);
 		}
 		return InteractionResult.SUCCESS;
