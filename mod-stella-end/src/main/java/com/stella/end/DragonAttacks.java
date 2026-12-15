@@ -286,7 +286,12 @@ final class DragonAttacks {
 		state.path.clear();
 		state.nextShotAt = now;
 		switch (state.current) {
-			case SWOOP -> beginSwoop(state, committed, direction, now);
+			case SWOOP -> {
+				beginSwoop(state, committed, direction, now);
+				float yawDeg = (float) Math.toDegrees(Math.atan2(direction.x, direction.z));
+				BossTelegraphPayload.sendSlashToNearby(
+					end, committed.x, committed.y, committed.z, (float) (STRIKE_HALF * 1.4), 18.0F, yawDeg, 18, 0xB048FF);
+			}
 			case DIVE -> beginDive(state, committed);
 			default -> {
 			}
@@ -457,6 +462,7 @@ final class DragonAttacks {
 			}
 		}
 		state.dives.add(new DragonState.Dive(now, impact, pushed, charges));
+		BossTelegraphPayload.sendShockwaveToNearby(end, impact.x, Rooftop.DECK_Y + 1.0, impact.z, (float) DragonRules.DIVE_RADIUS, 20, 0x9933FF);
 		BehaviorLog.info("[END] dragon dive landed at={} pushed={} charges={}", impact, pushed.size(), charges.size());
 	}
 }

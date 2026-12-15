@@ -30,6 +30,12 @@ public final class BossTelegraphRenderer {
 		StellaEnd.MOD_ID, "textures/effect/telegraph/void_circle.png");
 	private static final Identifier TEX_CORRIDOR = Identifier.fromNamespaceAndPath(
 		StellaEnd.MOD_ID, "textures/effect/telegraph/void_corridor.png");
+	private static final Identifier TEX_PILLAR = Identifier.fromNamespaceAndPath(
+		StellaEnd.MOD_ID, "textures/effect/telegraph/pillar.png");
+	private static final Identifier TEX_SHOCKWAVE = Identifier.fromNamespaceAndPath(
+		StellaEnd.MOD_ID, "textures/effect/telegraph/shockwave.png");
+	private static final Identifier TEX_SLASH = Identifier.fromNamespaceAndPath(
+		StellaEnd.MOD_ID, "textures/effect/telegraph/slash.png");
 
 	private static final List<ActiveTelegraph> ACTIVE = new CopyOnWriteArrayList<>();
 
@@ -86,10 +92,17 @@ public final class BossTelegraphRenderer {
 				continue;
 			}
 			Vec3 rel = new Vec3(p.x(), p.y(), p.z()).subtract(camera.pos);
-			if (p.shape() == BossTelegraphPayload.SHAPE_CORRIDOR) {
-				renderCorridor(poseStack, collector, rel, p.radiusOrHalfWidth(), p.length(), p.yawDeg(), p.color(), progress, alpha);
-			} else {
-				renderCircle(poseStack, collector, rel, p.radiusOrHalfWidth(), p.color(), age, progress, alpha);
+			switch (p.shape()) {
+				case BossTelegraphPayload.SHAPE_CORRIDOR -> renderCorridor(
+					poseStack, collector, rel, p.radiusOrHalfWidth(), p.length(), p.yawDeg(), p.color(), progress, alpha);
+				case BossTelegraphPayload.SHAPE_PILLAR -> renderPillar(
+					poseStack, collector, rel, p.radiusOrHalfWidth(), p.length(), p.color(), age, progress, alpha);
+				case BossTelegraphPayload.SHAPE_SHOCKWAVE -> renderShockwave(
+					poseStack, collector, rel, p.radiusOrHalfWidth(), p.color(), age, progress, alpha);
+				case BossTelegraphPayload.SHAPE_SLASH -> renderSlash(
+					poseStack, collector, rel, p.radiusOrHalfWidth(), p.length(), p.yawDeg(), p.color(), progress, alpha);
+				default -> renderCircle(
+					poseStack, collector, rel, p.radiusOrHalfWidth(), p.color(), age, progress, alpha);
 			}
 		}
 	}
@@ -191,6 +204,167 @@ public final class BossTelegraphRenderer {
 		}
 
 		poseStack.popPose();
+	}
+
+	private static void renderPillar(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Vec3 rel,
+		final float radius,
+		final float height,
+		final int rgb,
+		final float age,
+		final float progress,
+		final float alpha
+	) {
+		float h = Math.max(2.0F, height);
+		float scale = 0.85F + 0.25F * Mth.sin(progress * Mth.PI);
+		float halfW = radius * scale;
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+		int a = Mth.clamp((int) (0.90F * alpha * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		poseStack.last().pose().rotateY((float) Math.toRadians(age * 2.4F));
+		for (int i = 0; i < 3; i++) {
+			poseStack.pushPose();
+			poseStack.last().pose().rotateY((float) Math.toRadians(i * 60.0F));
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_PILLAR),
+				(pose, consumer) -> emitDoubleSidedVerticalQuad(pose, consumer, -halfW, halfW, 0.0F, h, r, g, b, a)
+			);
+			poseStack.popPose();
+		}
+		poseStack.popPose();
+	}
+
+	private static void renderShockwave(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Vec3 rel,
+		final float maxRadius,
+		final int rgb,
+		final float age,
+		final float progress,
+		final float alpha
+	) {
+		float eased = 1.0F - (1.0F - progress) * (1.0F - progress);
+		float radius = Math.max(0.25F, maxRadius * (0.20F + 0.80F * eased));
+		float fade = (1.0F - progress * 0.75F) * alpha;
+		int a = Mth.clamp((int) (0.95F * fade * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y + BASE_Y_OFFSET + 0.08, rel.z);
+		poseStack.last().pose().rotateY((float) Math.toRadians(age * 1.8F));
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_SHOCKWAVE),
+			(pose, consumer) -> emitDoubleSidedQuad(pose, consumer, -radius, radius, -radius, radius, r, g, b, a)
+		);
+		int echoA = Mth.clamp((int) (0.55F * fade * 255.0F), 0, 255);
+		if (echoA > 0) {
+			float echoRadius = radius * 0.78F;
+			poseStack.translate(0.0, 0.35 * eased, 0.0);
+			poseStack.last().pose().rotateY((float) Math.toRadians(-age * 2.6F));
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_SHOCKWAVE),
+				(pose, consumer) -> emitDoubleSidedQuad(pose, consumer, -echoRadius, echoRadius, -echoRadius, echoRadius, r, g, b, echoA)
+			);
+		}
+		poseStack.popPose();
+	}
+
+	private static void renderSlash(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Vec3 rel,
+		final float radius,
+		final float tiltDeg,
+		final float yawDeg,
+		final int rgb,
+		final float progress,
+		final float alpha
+	) {
+		float eased = 1.0F - (1.0F - progress) * (1.0F - progress);
+		float half = Math.max(0.5F, radius * (0.65F + 0.45F * eased));
+		float fade = (1.0F - progress * 0.80F) * alpha;
+		int a = Mth.clamp((int) (0.95F * fade * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		poseStack.last().pose().rotateY((float) Math.toRadians(yawDeg));
+		if (tiltDeg != 0.0F) {
+			poseStack.last().pose().rotateZ((float) Math.toRadians(tiltDeg));
+		}
+		poseStack.translate(0.0, 0.0, radius * 0.35F * eased);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_SLASH),
+			(pose, consumer) -> emitDoubleSidedQuad(pose, consumer, -half, half, -half, half, r, g, b, a)
+		);
+		poseStack.popPose();
+	}
+
+	private static void emitDoubleSidedQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minX, final float maxX,
+		final float minZ, final float maxZ,
+		final int r, final int g, final int b, final int a
+	) {
+		emitQuad(pose, consumer, minX, maxX, minZ, maxZ, r, g, b, a);
+		consumer.addVertex(pose, maxX, 0.0F, minZ).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, -1.0F, 0.0F);
+		consumer.addVertex(pose, maxX, 0.0F, maxZ).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, -1.0F, 0.0F);
+		consumer.addVertex(pose, minX, 0.0F, maxZ).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, -1.0F, 0.0F);
+		consumer.addVertex(pose, minX, 0.0F, minZ).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, -1.0F, 0.0F);
+	}
+
+	private static void emitDoubleSidedVerticalQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minX, final float maxX,
+		final float minY, final float maxY,
+		final int r, final int g, final int b, final int a
+	) {
+		consumer.addVertex(pose, minX, maxY, 0.0F).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, minX, minY, 0.0F).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, maxX, minY, 0.0F).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, maxX, maxY, 0.0F).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+
+		consumer.addVertex(pose, maxX, maxY, 0.0F).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, -1.0F);
+		consumer.addVertex(pose, maxX, minY, 0.0F).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, -1.0F);
+		consumer.addVertex(pose, minX, minY, 0.0F).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, -1.0F);
+		consumer.addVertex(pose, minX, maxY, 0.0F).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, -1.0F);
 	}
 
 	private static void emitQuad(

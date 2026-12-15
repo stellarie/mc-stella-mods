@@ -178,6 +178,14 @@ public final class KnightSlashGoal extends Goal {
 		List<UUID> struck = this.strike(level);
 		level.playSound(null, this.mob.getX(), this.mob.getY(), this.mob.getZ(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.HOSTILE, 1.5F, 0.6F);
 		level.sendParticles(ParticleTypes.SWEEP_ATTACK, this.mob.getX() + this.aim.x * 1.5, this.mob.getY() + this.mob.getBbHeight() * 0.5, this.mob.getZ() + this.aim.z * 1.5, 1, 0.0, 0.0, 0.0, 0.0);
+		float yawDeg = (float) Math.toDegrees(Math.atan2(this.aim.x, this.aim.z));
+		double slashY = this.mob.getY() + this.mob.getBbHeight() * 0.55;
+		BossTelegraphPayload.sendSlashToNearby(
+			level, this.mob.getX() + this.aim.x * 1.5, slashY, this.mob.getZ() + this.aim.z * 1.5, 4.2F, 28.0F, yawDeg, 12, 0xB84DFF);
+		if (this.activePattern == Pattern.CROSS) {
+			BossTelegraphPayload.sendSlashToNearby(
+				level, this.mob.getX() + this.aim.x * 2.5, slashY, this.mob.getZ() + this.aim.z * 2.5, 4.2F, -28.0F, yawDeg, 12, 0xD080FF);
+		}
 		this.slashes.add(new Slash(clock, this.began, released, this.activePattern, this.aim, List.copyOf(lit), List.copyOf(struck)));
 		if (this.slashes.size() > KEPT) {
 			this.slashes.remove(0);

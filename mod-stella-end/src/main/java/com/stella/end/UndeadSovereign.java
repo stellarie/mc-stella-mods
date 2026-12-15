@@ -462,6 +462,8 @@ public final class UndeadSovereign {
 			fireBurst(end, sovereign, new Vec3(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), Math.cos(pitch) * Math.sin(yaw)), charges);
 		}
 		keep(BURSTS, new Burst(now, List.copyOf(charges)));
+		BossTelegraphPayload.sendShockwaveToNearby(end, sovereign.getX(), sovereign.getY(), sovereign.getZ(), 6.5F, 16, 0x9B3BFF);
+		BossTelegraphPayload.sendPillarToNearby(end, sovereign.getX(), sovereign.getY(), sovereign.getZ(), 2.4F, 10.0F, 18, 0xC070FF);
 		BehaviorLog.info("[END] sovereign burst charges={}", charges.size());
 		return true;
 	}
@@ -513,6 +515,9 @@ public final class UndeadSovereign {
 		List<Vec3> marks = new ArrayList<>();
 		for (RainMark mark : PENDING_RAIN_MARKS) {
 			marks.add(mark.ground());
+			Vec3 g = mark.ground();
+			float pillarHeight = (float) Math.max(8.0, mark.dropFrom().y - g.y);
+			BossTelegraphPayload.sendPillarToNearby(end, g.x, g.y, g.z, 1.4F, pillarHeight, 16, 0xA855FF);
 			var charge = SoulCharges.fire(end, sovereign, mark.dropFrom(), new Vec3(0.0, -1.0, 0.0), SoulCharges.SOVEREIGN_FACTOR);
 			if (charge != null) {
 				charges.add(charge.getUUID());
