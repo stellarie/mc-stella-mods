@@ -84,6 +84,7 @@ public final class StaffBolt {
 		}
 		SpellBolt.fly(level, player, net.minecraft.resources.Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "staff_bolt"),
 			net.minecraft.world.item.Items.SOUL_LANTERN, ParticleTypes.SOUL_FIRE_FLAME, from, end);
+		SpellSounds.playTravel(level, from, "staff_bolt");
 		if (hit == null || !(hit.getEntity() instanceof LivingEntity target)) {
 			return null;
 		}

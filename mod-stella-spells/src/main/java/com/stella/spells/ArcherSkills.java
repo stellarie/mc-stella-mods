@@ -748,6 +748,9 @@ public final class ArcherSkills {
 		} finally {
 			SHARP_SHOOTING.remove();
 		}
+		if (!crossed.isEmpty()) {
+			SpellSounds.playImpact((ServerLevel) caster.level(), crossed.get(0).getBoundingBox().getCenter(), "piercing_shot");
+		}
 		return !crossed.isEmpty();
 	}
 
@@ -995,7 +998,7 @@ public final class ArcherSkills {
 				shower.loosed++;
 			}
 			((ServerLevel) caster.level()).playSound(null, caster.getX(), caster.getY() + SHOWER_SHOULDER, caster.getZ(),
-				SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.7F, isAwakenedFinisher ? 1.25F : 0.9F + volleyIndex * 0.1F);
+				SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.28F, isAwakenedFinisher ? 1.25F : 0.9F + volleyIndex * 0.1F);
 			shower.volleysFired++;
 		}
 	}
@@ -1094,6 +1097,7 @@ public final class ArcherSkills {
 		}
 		trail(caster, "rapid_fire", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrows[0]));
 		ServerLevel level = (ServerLevel) caster.level();
+		SpellSounds.playImpact(level, target.getBoundingBox().getCenter(), "rapid_fire");
 		List<Mob> bouncePool = new ArrayList<>();
 		for (Mob near : foesAroundPoint(caster, target.position(), RICOCHET_RANGE)) {
 			if (near != target) {
@@ -1318,6 +1322,7 @@ public final class ArcherSkills {
 			vfxCenter, vfxCenter,
 			(float) GALE_SHOT_CONE_RANGE, 0xB8E8FF, 12, level.getRandom().nextInt()
 		);
+		SpellSounds.playImpact(level, vfxCenter, "arrow_repel");
 		int affected = 0;
 		if (target != null) {
 			hit(caster, target, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
@@ -1428,8 +1433,15 @@ public final class ArcherSkills {
 				return false;
 			}
 			String volleyKey = ((AttachmentTarget) arrow).getAttached(SHOWER_VOLLEY);
-			if (volleyKey != null && !VOLLEY_HITS.computeIfAbsent(volleyKey, k -> ConcurrentHashMap.newKeySet()).add(victim.getUUID())) {
-				return false;
+			if (volleyKey != null) {
+				java.util.Set<UUID> hits = VOLLEY_HITS.computeIfAbsent(volleyKey, k -> ConcurrentHashMap.newKeySet());
+				boolean firstHit = hits.isEmpty();
+				if (!hits.add(victim.getUUID())) {
+					return false;
+				}
+				if (firstHit && victim.level() instanceof ServerLevel level) {
+					SpellSounds.playImpact(level, victim.getBoundingBox().getCenter(), "arrow_rain");
+				}
 			}
 			return true;
 		}

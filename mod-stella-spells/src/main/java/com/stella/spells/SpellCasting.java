@@ -339,6 +339,7 @@ public final class SpellCasting {
 		float fireSeconds = numbers.extraTicks(modifiers) / 20.0f;
 		target.hurt(spellSource(caster), damage);
 		target.igniteForSeconds(fireSeconds);
+		SpellSounds.playImpact(caster.level(), target.getBoundingBox().getCenter(), "spark_shot");
 		if (modifiers.awakened()) {
 			double forkRadius = 5.0 * modifiers.radiusMultiplier();
 			List<Mob> nearby = new ArrayList<>(caster.level().getEntitiesOfClass(
@@ -385,6 +386,7 @@ public final class SpellCasting {
 			level, SpellEffectPayload.KIND_SHOCKWAVE, "frostbind",
 			center, center, (float) radius, 0x74D7FF, 14, level.getRandom().nextInt()
 		);
+		SpellSounds.playImpact(level, center, "frostbind");
 		return true;
 	}
 
@@ -475,6 +477,7 @@ public final class SpellCasting {
 			level, SpellEffectPayload.KIND_SHOCKWAVE, "wither_seal",
 			center, center, (float) radius, 0x5A3A6E, 14, level.getRandom().nextInt()
 		);
+		SpellSounds.playImpact(level, center, "wither_seal");
 		return true;
 	}
 
@@ -564,6 +567,7 @@ public final class SpellCasting {
 				originCenter, chained.getBoundingBox().getCenter(),
 				SpellVisuals.PALETTE_IVORY, SpellVisuals.PALETTE_VIOLET, 1, caster.level().getRandom());
 		}
+		SpellSounds.playImpact(caster.level(), originCenter, "static_lash");
 		return true;
 	}
 
@@ -573,6 +577,7 @@ public final class SpellCasting {
 		if (point == null || !SpellStorms.start(caster, point, modifiers)) {
 			return false;
 		}
+		SpellSounds.playImpact(caster.level(), point, "chainstorm");
 		if (modifiers.awakened()) {
 			ServerLevel level = caster.level();
 			double radius = SpellNumbers.CHAINSTORM.radius(modifiers);
@@ -618,6 +623,7 @@ public final class SpellCasting {
 			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), SpellNumbers.SLOWNESS_ROOT_AMPLIFIER), caster);
 			MoreSpells.hurt(caster, hostile, detonation);
 		}
+		SpellSounds.playImpact(caster.level(), point, "time_lock");
 		return true;
 	}
 
@@ -647,6 +653,7 @@ public final class SpellCasting {
 				MoreSpells.hurt(caster, hostile, implosion);
 			}
 		}
+		SpellSounds.playImpact(caster.level(), point, "void_well");
 		return true;
 	}
 
@@ -736,6 +743,7 @@ public final class SpellCasting {
 		CastHits.PendingCredit credit = CastHits.deferred(caster);
 		DragonCharge.fall(level, caster, point, () -> {
 			SpellVisuals.dragonfallImpact(level, caster, point, radius);
+			SpellSounds.playImpact(level, point, "dragonfall");
 			boolean struck = false;
 			for (Mob hostile : level.getEntitiesOfClass(
 				Mob.class,

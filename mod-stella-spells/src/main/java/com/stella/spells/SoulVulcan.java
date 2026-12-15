@@ -11,8 +11,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -74,23 +72,27 @@ final class SoulVulcan {
 		final UUID casterId;
 		final LivingEntity target;
 		final double power;
+		final int launchTick;
 		final int impactTick;
 		final CastHits.PendingCredit credit;
 		final Map<UUID, Integer> hitCounts;
+		final boolean waveStart;
 		final boolean waveFinisher;
 
 		ScheduledImpact(
 			final ServerLevel level, final UUID casterId, final LivingEntity target,
-			final double power, final int impactTick, final CastHits.PendingCredit credit,
-			final Map<UUID, Integer> hitCounts, final boolean waveFinisher
+			final double power, final int launchTick, final int impactTick, final CastHits.PendingCredit credit,
+			final Map<UUID, Integer> hitCounts, final boolean waveStart, final boolean waveFinisher
 		) {
 			this.level = level;
 			this.casterId = casterId;
 			this.target = target;
 			this.power = power;
+			this.launchTick = launchTick;
 			this.impactTick = impactTick;
 			this.credit = credit;
 			this.hitCounts = hitCounts;
+			this.waveStart = waveStart;
 			this.waveFinisher = waveFinisher;
 		}
 	}
@@ -174,11 +176,15 @@ final class SoulVulcan {
 		SpellEffectPayload.sendToNearby(
 			level, KIND_SOUL_ORB, "soul_vulcan", origin, impactPoint, 1.0F, SOUL_COLOR, flightTicks, seed
 		);
+		boolean waveStart = idx % SOULS_PER_WAVE == 0;
+		if (waveStart) {
+			SpellSounds.playTravel(level, origin, "soul_ascent");
+		}
 		boolean waveFinisher = (idx + 1) % SOULS_PER_WAVE == 0;
 		if (chosen != null) {
 			IMPACTS.add(new ScheduledImpact(
-				level, barrage.casterId, chosen, barrage.power, now + flightTicks, barrage.credit,
-				barrage.hitCounts, waveFinisher
+				level, barrage.casterId, chosen, barrage.power, now, now + flightTicks, barrage.credit,
+				barrage.hitCounts, waveStart, waveFinisher
 			));
 		}
 	}
@@ -212,6 +218,9 @@ final class SoulVulcan {
 				IMPACTS.remove(impact);
 				continue;
 			}
+			if (impact.waveStart && now == impact.launchTick + 10 && impact.target != null && impact.target.isAlive()) {
+				SpellSounds.playTravel(impact.level, impact.target.getBoundingBox().getCenter(), "soul_dive");
+			}
 			if (now < impact.impactTick) {
 				continue;
 			}
@@ -229,6 +238,9 @@ final class SoulVulcan {
 			if (victim.hurtServer(impact.level, SpellCasting.spellSource(caster), damage) && impact.credit != null) {
 				impact.credit.fire(server);
 			}
+			if (impact.waveStart) {
+				SpellSounds.playImpact(impact.level, victim.getBoundingBox().getCenter(), "soul_vulcan");
+			}
 			if (impact.waveFinisher && victim.isAlive()) {
 				victim.addEffect(new MobEffectInstance(MobEffects.GLOWING, FINISHER_DEBUFF_TICKS, 0));
 				victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, FINISHER_DEBUFF_TICKS, 0));
@@ -237,10 +249,7 @@ final class SoulVulcan {
 					impact.level, SpellEffectPayload.KIND_SHOCKWAVE, "soul_vulcan",
 					pos, pos, 2.2F, FINISHER_COLOR, 12, victim.getId() ^ now
 				);
-				impact.level.playSound(
-					null, victim.getX(), victim.getY(), victim.getZ(),
-					SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.75F, 1.35F
-				);
+				SpellSounds.playImpact(impact.level, pos, "soul_vulcan_finisher");
 			}
 		}
 	}

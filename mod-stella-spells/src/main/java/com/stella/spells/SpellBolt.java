@@ -113,6 +113,21 @@ final class SpellBolt {
 		body.setPos(from.x, from.y, from.z);
 		FLYING.add(new Flying(level, caster, spell, body, trail, from, delta, ticks));
 		level.addFreshEntity(body);
+		if ("arcane_bolt".equals(travelKind(spell))) {
+			SpellSounds.playTravel(level, from, "arcane_bolt");
+		}
+	}
+
+	private static String travelKind(final Identifier spell) {
+		if (spell == null) {
+			return "arcane_bolt";
+		}
+		return switch (spell.getPath()) {
+			case "spark_shot", "ember_brand", "flame_ring", "dragonfall" -> "fire_bolt";
+			case "ice_lance", "frostbind", "frost_nova" -> "ice_bolt";
+			case "staff_bolt" -> null;
+			default -> "arcane_bolt";
+		};
 	}
 
 	private static Transformation shift(final Vec3 offset) {
@@ -157,6 +172,12 @@ final class SpellBolt {
 			double fraction = before + (now - before) * i / points;
 			SpellVisuals.particle(flying.level, flying.caster, flying.spell, flying.trail,
 				flying.from.add(flying.delta.scale(fraction)), 1, 0.03, 0.0);
+		}
+		if (flying.age % 6 == 1) {
+			String kind = travelKind(flying.spell);
+			if ("fire_bolt".equals(kind) || "ice_bolt".equals(kind)) {
+				SpellSounds.playTravel(flying.level, flying.from.add(flying.delta.scale(now)), kind);
+			}
 		}
 	}
 }
