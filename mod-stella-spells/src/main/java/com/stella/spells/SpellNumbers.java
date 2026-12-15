@@ -105,7 +105,7 @@ public record SpellNumbers(
 	public static final SpellNumbers BULWARK_HYMN = builder("bulwark_hymn").radius(8.0).duration(BUFF_TICKS, Scale.FIXED).amplifier(1).build();
 	public static final SpellNumbers TAILWIND = builder("tailwind").radius(8.0).duration(BUFF_TICKS, Scale.FIXED).amplifier(1).build();
 	public static final SpellNumbers BATTLE_HYMN = builder("battle_hymn").radius(8.0).duration(BUFF_TICKS, Scale.FIXED).build();
-	public static final SpellNumbers SUMMON_SKELETON = builder("summon_skeleton").build();
+	public static final SpellNumbers SUMMON_SKELETON = builder("summon_skeleton").duration(SummonSkeleton.DURATION_TICKS, Scale.FIXED).build();
 	/** Memorize: its targets are the fully charged staff attacks it lasts for. */
 	public static final SpellNumbers MEMORIZE = builder("memorize").targets(10).build();
 	/** Soul Vulcan: a minute, the cast does not stretch it; its targets are the extra bolts per staff attack. */
@@ -171,7 +171,7 @@ public record SpellNumbers(
 	/** Vultures Eye: the half hour of the buff; the bonus per block and its caps are {@link ArcherSkills} constants. */
 	public static final SpellNumbers VULTURES_EYE = builder("vultures_eye").duration(ArcherSkills.VULTURES_EYE_TICKS, Scale.FIXED).build();
 	/** Summon Wolf has no flat number: the wolf takes its health from the caster stats. */
-	public static final SpellNumbers SUMMON_WOLF = builder("summon_wolf").build();
+	public static final SpellNumbers SUMMON_WOLF = builder("summon_wolf").duration(SummonWolf.DURATION_TICKS, Scale.FIXED).build();
 	public static final SpellNumbers EAGLE_EYE = builder("eagle_eye").duration(ArcherSkills.EAGLE_EYE_TICKS, Scale.FIXED).build();
 	/** Elemental Quiver's own number is the half hour it lasts, and its amplifier the awakened mark. */
 	public static final SpellNumbers ELEMENTAL_QUIVER = builder("elemental_quiver")

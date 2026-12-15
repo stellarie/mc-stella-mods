@@ -1,5 +1,6 @@
 package com.stella.spells;
 
+import com.mojang.serialization.Codec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -45,13 +46,19 @@ public final class SummonWolf {
 	public static final Identifier ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summon_wolf");
 	/** Thirty seconds of rest between summons. */
 	public static final int COOLDOWN_TICKS = 600;
+	/** Five minutes of active life per summoned wolf. */
+	public static final int DURATION_TICKS = 6000;
+	/** Persistent entity tag marking post-rebalance wolves; legacy wolves without it are discarded on tick. */
+	public static final String WOLF_V2_TAG = Spellbooks.MOD_ID + ".wolf_v2";
 	/** A tamed wolf health, and what each point of the caster six stats adds to it. */
 	public static final double BASE_HEALTH = 32.0;
 	public static final double HEALTH_PER_STAT = 0.25;
-	/** A tamed wolf bite damage, scaled with the caster DEX and total RPG stats. */
-	public static final double BASE_ATTACK_DAMAGE = 4.0;
-	public static final double DAMAGE_PER_DEX = 0.15;
-	public static final double DAMAGE_PER_STAT = 0.04;
+	/** A tamed wolf bite damage, scaled with both caster ATK and MATK plus DEX and total RPG stats. */
+	public static final double BASE_ATTACK_DAMAGE = 8.0;
+	public static final double DAMAGE_PER_ATK = 0.65;
+	public static final double DAMAGE_PER_MATK = 0.65;
+	public static final double DAMAGE_PER_DEX = 0.25;
+	public static final double DAMAGE_PER_STAT = 0.06;
 	/** Multi-summon caps: 4 normal, 6 awakened. */
 	public static final int MAX_WOLVES = 4;
 	public static final int MAX_WOLVES_AWAKENED = 6;
@@ -71,6 +78,11 @@ public final class SummonWolf {
 	public static final AttachmentType<UUID> BOND = AttachmentRegistry.create(
 		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summon_wolf_bond"),
 		builder -> builder.persistent(UUIDUtil.CODEC).copyOnDeath()
+	);
+	/** Persistent remaining lifetime in ticks for a summoned wolf. */
+	public static final AttachmentType<Integer> REMAINING_TICKS = AttachmentRegistry.create(
+		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summon_wolf_remaining_ticks"),
+		builder -> builder.persistent(Codec.INT)
 	);
 	/** Each master's active wolves, by master id. */
 	private static final Map<UUID, List<UUID>> SUMMONED = new ConcurrentHashMap<>();
@@ -135,7 +147,7 @@ public final class SummonWolf {
 		}
 	}
 
-	private static void untrackWolf(final UUID masterId, final UUID wolfId) {
+	static void untrackWolf(final UUID masterId, final UUID wolfId) {
 		List<UUID> list = SUMMONED.get(masterId);
 		if (list != null) {
 			list.remove(wolfId);
@@ -167,6 +179,8 @@ public final class SummonWolf {
 		wolf.addTag(SummonSkeleton.SUMMON_TAG);
 		wolf.addTag(SummonSkeleton.OWNER_TAG_PREFIX + caster.getUUID());
 		wolf.addTag(MobSpells.NO_BEHAVIOR_TAG);
+		wolf.addTag(WOLF_V2_TAG);
+		wolf.setAttached(REMAINING_TICKS, DURATION_TICKS);
 		if (modifiers.awakened()) {
 			wolf.addTag(AWAKENED_TAG);
 		}
@@ -235,12 +249,42 @@ public final class SummonWolf {
 		return Double.isFinite(total) && total > 0.0 ? BASE_HEALTH + HEALTH_PER_STAT * total : BASE_HEALTH;
 	}
 
-	/** The wolf bite damage for this master: scales with DEX and total RPG stats. */
+	/** Caster's physical ATK in vanilla damage units (higher of melee/ranged RPG ATK, or vanilla ATTACK_DAMAGE). */
+	public static double casterAtkVanilla(final ServerPlayer master) {
+		double k = RpgBridge.k();
+		double melee = RpgBridge.averageAtk(master, false);
+		double ranged = RpgBridge.averageAtk(master, true);
+		double bestRpg = Double.NaN;
+		if (Double.isFinite(melee) && melee > 0.0) {
+			bestRpg = melee;
+		}
+		if (Double.isFinite(ranged) && ranged > 0.0 && (!Double.isFinite(bestRpg) || ranged > bestRpg)) {
+			bestRpg = ranged;
+		}
+		if (Double.isFinite(bestRpg)) {
+			return bestRpg / k;
+		}
+		return Math.max(0.0, master.getAttributeValue(Attributes.ATTACK_DAMAGE));
+	}
+
+	/** Caster's magical MATK in vanilla damage units (average of RPG matkMin/matkMax, or 0 when absent). */
+	public static double casterMatkVanilla(final ServerPlayer master) {
+		double min = RpgBridge.matkMin(master);
+		double max = RpgBridge.matkMax(master);
+		if (Double.isFinite(min) && Double.isFinite(max) && (min > 0.0 || max > 0.0)) {
+			return ((min + max) * 0.5) / RpgBridge.k();
+		}
+		return 0.0;
+	}
+
+	/** The wolf bite damage for this master: scales with both ATK and MATK, plus DEX and total RPG stats. */
 	public static double attackDamageFor(final ServerPlayer master) {
+		double atk = casterAtkVanilla(master);
+		double matk = casterMatkVanilla(master);
 		double dex = Math.max(0.0, UnbrokenVow.rpgStat(master, "dex"));
 		double total = RpgBridge.statTotal(master);
 		double statBonus = Double.isFinite(total) && total > 0.0 ? DAMAGE_PER_STAT * total : 0.0;
-		return BASE_ATTACK_DAMAGE + DAMAGE_PER_DEX * dex + statBonus;
+		return BASE_ATTACK_DAMAGE + DAMAGE_PER_ATK * atk + DAMAGE_PER_MATK * matk + DAMAGE_PER_DEX * dex + statBonus;
 	}
 
 	private static void refreshPack(final List<SummonedWolf> pack, final ServerPlayer master, final boolean full) {
