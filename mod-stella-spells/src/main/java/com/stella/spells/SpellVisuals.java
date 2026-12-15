@@ -353,7 +353,12 @@ public final class SpellVisuals {
 		Integer areaColor = visual.elementColor();
 		Integer color = areaColor != null ? areaColor : HELD_ICON_COLORS.get(spell);
 		if (color == null) {
-			throw new IllegalArgumentException("Missing held icon color: " + spell);
+			for (SpellDefinition def : SpellbookCatalog.DEFINITIONS) {
+				if (def.id().equals(spell)) {
+					return def.tintRgb();
+				}
+			}
+			return 0xD8C8FF;
 		}
 		return color;
 	}
