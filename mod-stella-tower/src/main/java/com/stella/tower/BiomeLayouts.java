@@ -25,8 +25,36 @@ final class BiomeLayouts {
 			case WALLED_TOWN -> walledTown(w, palette);
 			case CANYON -> canyon(w, palette);
 			case FORTRESS_YARD -> fortressYard(w, palette);
-			default -> true;
+			default -> standardChambers(w, palette);
 		};
+	}
+
+	/**
+	 * Connects encounter chambers on standard open floors through offset openings: at least two chambers on ordinary
+	 * floors and three on larger floors, keeping the spine, dais, hub, forecourt and reserved columns clear.
+	 */
+	private static boolean standardChambers(final BiomeGen.Work w, final BiomeCover.Palette p) {
+		int chambers = w.sx * w.sz > TowerLayout.SIZE * TowerLayout.SIZE ? 3 : 2;
+		int lowX = Math.min(w.ax, w.px) + 14;
+		int highX = Math.max(w.ax, w.px) - 14;
+		if (highX - lowX < 8) {
+			return true;
+		}
+		for (int i = 1; i < chambers; i++) {
+			int divX = lowX + (highX - lowX) * i / chambers;
+			int baseZ = (i % 2 == 1) ? w.sz / 3 : (w.sz * 2) / 3;
+			int openZ = clamp(baseZ + w.random.nextInt(7) - 3, 6, w.sz - 7);
+			for (int z = 2; z < w.sz - 2; z++) {
+				if (Math.abs(z - openZ) <= 2 || nearRoad(w, divX, z, 2)) {
+					continue;
+				}
+				if (w.in(divX, z, 2) && w.keep[divX][z] == 0 && !w.water[divX][z] && !w.lava[divX][z] && !w.used[divX][z] && !w.tall[divX][z]) {
+					int height = 3 + w.random.nextInt(3);
+					w.stack(divX, z, p.stone()[w.random.nextInt(p.stone().length)], height);
+				}
+			}
+		}
+		return true;
 	}
 
 	private static int clamp(final int value, final int low, final int high) {
@@ -255,8 +283,10 @@ final class BiomeLayouts {
 			return false;
 		}
 		List<int[]> gaps = new ArrayList<>();
-		gaps.add(gate(x0, z0, rw, rl, 2, rl / 2, 5, 2));
-		gaps.add(gate(x0, z0, rw, rl, 3, rl / 2, 5, 2));
+		int westGate = clamp(rl / 2 - 4, 6, rl - 7);
+		int eastGate = clamp(rl / 2 + 4, 6, rl - 7);
+		gaps.add(gate(x0, z0, rw, rl, 2, westGate, 5, 2));
+		gaps.add(gate(x0, z0, rw, rl, 3, eastGate, 5, 2));
 		gaps.add(gate(x0, z0, rw, rl, r.nextInt(2), rw / 2, 5, 2));
 		ring(w, x0, z0, rw, rl, 2, wallH, p.stone(), 0.08, gaps);
 		mark(w, BiomeDraft.MARK_WALL, x0, z0, rw, rl, wallH);
@@ -399,9 +429,10 @@ final class BiomeLayouts {
 		}
 		List<int[]> gaps = new ArrayList<>();
 		int gateSide = r.nextBoolean() ? 2 : 3;
-		int gateAt = rl / 2;
+		int gateAt = clamp(rl / 2 - 4, 6, rl - 7);
+		int oppositeAt = clamp(rl / 2 + 4, 6, rl - 7);
 		gaps.add(gate(x0, z0, rw, rl, gateSide, gateAt, 5, thick));
-		gaps.add(gate(x0, z0, rw, rl, gateSide == 2 ? 3 : 2, rl / 2 + r.nextInt(7) - 3, 5, thick));
+		gaps.add(gate(x0, z0, rw, rl, gateSide == 2 ? 3 : 2, oppositeAt, 5, thick));
 		for (int breach = 0; breach < 4; breach++) {
 			int side = r.nextInt(4);
 			int span = side < 2 ? rw : rl;

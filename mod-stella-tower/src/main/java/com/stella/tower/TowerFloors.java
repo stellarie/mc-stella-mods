@@ -337,6 +337,7 @@ public final class TowerFloors {
 		private int stationIndex;
 		private int chestIndex;
 		private int lootIndex;
+		private boolean secretPlaced;
 		private boolean settled;
 
 		private Build(final ServerLevel tower, final int floor, final TowerPlan plan) {
@@ -496,6 +497,11 @@ public final class TowerFloors {
 					this.lootIndex++;
 				}
 				this.chestIndex++;
+				return Step.PROGRESS;
+			}
+			if (!this.secretPlaced) {
+				TowerShrines.placeSecretChests(this.tower, this.floor, plan, this.volume);
+				this.secretPlaced = true;
 				return Step.PROGRESS;
 			}
 			if (!this.settled) {

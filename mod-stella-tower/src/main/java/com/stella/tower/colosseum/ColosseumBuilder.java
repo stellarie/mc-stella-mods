@@ -170,18 +170,12 @@ final class ColosseumBuilder {
 
 	// ---------------------------------------------------------------- the ring
 
+	private static final double BUTTRESS_OUTER = WALL_TO + 1.8;
+	private static final double CORNICE_OUTER = 1.0;
+
 	private void shape(final int dx, final int dz, final double r) {
 		int x = this.cx + dx;
 		int z = this.cz + dz;
-		if (r > WALL_TO - ragged(Math.atan2(dz, dx))) {
-			double n = noise(x, 0, z, 2);
-			set(x, this.y0, z, n < 0.5 ? Blocks.COARSE_DIRT.defaultBlockState() : n < 0.8 ? Blocks.GRAVEL.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState());
-			// Blocks fallen from the wall lie on the ground outside it.
-			if (r < WALL_TO + 3.0 && noise(x, 1, z, 29) > 0.9) {
-				set(x, this.y0 + 1, z, noise(x, 2, z, 30) < 0.5 ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : CRACKED);
-			}
-			return;
-		}
 		if (r <= Colosseum.PLATFORM_RADIUS + 0.2) {
 			platformColumn(x, z, r);
 			return;
@@ -192,13 +186,37 @@ final class ColosseumBuilder {
 		}
 		double theta = Math.atan2(dz, dx);
 		if (inGate(dx, dz)) {
-			gateColumn(x, z, r);
+			if (r <= WALL_TO + 1.2) {
+				gateColumn(x, z, r);
+			} else {
+				apronGround(x, z, r, false);
+			}
 			return;
 		}
 		if (r < WALL_FROM) {
 			seatColumn(x, z, dx, dz, r, theta);
-		} else {
-			wallColumn(x, z, r, theta);
+			return;
+		}
+		double outer = WALL_TO - ragged(theta);
+		boolean shoulder = isGateShoulder(dx, dz, r);
+		boolean buttress = !shoulder && isButtress(r, theta);
+		boolean corniceReach = r <= outer + CORNICE_OUTER;
+		if (r > outer && !shoulder && !buttress && !corniceReach) {
+			apronGround(x, z, r, true);
+			return;
+		}
+		if (r > outer) {
+			apronGround(x, z, r, false);
+		}
+		wallColumn(x, z, r, theta);
+	}
+
+	private void apronGround(final int x, final int z, final double r, final boolean allowRubble) {
+		double n = noise(x, 0, z, 2);
+		set(x, this.y0, z, n < 0.5 ? Blocks.COARSE_DIRT.defaultBlockState() : n < 0.8 ? Blocks.GRAVEL.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState());
+		// Blocks fallen from the wall lie on the ground outside it.
+		if (allowRubble && r < WALL_TO + 3.0 && noise(x, 1, z, 29) > 0.9) {
+			set(x, this.y0 + 1, z, noise(x, 2, z, 30) < 0.5 ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : CRACKED);
 		}
 	}
 
@@ -260,9 +278,71 @@ final class ColosseumBuilder {
 		int sector = sectorOf(theta);
 		double across = r * Math.sin(theta - sectorCentre(sector));
 		boolean window = sector % 2 == 0 && Math.abs(across) <= 0.9 && top >= 10;
+		double outer = WALL_TO - ragged(theta);
+		int dx = x - this.cx;
+		int dz = z - this.cz;
+		boolean shoulder = isGateShoulder(dx, dz, r);
+		boolean buttress = !shoulder && isButtress(r, theta);
+
+		if (shoulder) {
+			int pierTop = r <= WALL_TO + 0.6 ? WALL_HEIGHT + 1 : r <= WALL_TO + 1.2 ? WALL_HEIGHT - 1 : 3;
+			set(x, this.y0, z, brick(x, this.y0, z));
+			for (int k = 1; k <= pierTop; k++) {
+				BlockState state;
+				if (k == 1 || k == GATE_HEIGHT + 1 || k == pierTop) {
+					state = weatheredAccent(x, this.y0 + k, z, 32);
+				} else {
+					state = brick(x, this.y0 + k, z);
+					if (k <= 2 && noise(x, k, z, 10) < 0.35) {
+						state = MOSSY;
+					}
+				}
+				set(x, this.y0 + k, z, state);
+			}
+			return;
+		}
+
+		if (buttress && r > outer) {
+			int buttressTop = r > WALL_TO + 1.1 ? Math.min(top, 3) : r > WALL_TO + 0.4 ? Math.min(top, 7) : top;
+			set(x, this.y0, z, brick(x, this.y0, z));
+			for (int k = 1; k <= buttressTop; k++) {
+				BlockState state;
+				if ((k == buttressTop && buttressTop >= 3) || k == 5) {
+					state = weatheredAccent(x, this.y0 + k, z, 33);
+				} else {
+					state = brick(x, this.y0 + k, z);
+					if (k <= 2 && noise(x, k, z, 10) < 0.35) {
+						state = MOSSY;
+					}
+				}
+				set(x, this.y0 + k, z, state);
+			}
+			return;
+		}
+
+		if (r > outer) {
+			if (top >= 10 && r <= outer + CORNICE_OUTER) {
+				set(x, this.y0 + WALL_HEIGHT, z, weatheredAccent(x, this.y0 + WALL_HEIGHT, z, 34));
+			}
+			return;
+		}
+
 		set(x, this.y0, z, brick(x, this.y0, z));
 		for (int k = 1; k <= top; k++) {
 			if (window && k >= 7 && k <= 9) {
+				continue;
+			}
+			if (k == 5 && !buttress) {
+				if (r > outer - 1.0) {
+					continue;
+				}
+				if (r > outer - 2.0) {
+					set(x, this.y0 + k, z, weatheredAccent(x, this.y0 + k, z, 35));
+					continue;
+				}
+			}
+			if (k == 10 && top >= 10 && r > outer - 1.2) {
+				set(x, this.y0 + k, z, weatheredAccent(x, this.y0 + k, z, 36));
 				continue;
 			}
 			BlockState state = brick(x, this.y0 + k, z);
@@ -273,19 +353,56 @@ final class ColosseumBuilder {
 		}
 	}
 
-	/** A gate through seats and wall: a flat way at the floor layer with a lintel over the wall. */
+	/** A gate through seats and wall: a flat way at the floor layer with a framed lintel and cornice over the wall. */
 	private void gateColumn(final int x, final int z, final double r) {
-		set(x, this.y0, z, brick(x, this.y0, z));
-		if (r >= WALL_FROM - 0.5) {
-			for (int k = GATE_HEIGHT + 1; k <= WALL_HEIGHT - 2; k++) {
-				set(x, this.y0 + k, z, brick(x, this.y0 + k, z));
+		BlockState floor = r >= WALL_TO - 0.6 && r <= WALL_TO + 0.6
+			? weatheredAccent(x, this.y0, z, 37)
+			: brick(x, this.y0, z);
+		set(x, this.y0, z, floor);
+		if (r >= WALL_FROM - 0.5 && r <= WALL_TO + 0.6) {
+			for (int k = GATE_HEIGHT + 1; k <= WALL_HEIGHT - 1; k++) {
+				BlockState state = (k == GATE_HEIGHT + 1 || k == WALL_HEIGHT - 1)
+					? weatheredAccent(x, this.y0 + k, z, 38)
+					: brick(x, this.y0 + k, z);
+				set(x, this.y0 + k, z, state);
 			}
+		}
+		if (r >= WALL_FROM - 0.5 && r <= WALL_TO + 1.2) {
+			set(x, this.y0 + WALL_HEIGHT, z, weatheredAccent(x, this.y0 + WALL_HEIGHT, z, 39));
 		}
 	}
 
 	private static boolean inGate(final int dx, final int dz) {
 		return (Math.abs(dz) <= GATE_HALF_WIDTH && Math.abs(dx) > Math.abs(dz))
 			|| (Math.abs(dx) <= GATE_HALF_WIDTH && Math.abs(dz) > Math.abs(dx));
+	}
+
+	private static boolean isGateShoulder(final int dx, final int dz, final double r) {
+		if (r < WALL_FROM - 0.5 || r > BUTTRESS_OUTER) {
+			return false;
+		}
+		int absX = Math.abs(dx);
+		int absZ = Math.abs(dz);
+		boolean ewShoulder = absZ >= GATE_HALF_WIDTH + 1 && absZ <= GATE_HALF_WIDTH + 2 && absX > absZ;
+		boolean nsShoulder = absX >= GATE_HALF_WIDTH + 1 && absX <= GATE_HALF_WIDTH + 2 && absZ > absX;
+		return ewShoulder || nsShoulder;
+	}
+
+	private static boolean isButtress(final double r, final double theta) {
+		if (r < WALL_TO - 1.2 || r > BUTTRESS_OUTER) {
+			return false;
+		}
+		int sector = sectorOf(theta);
+		if (sector % 2 == 0) {
+			return false;
+		}
+		double across = r * Math.sin(theta - sectorCentre(sector));
+		return Math.abs(across) <= 1.15;
+	}
+
+	private BlockState weatheredAccent(final int x, final int y, final int z, final int salt) {
+		double n = noise(x, y, z, salt);
+		return n < 0.14 ? CRACKED : n < 0.24 ? MOSSY : CHISELED;
 	}
 
 	// ---------------------------------------------------------------- the middle
@@ -341,6 +458,18 @@ final class ColosseumBuilder {
 		for (int sx = -1; sx <= 1; sx += 2) {
 			for (int sz = -1; sz <= 1; sz += 2) {
 				set(this.cx + 4 * sx, top, this.cz + 4 * sz, Blocks.LANTERN.defaultBlockState());
+			}
+		}
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			Direction across = side.getClockWise();
+			for (int lateral : new int[] {-(GATE_HALF_WIDTH + 1), GATE_HALF_WIDTH + 1}) {
+				BlockPos plinth = new BlockPos(this.cx, this.y0, this.cz)
+					.relative(side, Colosseum.RADIUS + 2).relative(across, lateral);
+				for (int k = 0; k <= 2; k++) {
+					set(plinth.getX(), this.y0 + k, plinth.getZ(), brick(plinth.getX(), this.y0 + k, plinth.getZ()));
+				}
+				set(plinth.getX(), this.y0 + 3, plinth.getZ(), weatheredAccent(plinth.getX(), this.y0 + 3, plinth.getZ(), 40));
+				set(plinth.getX(), this.y0 + 4, plinth.getZ(), Blocks.LANTERN.defaultBlockState());
 			}
 		}
 	}

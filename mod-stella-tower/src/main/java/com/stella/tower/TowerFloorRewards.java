@@ -1,7 +1,9 @@
 package com.stella.tower;
 
 import it.unimi.dsi.fastutil.ints.IntList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -50,9 +52,14 @@ public final class TowerFloorRewards {
 	private static final double FIREWORK_HEIGHT = 8.0;
 	private static final int[] FIREWORK_COLORS = {0xFFD54A, 0x4FE6E0, 0xE040FB, 0xFF6F61};
 	private static final int VISIT_CHECK_TICKS = 20;
+	private static final int RETRY_DELAY_TICKS = 20;
 
 	/** The floors whose bonus chest this visit has been given; a floor leaves it when no player stands on it. */
 	private static final Set<Integer> PAID = ConcurrentHashMap.newKeySet();
+	/** Floors awaiting a deferred clear check or chest placement retry. */
+	private static final Set<Integer> PENDING_CLEAR = ConcurrentHashMap.newKeySet();
+	/** Next server tick at which a blocked chest placement may retry. */
+	private static final Map<Integer, Integer> RETRY_AT = new HashMap<>();
 
 	private TowerFloorRewards() {
 	}
@@ -65,11 +72,62 @@ public final class TowerFloorRewards {
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			ServerLevel tower = server.getLevel(TowerTravel.TOWER);
-			if (tower != null && server.getTickCount() % VISIT_CHECK_TICKS == 0) {
+			if (tower == null) {
+				return;
+			}
+			int now = server.getTickCount();
+			if (now % VISIT_CHECK_TICKS == 0) {
 				PAID.removeIf(floor -> TowerMobs.playersOn(tower, floor).isEmpty());
+				PENDING_CLEAR.removeIf(floor -> TowerMobs.playersOn(tower, floor).isEmpty());
+				RETRY_AT.keySet().removeIf(floor -> !PENDING_CLEAR.contains(floor));
+				for (ServerPlayer player : tower.players()) {
+					int floor = TowerLayout.floorAt(player.blockPosition());
+					if (floor > 0 && !player.isSpectator() && !PAID.contains(floor)
+						&& !TowerMobs.automaticWavesDisabled(tower, floor)
+						&& TowerMobs.encounterComplete(tower, floor)
+						&& TowerMobs.encounterHadCombatants(tower, floor)) {
+						PENDING_CLEAR.add(floor);
+					}
+				}
+			}
+			if (!PENDING_CLEAR.isEmpty()) {
+				for (int floor : List.copyOf(PENDING_CLEAR)) {
+					if (PAID.contains(floor)) {
+						PENDING_CLEAR.remove(floor);
+						RETRY_AT.remove(floor);
+						continue;
+					}
+					Integer retryTick = RETRY_AT.get(floor);
+					if (retryTick != null && now < retryTick) {
+						continue;
+					}
+					List<ServerPlayer> players = TowerMobs.playersOn(tower, floor);
+					if (players.isEmpty()) {
+						PENDING_CLEAR.remove(floor);
+						RETRY_AT.remove(floor);
+						continue;
+					}
+					boolean eligible = TowerMobs.automaticWavesDisabled(tower, floor)
+						|| (TowerMobs.encounterComplete(tower, floor) && TowerMobs.encounterHadCombatants(tower, floor));
+					if (!eligible || hostilesLeft(tower, floor, null) > 0) {
+						PENDING_CLEAR.remove(floor);
+						RETRY_AT.remove(floor);
+						continue;
+					}
+					if (!tryPay(tower, floor, players)) {
+						RETRY_AT.put(floor, now + RETRY_DELAY_TICKS);
+					} else {
+						PENDING_CLEAR.remove(floor);
+						RETRY_AT.remove(floor);
+					}
+				}
 			}
 		});
-		ServerLifecycleEvents.SERVER_STOPPED.register(server -> PAID.clear());
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+			PAID.clear();
+			PENDING_CLEAR.clear();
+			RETRY_AT.clear();
+		});
 	}
 
 	/** The rolls a reward chest makes on a floor. */
@@ -95,23 +153,44 @@ public final class TowerFloorRewards {
 		if (players.isEmpty() || hostilesLeft(tower, floor, dying) > 0) {
 			return;
 		}
-		PAID.add(floor);
+		if (TowerMobs.automaticWavesDisabled(tower, floor)) {
+			if (!tryPay(tower, floor, players)) {
+				PENDING_CLEAR.add(floor);
+				RETRY_AT.put(floor, tower.getServer().getTickCount() + RETRY_DELAY_TICKS);
+			}
+			return;
+		}
+		if (!TowerMobs.encounterComplete(tower, floor) || !TowerMobs.encounterHadCombatants(tower, floor)) {
+			return;
+		}
+		PENDING_CLEAR.add(floor);
+	}
+
+	private static boolean tryPay(final ServerLevel tower, final int floor, final List<ServerPlayer> players) {
+		if (PAID.contains(floor) || players.isEmpty()) {
+			return true;
+		}
 		BlockPos chest = placeChest(tower, floor, exitLanding(tower, floor), List.of(), false);
 		StellaTower.LOGGER.debug("[TOWER] floor={} CLEARED bonusChest={}", floor, chest);
 		if (chest == null) {
-			return;
+			return false;
+		}
+		if (!PAID.add(floor)) {
+			return true;
 		}
 		Component message = Component.translatable("message.mod-stella-tower.floor_cleared", floor);
 		for (ServerPlayer player : players) {
 			player.sendOverlayMessage(message);
 			chime(tower, player.getX(), player.getY(), player.getZ());
 		}
+		TowerProgress.noteAnnouncement(players, tower.getServer().getTickCount());
 		tower.sendParticles(ParticleTypes.END_ROD, chest.getX() + 0.5, chest.getY() + 1.0, chest.getZ() + 0.5, 30, 0.4, 0.5, 0.4, 0.05);
 		tower.sendParticles(ParticleTypes.HAPPY_VILLAGER, chest.getX() + 0.5, chest.getY() + 0.8, chest.getZ() + 0.5, 14, 0.5, 0.4, 0.5, 0.0);
+		return true;
 	}
 
 	/** The hostile tower mobs alive on a floor, not counting the one that just fell. */
-	static int hostilesLeft(final ServerLevel tower, final int floor, final Mob fallen) {
+	static int hostilesLeft(final ServerLevel tower, final int floor, final @Nullable Mob fallen) {
 		return tower.getEntitiesOfClass(Mob.class, TowerMobs.room(floor), mob -> {
 			TowerMobs.State state = TowerMobs.stateOf(mob);
 			return mob != fallen && mob.isAlive() && state != null && state.floor() == floor && Hostiles.isHostile(mob);
@@ -138,6 +217,7 @@ public final class TowerFloorRewards {
 		StellaTower.LOGGER.debug("[TOWER] player={} MILESTONE floor={} chest={}", player.getScoreboardName(), floor, chest);
 		fireworks(tower, player);
 		player.sendOverlayMessage(Component.translatable("message.mod-stella-tower.milestone", floor));
+		TowerProgress.noteAnnouncement(List.of(player), tower.getServer().getTickCount());
 		tower.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F);
 	}
 

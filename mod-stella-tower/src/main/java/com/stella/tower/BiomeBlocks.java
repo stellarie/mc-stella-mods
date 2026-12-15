@@ -117,7 +117,9 @@ public final class BiomeBlocks {
 	public static final byte DOOR_EAST_UPPER = 95;
 	public static final byte DOOR_WEST_LOWER = 96;
 	public static final byte DOOR_WEST_UPPER = 97;
-	public static final byte COUNT = 98;
+	public static final byte LODESTONE = 98;
+	public static final byte SECRET_CHEST_MARKER = 99;
+	public static final byte COUNT = 100;
 
 	private static final BlockState[] STATES = new BlockState[COUNT];
 	private static final byte[] WALK = new byte[COUNT];
@@ -221,6 +223,8 @@ public final class BiomeBlocks {
 		define(DOOR_EAST_UPPER, door(Direction.EAST, DoubleBlockHalf.UPPER), TowerWalk.OPEN);
 		define(DOOR_WEST_LOWER, door(Direction.WEST, DoubleBlockHalf.LOWER), TowerWalk.OPEN);
 		define(DOOR_WEST_UPPER, door(Direction.WEST, DoubleBlockHalf.UPPER), TowerWalk.OPEN);
+		define(LODESTONE, Blocks.LODESTONE.defaultBlockState(), TowerWalk.SOLID);
+		define(SECRET_CHEST_MARKER, Blocks.CHISELED_DEEPSLATE.defaultBlockState(), TowerWalk.SOLID);
 	}
 
 	private BiomeBlocks() {

@@ -55,11 +55,17 @@ public final class TowerElites {
 	}
 
 	public static void register() {
+		FloorCombat.register();
 		ServerTickEvents.END_SERVER_TICK.register(TowerElites::tick);
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			TowerMobs.State state = TowerMobs.stateOf(entity);
-			if (state == null || state.rank() == TowerRank.MOB || !(entity.level() instanceof ServerLevel level)
-				|| !level.dimension().equals(TowerTravel.TOWER)) {
+			if (state == null || state.rank() == TowerRank.MOB || !(entity.level() instanceof ServerLevel level)) {
+				return;
+			}
+			if (state.rank() == TowerRank.ELITE && entity.getLastHurtByPlayer() != null && level.getGameRules().get(GameRules.MOB_DROPS)) {
+				entity.spawnAtLocation(level, RuneShards.shard(state.element()));
+			}
+			if (!level.dimension().equals(TowerTravel.TOWER)) {
 				return;
 			}
 			GuardianData data = GuardianData.get(level);
@@ -317,6 +323,7 @@ public final class TowerElites {
 			if (!tower.addFreshEntity(mob)) {
 				return null;
 			}
+			FloorCombat.trackIfEligible(mob);
 			if (rank == TowerRank.BOSS) {
 				BARS.put(mob.getUUID(), newBar(mob));
 			}

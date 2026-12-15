@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -258,9 +259,16 @@ public final class LostRooms {
 
 	private static void arrive(final Entity entity, final int level) {
 		if (entity instanceof ServerPlayer player) {
-			player.sendOverlayMessage(Component.translatable("message.mod-stella-tower.lost_room", level));
+			player.sendOverlayMessage(entryBanner(level));
 			SHOWN.put(player.getUUID(), level);
 		}
+	}
+
+	/** The entry banner shown once to a player arriving in a lost room. */
+	static Component entryBanner(final int level) {
+		return Component.translatable("message.mod-stella-tower.lost_room", level)
+			.withStyle(ChatFormatting.GOLD)
+			.append(Component.literal(" — Use the blue portal to return").withStyle(ChatFormatting.AQUA));
 	}
 
 	/** The room level last shown to this player, or -1. */

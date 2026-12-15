@@ -9,6 +9,8 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -51,11 +53,12 @@ public class TowerAuraGameTest {
 			for (int x = (int) AT_X - 4; x <= (int) AT_X + 12; x++) {
 				for (int z = (int) AT_Z - 12; z <= (int) AT_Z + 12; z++) {
 					for (int y = 0; y <= 3; y++) {
-						clear &= !plan.inSafeZone(x, y, z);
+						clear &= !plan.inSafeZone(x, y, z) && !TowerSafety.inForecourt(plan, x, y, z);
 					}
 				}
 			}
 			if (clear) {
+				tower.getChunkSource().addTicketWithRadius(TicketType.PORTAL, ChunkPos.containing(BlockPos.containing(spot(floor, 0, 0))), 2);
 				return floor;
 			}
 		}
@@ -67,6 +70,7 @@ public class TowerAuraGameTest {
 		mob.snapTo(at);
 		mob.setNoAi(true);
 		mob.setNoGravity(true);
+		mob.setPersistenceRequired();
 		tower.addFreshEntity(mob);
 		return mob;
 	}

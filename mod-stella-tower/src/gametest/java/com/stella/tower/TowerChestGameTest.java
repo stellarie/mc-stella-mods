@@ -177,12 +177,15 @@ public class TowerChestGameTest {
 		} finally {
 			TowerChests.installSpellItems(null);
 		}
-		int weights = 0;
-		StringBuilder line = new StringBuilder("draws=" + DRAWS);
+		int baselineWeights = 0;
+		int floorWeights = 0;
+		StringBuilder line = new StringBuilder("draws=" + DRAWS + " floor=" + FLOOR);
 		List<String> off = new ArrayList<>();
 		for (TowerChests.Category category : TowerChests.Category.values()) {
-			weights += category.weight;
-			double p = category.weight / (double) TowerChests.TOTAL_WEIGHT;
+			baselineWeights += category.weight;
+			int weight = TowerChests.weightFor(category, FLOOR);
+			floorWeights += weight;
+			double p = weight / (double) TowerChests.TOTAL_WEIGHT;
 			double expected = DRAWS * p;
 			double tolerance = SIGMAS * Math.sqrt(DRAWS * p * (1.0 - p));
 			int got = seen.getOrDefault(category, 0);
@@ -192,7 +195,8 @@ public class TowerChestGameTest {
 			}
 		}
 		TowerTestSupport.result("lootRates", line.toString() + " netherite=" + seen.getOrDefault(TowerChests.Category.NETHERITE_GEAR, 0));
-		helper.assertTrue(weights == TowerChests.TOTAL_WEIGHT, "the category weights sum to " + weights + ", not " + TowerChests.TOTAL_WEIGHT);
+		helper.assertTrue(baselineWeights == TowerChests.TOTAL_WEIGHT, "the baseline category weights sum to " + baselineWeights + ", not " + TowerChests.TOTAL_WEIGHT);
+		helper.assertTrue(floorWeights == TowerChests.TOTAL_WEIGHT, "the floor " + FLOOR + " category weights sum to " + floorWeights + ", not " + TowerChests.TOTAL_WEIGHT);
 		helper.assertTrue(off.isEmpty(), "shares off their weights: " + off);
 		helper.assertTrue(seen.getOrDefault(TowerChests.Category.NETHERITE_GEAR, 0) > 0, "no netherite gear in " + DRAWS + " draws");
 		helper.succeed();

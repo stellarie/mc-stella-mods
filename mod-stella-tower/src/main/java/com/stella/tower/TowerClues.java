@@ -46,7 +46,8 @@ public final class TowerClues {
 		THE_WAY("The Way Up", "A Climber Who Fell"),
 		THE_FLOORS("On Floors and Guardians", "Old Marrow"),
 		THE_KEYS("Keys, and the Way Home", "A Climber Who Returned"),
-		THE_RUNES("Runes of the Tower", "The Rune-Wright");
+		THE_RUNES("Runes of the Tower", "The Rune-Wright"),
+		THE_LOST_ROOMS("The Lost Rooms", "A Wanderer of the Ruins");
 
 		private final String title;
 		private final String author;
@@ -110,7 +111,7 @@ public final class TowerClues {
 			case THE_WAY -> pages.add(Component.literal("""
 				Every floor is a maze of wide halls, lit from above, and the way up lies across it.
 
-				Do not linger. What lives in the tower grows with every floor, and does not stop."""));
+				Clear what walks a floor and it stays quiet; its foes are finite, though each floor above grows stronger."""));
 			case THE_FLOORS -> pages.add(Component.literal("""
 				Each fifth floor keeps an elite by its portal, and each tenth a boss with a hall of its own, its door a safe room.
 
@@ -123,6 +124,10 @@ public final class TowerClues {
 				Things of the tower may leave a rune when they fall, of one of eight elements and as strong as the floor.
 
 				Set one into a weapon or armor at the anvil, for sixty-four emeralds, and it will change every blow."""));
+			case THE_LOST_ROOMS -> pages.add(Component.literal("""
+				In the overworld stand hidden huts and ruined castles, each keeping a blue portal to a Lost Room set apart from the tower's floors.
+
+				The room's level is fixed at its first opening from those online, and nothing inside respawns. Step through the room's blue portal to return."""));
 		}
 		pages.add(Component.literal("- " + kind.author));
 		ItemStack stack = new ItemStack(Items.WRITTEN_BOOK);

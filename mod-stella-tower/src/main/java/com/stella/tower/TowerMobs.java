@@ -6,13 +6,18 @@ import com.stella.mobs.StellaMobs;
 import com.stella.mobs.scaling.SpawnScaling;
 import com.stella.mobs.scaling.ThreatState;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -62,6 +67,11 @@ public final class TowerMobs {
 	public static final int FIRST_FLOOR_CAP = 24;
 	public static final int CAP_PER_FLOOR = 2;
 	public static final int SPAWN_INTERVAL_TICKS = 20;
+	/** Each occupied visit spawns at most this many waves of ordinary mobs. */
+	public static final int WAVES_PER_VISIT = 2;
+	/** Complete unsuccessful placement passes across all sectors before impossible allocations are retired. */
+	static final int MAX_FAILED_PASSES = 3;
+	private static final int SECTORS = 4;
 	/** The mobs a base-size floor gains in a round of spawning; a larger floor gains more, so it fills in the same time. */
 	public static final int SPAWN_BATCH = 8;
 	public static final int SPAWN_TRIES = 24;
@@ -115,6 +125,7 @@ public final class TowerMobs {
 
 	public static void register() {
 		ServerTickEvents.END_SERVER_TICK.register(TowerMobs::tick);
+		ServerLifecycleEvents.SERVER_STOPPED.register(ENCOUNTERS::remove);
 		// A tower mob that becomes another, a split magma cube or a converted mob, stays a tower mob of its floor.
 		// Fabric's own listener copies the old mob's attachments across in the default phase; this one runs after it,
 		// so the rank set here is the one that stays.
@@ -266,6 +277,10 @@ public final class TowerMobs {
 	/** Raises one tower mob on the floor, somewhere clear and away from every player; null if none fit. */
 	public static @Nullable Mob spawnOne(final ServerLevel tower, final int floor) {
 		TowerPlan plan = TowerPlan.at(tower, floor);
+		return spawnOne(tower, floor, plan, playersOn(tower, floor), -1);
+	}
+
+	private static @Nullable Mob spawnOne(final ServerLevel tower, final int floor, final TowerPlan plan, final List<ServerPlayer> players, final int sector) {
 		RandomSource random = tower.getRandom();
 		List<EntityType<? extends Mob>> pool = poolOf(tower, floor);
 		EntityType<? extends Mob> type = pool.get(random.nextInt(pool.size()));
@@ -279,7 +294,7 @@ public final class TowerMobs {
 		mob.snapTo(Vec3.atBottomCenterOf(middle));
 		mob.finalizeSpawn(tower, tower.getCurrentDifficultyAt(middle), EntitySpawnReason.EVENT, null);
 		settle(mob);
-		if (!placeInRoom(tower, floor, mob, random)) {
+		if (!placeInRoom(tower, floor, plan, players, mob, random, sector)) {
 			mob.discard();
 			return null;
 		}
@@ -289,23 +304,51 @@ public final class TowerMobs {
 
 	/** Finds the mob a spot on any story of the floor, clear and away from every player; false if none fit in the tries. */
 	public static boolean placeInRoom(final ServerLevel tower, final int floor, final Mob mob, final RandomSource random) {
+		return placeInRoom(tower, floor, TowerPlan.at(tower, floor), playersOn(tower, floor), mob, random, -1);
+	}
+
+	private static boolean placeInRoom(final ServerLevel tower, final int floor, final TowerPlan plan, final List<ServerPlayer> players,
+		final Mob mob, final RandomSource random, final int sector) {
 		BlockPos origin = TowerLayout.origin(floor);
-		List<ServerPlayer> players = playersOn(tower, floor);
-		TowerPlan plan = TowerPlan.at(tower, floor);
 		Vec3 arrival = plan.arrivalPos();
+		Vec3 arrivalEye = arrival.add(0.0, EYE_HEIGHT, 0.0);
+		boolean arrivalProtected = TowerSafety.inForecourt(plan, plan.arrivalX(), 0, plan.arrivalZ())
+			|| plan.inSafeZone(plan.arrivalX(), 0, plan.arrivalZ());
 		List<TowerStory> stories = plan.stories();
 		List<Vec3> eyes = new ArrayList<>();
 		for (ServerPlayer player : players) {
 			eyes.add(player.getEyePosition());
 		}
 		if (eyes.isEmpty()) {
-			eyes.add(arrival.add(0.0, EYE_HEIGHT, 0.0));
+			eyes.add(arrivalEye);
 		}
+		int minX = 1;
+		int maxX = Math.max(1, plan.width() - 2);
+		int minZ = 1;
+		int maxZ = Math.max(1, plan.depth() - 2);
+		if (sector >= 0 && sector < SECTORS) {
+			int midX = 1 + Math.max(1, (plan.width() - 2) / 2);
+			int midZ = 1 + Math.max(1, (plan.depth() - 2) / 2);
+			if ((sector & 1) == 0) {
+				maxX = Math.max(minX, midX - 1);
+			} else {
+				minX = Math.min(maxX, midX);
+			}
+			if ((sector & 2) == 0) {
+				maxZ = Math.max(minZ, midZ - 1);
+			} else {
+				minZ = Math.min(maxZ, midZ);
+			}
+		}
+		int spanX = maxX - minX + 1;
+		int spanZ = maxZ - minZ + 1;
 		for (int attempt = 0; attempt < SPAWN_TRIES; attempt++) {
-			int x = origin.getX() + 1 + random.nextInt(plan.width() - 2);
-			int z = origin.getZ() + 1 + random.nextInt(plan.depth() - 2);
-			int sy = plan.isBiome() ? plan.standY(x - origin.getX(), z - origin.getZ()) : stories.get(random.nextInt(stories.size())).y();
-			if (sy < TowerWalk.LOW || plan.isBiome() && plan.biome().inDais(plan, x - origin.getX(), z - origin.getZ())) {
+			int lx = minX + random.nextInt(spanX);
+			int lz = minZ + random.nextInt(spanZ);
+			int x = origin.getX() + lx;
+			int z = origin.getZ() + lz;
+			int sy = plan.isBiome() ? plan.standY(lx, lz) : stories.get(random.nextInt(stories.size())).y();
+			if (sy < TowerWalk.LOW || plan.isBiome() && plan.biome().inDais(plan, lx, lz)) {
 				continue;
 			}
 			BlockPos feet = new BlockPos(x, TowerLayout.BASE_Y + sy, z);
@@ -316,7 +359,13 @@ public final class TowerMobs {
 				continue;
 			}
 			mob.snapTo(spot.x, spot.y, spot.z, random.nextFloat() * 360.0F, 0.0F);
+			if (TowerSafety.touchesForecourt(plan, mob.getBoundingBox())) {
+				continue;
+			}
 			if (standsFree(tower, mob, feet)) {
+				if (arrivalProtected && hasLineOfSight(tower, mob, arrivalEye)) {
+					continue;
+				}
 				if (plan.isBiome() && attempt < HIDDEN_TRIES && seenFrom(tower, mob, eyes)) {
 					continue;
 				}
@@ -328,13 +377,17 @@ public final class TowerMobs {
 
 	/** Whether any of the eyes has a clear line to the mob's eyes. */
 	private static boolean seenFrom(final ServerLevel tower, final Mob mob, final List<Vec3> eyes) {
-		Vec3 to = mob.getEyePosition();
 		for (Vec3 eye : eyes) {
-			if (tower.clip(new ClipContext(eye, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS) {
+			if (hasLineOfSight(tower, mob, eye)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	private static boolean hasLineOfSight(final ServerLevel tower, final Mob mob, final Vec3 eye) {
+		Vec3 to = mob.getEyePosition();
+		return tower.clip(new ClipContext(eye, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mob)).getType() == HitResult.Type.MISS;
 	}
 
 	/**
@@ -421,10 +474,10 @@ public final class TowerMobs {
 		return new AABB(o.getX(), o.getY() - 1, o.getZ(), o.getX() + TowerLayout.MAX_SIZE, o.getY() + TowerLayout.ROOM_HEIGHT, o.getZ() + TowerLayout.MAX_SIZE);
 	}
 
-	/** The most tower mobs a floor holds: the base cap times the floor's area against the base floor's, unless a test pinned it. */
+	/** The most tower mobs a floor holds: the base cap times the root of the floor's area factor, unless a test pinned it. */
 	public static int floorCap(final ServerLevel tower, final int floor) {
 		Integer pinned = PINNED_CAP.get(floor);
-		return pinned != null ? pinned : scaled(capOf(floor), TowerPlan.at(tower, floor));
+		return pinned != null ? pinned : scaledMobs(capOf(floor), TowerPlan.at(tower, floor));
 	}
 
 	/** The most mobs a base-size floor holds: {@link #FIRST_FLOOR_CAP} on floor 1, then {@link #CAP_PER_FLOOR} more a floor, to {@link #FLOOR_CAP}. */
@@ -432,14 +485,19 @@ public final class TowerMobs {
 		return Math.min(FLOOR_CAP, FIRST_FLOOR_CAP + Math.max(0, floor - 1) * CAP_PER_FLOOR);
 	}
 
-	/** The mobs a round of spawning adds to a floor at most: the base batch times the area factor. */
+	/** The mobs a round of spawning adds to a floor at most: the base batch times the root of the area factor. */
 	public static int spawnBatch(final ServerLevel tower, final int floor) {
-		return scaled(SPAWN_BATCH, TowerPlan.at(tower, floor));
+		return scaledMobs(SPAWN_BATCH, TowerPlan.at(tower, floor));
 	}
 
 	/** A count made for the base floor, made for the plan's floor: times its area against the base floor's, to the nearest whole. */
 	public static int scaled(final int base, final TowerPlan plan) {
 		return (int) Math.round(base * plan.areaFactor());
+	}
+
+	/** A mob count scaled by the square root of the floor's area factor, to the nearest whole. */
+	static int scaledMobs(final int base, final TowerPlan plan) {
+		return (int) Math.round(base * Math.sqrt(plan.areaFactor()));
 	}
 
 	/** Tower mobs standing on the floor now; its own record, not a kind, says which floor a mob is of. */
@@ -462,33 +520,221 @@ public final class TowerMobs {
 		}
 	}
 
+	/** Per-server transient encounter state for occupied positive floors. */
+	private static final Map<MinecraftServer, Map<Integer, Encounter>> ENCOUNTERS = new HashMap<>();
+
+	private static final class Encounter {
+		final int cap;
+		final int initialBudget;
+		final boolean automaticDisabled;
+		final int[] sectorRemaining = new int[SECTORS];
+		final Set<UUID> spawnedIds = new HashSet<>();
+		int wave1Remaining;
+		int wave2Remaining;
+		int successfulSpawns;
+		int sectorCursor;
+		int failedPasses;
+		boolean wave2Unlocked;
+		boolean completed;
+		boolean hadCombatants;
+
+		Encounter(final int cap, final int surviving) {
+			this.cap = Math.max(0, cap);
+			this.automaticDisabled = this.cap <= 0;
+			int total = this.cap * WAVES_PER_VISIT;
+			int fresh = Math.max(0, total - Math.max(0, surviving));
+			this.initialBudget = fresh;
+			this.wave1Remaining = Math.max(0, this.cap - Math.max(0, surviving));
+			this.wave2Remaining = Math.max(0, fresh - this.wave1Remaining);
+			this.hadCombatants = surviving > 0;
+			int base = fresh / SECTORS;
+			int rem = fresh % SECTORS;
+			for (int s = 0; s < SECTORS; s++) {
+				this.sectorRemaining[s] = base + (s < rem ? 1 : 0);
+			}
+			this.wave2Unlocked = this.wave1Remaining == 0 && this.wave2Remaining > 0 && surviving <= this.cap / 2;
+			this.completed = this.automaticDisabled || remainingAllocations() == 0;
+		}
+
+		int remainingAllocations() {
+			return this.wave1Remaining + this.wave2Remaining;
+		}
+
+		void recordSpawn(final UUID id, final int sector) {
+			this.spawnedIds.add(id);
+			this.successfulSpawns++;
+			this.hadCombatants = true;
+			this.failedPasses = 0;
+			if (this.wave1Remaining > 0) {
+				this.wave1Remaining--;
+			} else if (this.wave2Remaining > 0) {
+				this.wave2Remaining--;
+			}
+			if (sector >= 0 && sector < SECTORS && this.sectorRemaining[sector] > 0) {
+				this.sectorRemaining[sector]--;
+			} else {
+				for (int i = 0; i < SECTORS; i++) {
+					if (this.sectorRemaining[i] > 0) {
+						this.sectorRemaining[i]--;
+						break;
+					}
+				}
+			}
+			this.sectorCursor = (sector + 1) % SECTORS;
+			if (remainingAllocations() == 0) {
+				this.completed = true;
+			}
+		}
+
+		void retireImpossible() {
+			this.wave1Remaining = 0;
+			this.wave2Remaining = 0;
+			Arrays.fill(this.sectorRemaining, 0);
+			this.completed = true;
+		}
+	}
+
+	private static @Nullable Encounter encounterOf(final ServerLevel tower, final int floor) {
+		Map<Integer, Encounter> byFloor = ENCOUNTERS.get(tower.getServer());
+		return byFloor == null ? null : byFloor.get(floor);
+	}
+
+	static int remainingAllocations(final ServerLevel tower, final int floor) {
+		Encounter encounter = encounterOf(tower, floor);
+		return encounter == null ? 0 : encounter.remainingAllocations();
+	}
+
+	static int successfulSpawns(final ServerLevel tower, final int floor) {
+		Encounter encounter = encounterOf(tower, floor);
+		return encounter == null ? 0 : encounter.successfulSpawns;
+	}
+
+	static boolean encounterComplete(final ServerLevel tower, final int floor) {
+		Encounter encounter = encounterOf(tower, floor);
+		return encounter != null && encounter.completed;
+	}
+
+	static boolean encounterHadCombatants(final ServerLevel tower, final int floor) {
+		Encounter encounter = encounterOf(tower, floor);
+		return encounter != null && encounter.hadCombatants;
+	}
+
+	static boolean automaticWavesDisabled(final ServerLevel tower, final int floor) {
+		return floorCap(tower, floor) <= 0;
+	}
+
+	private static int sectorOf(final TowerPlan plan, final BlockPos pos) {
+		BlockPos origin = plan.origin();
+		int lx = pos.getX() - origin.getX();
+		int lz = pos.getZ() - origin.getZ();
+		int midX = 1 + Math.max(1, (plan.width() - 2) / 2);
+		int midZ = 1 + Math.max(1, (plan.depth() - 2) / 2);
+		return (lx >= midX ? 1 : 0) | (lz >= midZ ? 2 : 0);
+	}
+
+	private static int[] sectorOrder(final Encounter encounter, final boolean[] occupiedSectors) {
+		int[] order = new int[SECTORS];
+		int idx = 0;
+		for (int pass = 0; pass < 4; pass++) {
+			boolean wantOccupied = (pass & 2) != 0;
+			boolean wantBudget = (pass & 1) == 0;
+			for (int i = 0; i < SECTORS; i++) {
+				int s = (encounter.sectorCursor + i) % SECTORS;
+				boolean hasBudget = encounter.sectorRemaining[s] > 0;
+				if (occupiedSectors[s] == wantOccupied && hasBudget == wantBudget) {
+					order[idx++] = s;
+				}
+			}
+		}
+		return order;
+	}
+
 	private static void tick(final MinecraftServer server) {
 		if (server.getTickCount() % SPAWN_INTERVAL_TICKS != 0) {
 			return;
 		}
 		ServerLevel tower = server.getLevel(TowerTravel.TOWER);
+		Map<Integer, Encounter> byFloor = ENCOUNTERS.computeIfAbsent(server, ignored -> new HashMap<>());
 		if (tower == null || tower.players().isEmpty()) {
+			byFloor.clear();
 			return;
 		}
-		Map<Integer, Boolean> occupied = new HashMap<>();
+		Map<Integer, List<ServerPlayer>> occupied = new HashMap<>();
 		for (ServerPlayer player : tower.players()) {
 			int floor = TowerLayout.floorAt(player.blockPosition());
 			if (floor > 0 && !player.isSpectator() && TowerFloors.isBuilt(tower, floor)) {
-				occupied.put(floor, true);
+				occupied.computeIfAbsent(floor, ignored -> new ArrayList<>()).add(player);
 			}
 		}
-		for (int floor : occupied.keySet()) {
+		byFloor.keySet().retainAll(occupied.keySet());
+		for (Map.Entry<Integer, List<ServerPlayer>> entry : occupied.entrySet()) {
+			int floor = entry.getKey();
+			List<ServerPlayer> players = entry.getValue();
 			// The whole room is held loaded while it is occupied, so no mob in it goes uncounted.
 			TowerPlan plan = TowerPlan.at(tower, floor);
 			BlockPos middle = TowerLayout.origin(floor).offset(plan.width() / 2, 0, plan.depth() / 2);
 			tower.getChunkSource().addTicketWithRadius(TicketType.PORTAL, ChunkPos.containing(middle), TowerFloors.chunkRadius(plan));
+			int living = count(tower, floor);
+			final int initialLiving = living;
+			Encounter encounter = byFloor.computeIfAbsent(floor, f -> new Encounter(floorCap(tower, f), initialLiving));
 			TowerGhosts.haunt(tower, floor);
 			GhostSquads.haunt(tower, floor);
-			TowerPhantoms.haunt(tower, floor);
-			TowerShamans.haunt(tower, floor);
-			int room = floorCap(tower, floor) - count(tower, floor);
-			for (int i = 0; i < Math.min(room, spawnBatch(tower, floor)); i++) {
-				spawnOne(tower, floor);
+			if (encounter.automaticDisabled || (!encounter.completed && living < encounter.cap)) {
+				TowerPhantoms.haunt(tower, floor);
+				TowerShamans.haunt(tower, floor);
+				living = count(tower, floor);
+				if (living > 0) {
+					encounter.hadCombatants = true;
+				}
+			}
+			if (encounter.completed || encounter.automaticDisabled) {
+				continue;
+			}
+			if (encounter.wave1Remaining == 0 && !encounter.wave2Unlocked) {
+				if (living <= encounter.cap / 2) {
+					encounter.wave2Unlocked = true;
+				} else {
+					continue;
+				}
+			}
+			int waveBudget = encounter.wave1Remaining > 0 ? encounter.wave1Remaining : encounter.wave2Remaining;
+			int room = Math.max(0, encounter.cap - living);
+			int toSpawn = Math.min(Math.min(waveBudget, room), spawnBatch(tower, floor));
+			if (toSpawn <= 0) {
+				continue;
+			}
+			boolean[] occupiedSectors = new boolean[SECTORS];
+			for (ServerPlayer player : players) {
+				occupiedSectors[sectorOf(plan, player.blockPosition())] = true;
+			}
+			boolean[] blockedThisTick = new boolean[SECTORS];
+			int spawnedThisTick = 0;
+			for (int i = 0; i < toSpawn; i++) {
+				int[] order = sectorOrder(encounter, occupiedSectors);
+				Mob spawned = null;
+				int chosen = -1;
+				for (int s : order) {
+					if (blockedThisTick[s]) {
+						continue;
+					}
+					Mob candidate = spawnOne(tower, floor, plan, players, s);
+					if (candidate != null) {
+						spawned = candidate;
+						chosen = s;
+						break;
+					}
+					blockedThisTick[s] = true;
+				}
+				if (spawned != null) {
+					encounter.recordSpawn(spawned.getUUID(), chosen);
+					spawnedThisTick++;
+				} else {
+					encounter.failedPasses++;
+					if (encounter.failedPasses >= MAX_FAILED_PASSES) {
+						encounter.retireImpossible();
+					}
+					break;
+				}
 			}
 		}
 	}
