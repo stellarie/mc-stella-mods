@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.ToolMaterial;
 import net.minecraft.world.item.component.Consumables;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.block.Blocks;
@@ -46,6 +47,58 @@ public final class MerchantItems {
 	public static final Item TOWER_WHETSTONE = Registry.register(BuiltInRegistries.ITEM, TOWER_WHETSTONE_ID, new Item(
 		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, TOWER_WHETSTONE_ID)).rarity(Rarity.EPIC).stacksTo(16)
 			.component(ItemDescription.TYPE, lore("tower_whetstone"))));
+
+	public static final Identifier ASTRAL_ELIXIR_MENDING_ID = StellaTower.id("astral_elixir_mending");
+	public static final AstralElixirItem ASTRAL_ELIXIR_MENDING = Registry.register(BuiltInRegistries.ITEM, ASTRAL_ELIXIR_MENDING_ID,
+		new AstralElixirItem(AstralElixirItem.Kind.MENDING,
+			new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ASTRAL_ELIXIR_MENDING_ID)).rarity(Rarity.RARE).stacksTo(16)
+				.component(ItemDescription.TYPE, lore("astral_elixir_mending"))));
+
+	public static final Identifier ASTRAL_ELIXIR_OVERDRIVE_ID = StellaTower.id("astral_elixir_overdrive");
+	public static final AstralElixirItem ASTRAL_ELIXIR_OVERDRIVE = Registry.register(BuiltInRegistries.ITEM, ASTRAL_ELIXIR_OVERDRIVE_ID,
+		new AstralElixirItem(AstralElixirItem.Kind.OVERDRIVE,
+			new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ASTRAL_ELIXIR_OVERDRIVE_ID)).rarity(Rarity.RARE).stacksTo(16)
+				.component(ItemDescription.TYPE, lore("astral_elixir_overdrive"))));
+
+	public static final Identifier GAMBLERS_BLADE_ID = StellaTower.id("gamblers_blade");
+	public static final Item GAMBLERS_BLADE = Registry.register(BuiltInRegistries.ITEM, GAMBLERS_BLADE_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, GAMBLERS_BLADE_ID)).sword(ToolMaterial.DIAMOND, 3.0F, -2.4F)
+			.rarity(Rarity.EPIC).component(ItemDescription.TYPE, lore("gamblers_blade"))));
+
+	public static final Identifier BLINK_DAGGER_ID = StellaTower.id("blink_dagger");
+	public static final BlinkDaggerItem BLINK_DAGGER = Registry.register(BuiltInRegistries.ITEM, BLINK_DAGGER_ID, new BlinkDaggerItem(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, BLINK_DAGGER_ID)).sword(ToolMaterial.DIAMOND, 2.0F, -2.0F)
+			.rarity(Rarity.EPIC).component(ItemDescription.TYPE, lore("blink_dagger"))));
+
+	public static final Identifier GRAVITY_HAMMER_ID = StellaTower.id("gravity_hammer");
+	public static final Item GRAVITY_HAMMER = Registry.register(BuiltInRegistries.ITEM, GRAVITY_HAMMER_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, GRAVITY_HAMMER_ID)).sword(ToolMaterial.DIAMOND, 5.0F, -3.1F)
+			.rarity(Rarity.EPIC).component(ItemDescription.TYPE, lore("gravity_hammer"))));
+
+	public static final Identifier ASTRAL_GRIMOIRE_FOCUS_ID = StellaTower.id("astral_grimoire_focus");
+	public static final Item ASTRAL_GRIMOIRE_FOCUS = Registry.register(BuiltInRegistries.ITEM, ASTRAL_GRIMOIRE_FOCUS_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ASTRAL_GRIMOIRE_FOCUS_ID)).rarity(Rarity.EPIC).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("astral_grimoire_focus"))));
+
+	public static final Identifier VAMPIRIC_CHALICE_ID = StellaTower.id("vampiric_chalice");
+	public static final Item VAMPIRIC_CHALICE = Registry.register(BuiltInRegistries.ITEM, VAMPIRIC_CHALICE_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, VAMPIRIC_CHALICE_ID)).rarity(Rarity.EPIC).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("vampiric_chalice"))));
+
+	public static final Identifier PHANTOM_CLOAK_CLASP_ID = StellaTower.id("phantom_cloak_clasp");
+	public static final Item PHANTOM_CLOAK_CLASP = Registry.register(BuiltInRegistries.ITEM, PHANTOM_CLOAK_CLASP_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, PHANTOM_CLOAK_CLASP_ID)).rarity(Rarity.EPIC).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("phantom_cloak_clasp"))));
+
+	public static final Identifier GLASS_CANNON_PRISM_ID = StellaTower.id("glass_cannon_prism");
+	public static final Item GLASS_CANNON_PRISM = Registry.register(BuiltInRegistries.ITEM, GLASS_CANNON_PRISM_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, GLASS_CANNON_PRISM_ID)).rarity(Rarity.EPIC).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("glass_cannon_prism"))));
+
+	public static final Identifier MERCHANTS_LUCKY_COIN_ID = StellaTower.id("merchants_lucky_coin");
+	public static final Item MERCHANTS_LUCKY_COIN = Registry.register(BuiltInRegistries.ITEM, MERCHANTS_LUCKY_COIN_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, MERCHANTS_LUCKY_COIN_ID)).rarity(Rarity.RARE).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("merchants_lucky_coin"))));
 
 	private MerchantItems() {
 	}
