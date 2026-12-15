@@ -6,6 +6,7 @@ import java.lang.invoke.MethodType;
 import java.util.function.IntUnaryOperator;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -37,6 +38,7 @@ public final class RpgBridge {
 	static final String RPG_SPELLS_CLASS = "com.stella.rpg.RpgSpells";
 	static final String RPG_SKILLS_CLASS = "com.stella.rpg.RpgSkills";
 	static final String ATTACK_PREVIEW_CLASS = "com.stella.rpg.AttackPreview";
+	static final String RPG_JOBS_CLASS = "com.stella.rpg.job.Jobs";
 	/** The six stat keys the RPG mod knows, summed for a creature that scales with the whole character. */
 	private static final String[] STAT_KEYS = {"str", "agi", "vit", "dex", "int", "luk"};
 
@@ -615,6 +617,30 @@ public final class RpgBridge {
 	/** Whether the RPG mod, or a stand-in for it, is answering. */
 	static boolean present() {
 		return stats() != NONE;
+	}
+
+	/**
+	 * The tier of the player's current RPG job (1 for base classes, 2 for Tier-2 classes).
+	 * Reads {@code Jobs.of(player).tier()} reflectively when {@code mod-stella-rpg} is present,
+	 * falling back to {@code 1} when absent or when {@code Job.tier()} is not defined.
+	 */
+	public static int jobTier(final @Nullable ServerPlayer player) {
+		if (player == null) {
+			return 1;
+		}
+		try {
+			Class<?> jobsClass = Class.forName(RPG_JOBS_CLASS, true, RpgBridge.class.getClassLoader());
+			Object job = jobsClass.getMethod("of", ServerPlayer.class).invoke(null, player);
+			if (job != null) {
+				Object tier = job.getClass().getMethod("tier").invoke(job);
+				if (tier instanceof Number number && number.intValue() >= 1) {
+					return number.intValue();
+				}
+			}
+		} catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+			// RPG mod absent or Job.tier() not yet defined: fall back to tier 1.
+		}
+		return 1;
 	}
 
 	static SpellModifiers.CastModifiers grow(final Player caster, final SpellModifiers.CastModifiers base) {

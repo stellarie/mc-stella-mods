@@ -59,7 +59,20 @@ public final class SpellbookCatalog {
 		definition("soul_vulcan", Items.SOUL_SAND, 120, 3786454, TargetMode.SELF, SoulVulcan::apply),
 		definition("spell_writer", Items.WRITABLE_BOOK, 2400, 3119978, TargetMode.SELF, SpellWriter::apply),
 		definition("silent_zone", Items.SCULK_SHRIEKER, 600, 0x7A8BFF, TargetMode.BLOCK, MoreSpells::applySilentZone),
-		definition("negative_field", Items.AMETHYST_SHARD, 600, 0x5CE1E6, TargetMode.BLOCK, MoreSpells::applyNegativeField)
+		definition("negative_field", Items.AMETHYST_SHARD, 600, 0x5CE1E6, TargetMode.BLOCK, MoreSpells::applyNegativeField),
+		// 12 Archmage Tier-2 Exclusive Spells (MAGE)
+		definition("astral_singularity", Items.ENDER_EYE, 320, 0x5B2EFF, TargetMode.BLOCK, Tier2ArcaneSpells::applyAstralSingularity),
+		definition("prismatic_ray", Items.AMETHYST_CLUSTER, 240, 0xFF5CE6, TargetMode.SELF, Tier2ArcaneSpells::applyPrismaticRay),
+		definition("chrono_stasis", Items.CLOCK, 340, 0xC89BFF, TargetMode.BLOCK, Tier2ArcaneSpells::applyChronoStasis),
+		definition("meteor_cataclysm", Items.FIRE_CHARGE, 380, 0xFF5A1F, TargetMode.BLOCK, Tier2ArcaneSpells::applyMeteorCataclysm),
+		definition("arcane_nova", Items.AMETHYST_SHARD, 220, 0x8E5CFF, TargetMode.SELF, Tier2ArcaneSpells::applyArcaneNova),
+		definition("mirror_mirage", Items.GLASS, 280, 0x9EE8FF, TargetMode.SELF, Tier2ArcaneSpells::applyMirrorMirage),
+		definition("void_chains", Items.ENDER_PEARL, 280, 0x6A32CC, TargetMode.BLOCK, Tier2ArcaneSpells::applyVoidChains),
+		definition("starlight_conduit", Items.NETHER_STAR, 360, 0xB8D8FF, TargetMode.SELF, Tier2ArcaneSpells::applyStarlightConduit),
+		definition("dimensional_rift", Items.ENDER_PEARL, 240, 0xA855FF, TargetMode.BLOCK, Tier2ArcaneSpells::applyDimensionalRift),
+		definition("frostbite_domain", Items.BLUE_ICE, 300, 0x74D7FF, TargetMode.BLOCK, Tier2ArcaneSpells::applyFrostbiteDomain),
+		definition("aether_overload", Items.GLOWSTONE_DUST, 360, 0x5CE6FF, TargetMode.SELF, Tier2ArcaneSpells::applyAetherOverload),
+		definition("supernova_collapse", Items.DRAGON_BREATH, 400, 0xFF8C2E, TargetMode.BLOCK, Tier2ArcaneSpells::applySupernovaCollapse)
 	);
 	/** The mage books, then every skill book: registration, scrolls, loot, and tooltips read this one list. */
 	public static final List<SpellDefinition> DEFINITIONS = java.util.stream.Stream.concat(

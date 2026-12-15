@@ -1,0 +1,15 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern": [
+		"BBB",
+		"BBB",
+		"BBB"
+	],
+	"key": {
+		"B": "#mod-stella-spells:spellbooks"
+	},
+	"result": {
+		"id": "mod-stella-spells:tome_of_knowledge",
+		"count": 1
+	}
+}
