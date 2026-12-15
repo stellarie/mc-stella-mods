@@ -37,7 +37,9 @@ public final class DragonRules {
 	public static final int ROOST_ARCHERS = 2;
 	public static final int ROOST_CAP = 12;
 
-	public static final float MAX_HEALTH = 600000.0F;
+	public static final float MAX_HEALTH = 900000.0F;
+	public static final double BASE_ARMOR = 18.0;
+	public static final double BASE_ARMOR_TOUGHNESS = 12.0;
 	/** A swoop or a dive starts this many ticks after the dragon begins to wind up for it. */
 	public static final int WINDUP_TICKS = 100;
 	/** A swoop or a dive locks its target this many ticks before it launches. */

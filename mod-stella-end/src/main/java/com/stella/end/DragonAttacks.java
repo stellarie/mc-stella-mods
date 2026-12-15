@@ -462,6 +462,8 @@ final class DragonAttacks {
 			}
 		}
 		state.dives.add(new DragonState.Dive(now, impact, pushed, charges));
+		float diveSummonBase = DragonRules.SWOOP_DAMAGE * DragonRules.damageMultiplier(state.buffs);
+		DamageRules.applyAntiSummonAoE(end, dragon, impact, DragonRules.DIVE_RADIUS, diveSummonBase, 1.2);
 		BossTelegraphPayload.sendShockwaveToNearby(end, impact.x, Rooftop.DECK_Y + 1.0, impact.z, (float) DragonRules.DIVE_RADIUS, 20, 0x9933FF);
 		BehaviorLog.info("[END] dragon dive landed at={} pushed={} charges={}", impact, pushed.size(), charges.size());
 	}
