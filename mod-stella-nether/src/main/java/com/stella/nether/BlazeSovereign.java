@@ -4,18 +4,24 @@ import com.mojang.serialization.Codec;
 import com.stella.mobs.StellaMobs;
 import com.stella.mobs.scaling.SpawnScaling;
 import com.stella.mobs.scaling.ThreatState;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -62,17 +68,45 @@ public final class BlazeSovereign {
 	/** The share of the Sovereign's health beyond the attribute's ceiling, as a divisor on hits taken. */
 	public static final AttachmentType<Double> DIVISOR = AttachmentRegistry.createPersistent(StellaNether.id("sovereign_divisor"), Codec.DOUBLE);
 
+	/** Exclusive attack ownership for a single Sovereign tick. */
+	public enum AttackOwner {
+		NONE,
+		STAGGER,
+		CHARGE,
+		SPECIAL,
+		BURST
+	}
+
+	/** Explicit result of a checked Sovereign spawn or rematch attempt. */
+	public record SpawnResult(boolean spawned, @Nullable Blaze sovereign) {
+		public static SpawnResult failed() {
+			return new SpawnResult(false, null);
+		}
+
+		public static SpawnResult of(final Blaze sovereign) {
+			return new SpawnResult(true, sovereign);
+		}
+	}
+
+	/** Per-Sovereign encounter state keyed by UUID: monotonic phase progression, emitted cues and attack ownership. */
+	private static final class Encounter {
+		final SovereignPhase.Progression phase = new SovereignPhase.Progression();
+		final List<SovereignPhase> cues = new ArrayList<>();
+		AttackOwner owner = AttackOwner.NONE;
+	}
+
 	/** Each raid's Sovereign bar, identity and object, by mode. */
 	private static final @Nullable ServerBossEvent[] BARS = new ServerBossEvent[RaidMode.values().length];
 	private static final @Nullable UUID[] CURRENT = new UUID[RaidMode.values().length];
 	/** The risen Sovereign's object while it stays loaded; the level's lookup sees only tracked entities. */
 	private static final @Nullable Blaze[] HELD = new Blaze[RaidMode.values().length];
+	private static final Map<UUID, Encounter> ENCOUNTERS = new ConcurrentHashMap<>();
 
 	private BlazeSovereign() {
 	}
 
 	/** What each fallen Sovereign left, by its identity, for as long as the server runs. */
-	private static final java.util.Map<UUID, List<net.minecraft.world.entity.item.ItemEntity>> SPOILS = new java.util.concurrent.ConcurrentHashMap<>();
+	private static final Map<UUID, List<net.minecraft.world.entity.item.ItemEntity>> SPOILS = new ConcurrentHashMap<>();
 
 	public static void register() {
 		// A debug command: a Sovereign where it is run, in the raid nether, for game masters.
@@ -91,6 +125,23 @@ public final class BlazeSovereign {
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			if (entity instanceof Blaze blaze && isSovereign(blaze) && blaze.level() instanceof ServerLevel level) {
 				dropSpoils(level, blaze);
+				if (level.dimension().equals(RaidTravel.RAID)) {
+					RaidMode mode = RaidInstance.modeAt(blaze.blockPosition());
+					RaidState state = RaidInstance.state(level.getServer(), mode);
+					Integer run = blaze.getAttached(SOVEREIGN);
+					if (state.active() && run != null && run == state.run()) {
+						RaidInstance.set(level.getServer(), state.withSovereignDefeated());
+					}
+				}
+				resetEncounter(blaze.getUUID());
+			}
+		});
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+			if (entity instanceof Blaze blaze && isSovereign(blaze)) {
+				Entity.RemovalReason reason = entity.getRemovalReason();
+				if (reason != null && reason.shouldDestroy()) {
+					resetEncounter(blaze.getUUID());
+				}
 			}
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
@@ -182,18 +233,82 @@ public final class BlazeSovereign {
 		tickSovereign(raid, blaze, bar, server.getTickCount());
 	}
 
+	private static Encounter encounter(final Blaze blaze) {
+		return ENCOUNTERS.computeIfAbsent(blaze.getUUID(), id -> new Encounter());
+	}
+
+	public static SovereignPhase phaseOf(final Blaze blaze) {
+		return encounter(blaze).phase.current();
+	}
+
+	public static AttackOwner attackOwnerOf(final Blaze blaze) {
+		Encounter encounter = ENCOUNTERS.get(blaze.getUUID());
+		return encounter == null ? AttackOwner.NONE : encounter.owner;
+	}
+
+	public static List<SovereignPhase> transitionCuesOf(final UUID sovereign) {
+		Encounter encounter = ENCOUNTERS.get(sovereign);
+		return encounter == null ? List.of() : List.copyOf(encounter.cues);
+	}
+
+	/** Resets all per-Sovereign encounter state (phase, cues, charge, specials, burst). */
+	public static void resetEncounter(final UUID sovereign) {
+		ENCOUNTERS.remove(sovereign);
+		SovereignSpecials.forget(sovereign);
+		SovereignCharge.forget(sovereign);
+		SovereignBurst.forget(sovereign);
+	}
+
 	/** One tick of a Sovereign's own behaviour; shared by the raid's Sovereign and a free one. */
 	static void tickSovereign(final ServerLevel level, final Blaze blaze, final @Nullable ServerBossEvent bossBar, final int serverTick) {
+		if (!blaze.isAlive() || blaze.isRemoved()) {
+			resetEncounter(blaze.getUUID());
+			return;
+		}
 		// Again each tick: a Sovereign loaded from disk, or given the mobs mod's attack on load, gets its burst back.
 		SovereignBurst.install(blaze);
-		// A charge at a player keeping away holds everything else while it runs; so does its shield.
-		if (!SovereignCharge.tick(level, blaze)) {
-			SovereignSpecials.tick(level, blaze);
+
+		// Evaluate phase transitions before selecting the next attack.
+		Encounter encounter = encounter(blaze);
+		SovereignPhase previous = encounter.phase.current();
+		if (encounter.phase.update(blaze)) {
+			SovereignPhase next = encounter.phase.current();
+			emitPhaseTransitions(level, blaze, encounter, previous, next);
+			if (bossBar != null) {
+				updateBossBarPhase(bossBar, blaze, next);
+			}
 		}
+
+		// Stagger and active telegraphs take priority; charge, burst and specials never overlap.
+		if (SovereignCharge.staggered(blaze)) {
+			SovereignBurst.cancel(blaze);
+			SovereignCharge.tick(level, blaze);
+		} else if (SovereignSpecials.shielded(blaze)) {
+			SovereignBurst.cancel(blaze);
+			SovereignSpecials.tick(level, blaze);
+		} else if (SovereignCharge.running(blaze)) {
+			SovereignBurst.cancel(blaze);
+			SovereignCharge.tick(level, blaze);
+		} else if (SovereignSpecials.casting(blaze)) {
+			SovereignBurst.cancel(blaze);
+			SovereignSpecials.tick(level, blaze);
+		} else if (!SovereignBurst.active(blaze)) {
+			if (SovereignCharge.tick(level, blaze)) {
+				SovereignBurst.cancel(blaze);
+			} else {
+				SovereignSpecials.tick(level, blaze);
+				if (SovereignSpecials.casting(blaze)) {
+					SovereignBurst.cancel(blaze);
+				}
+			}
+		}
+		encounter.owner = resolveAttackOwner(blaze);
+
 		if (!SovereignSpecials.airborne(blaze) && !SovereignCharge.charging(blaze) && !SovereignSpecials.shielded(blaze)) {
 			keepNearGround(level, blaze);
 		}
 		if (bossBar != null && serverTick % 10 == 0) {
+			updateBossBarPhase(bossBar, blaze, encounter.phase.current());
 			bossBar.setProgress((float) (blaze.getHealth() / blaze.getMaxHealth()));
 			for (ServerPlayer player : List.copyOf(bossBar.getPlayers())) {
 				if (player.level() != level || player.distanceTo(blaze) > BAR_RANGE) {
@@ -208,6 +323,72 @@ public final class BlazeSovereign {
 		}
 	}
 
+	private static AttackOwner resolveAttackOwner(final Blaze blaze) {
+		if (SovereignCharge.staggered(blaze)) {
+			return AttackOwner.STAGGER;
+		}
+		if (SovereignCharge.running(blaze)) {
+			return AttackOwner.CHARGE;
+		}
+		if (SovereignSpecials.shielded(blaze)) {
+			SovereignSpecials.Cast last = SovereignSpecials.lastCast(blaze);
+			return last != null && last.staggeredAt() >= 0 ? AttackOwner.STAGGER : AttackOwner.SPECIAL;
+		}
+		if (SovereignSpecials.casting(blaze)) {
+			return AttackOwner.SPECIAL;
+		}
+		if (SovereignBurst.active(blaze)) {
+			return AttackOwner.BURST;
+		}
+		return AttackOwner.NONE;
+	}
+
+	private static void emitPhaseTransitions(
+		final ServerLevel level,
+		final Blaze blaze,
+		final Encounter encounter,
+		final SovereignPhase previous,
+		final SovereignPhase current
+	) {
+		if (!previous.isAtLeast(SovereignPhase.PHASE_II) && current.isAtLeast(SovereignPhase.PHASE_II)) {
+			encounter.cues.add(SovereignPhase.PHASE_II);
+			level.playSound(null, blaze.blockPosition(), SoundEvents.WITHER_AMBIENT, SoundSource.HOSTILE, 3.0F, 0.85F);
+			level.sendParticles(ParticleTypes.SOUL, blaze.getX(), blaze.getY(0.5), blaze.getZ(), 24, 1.4, 1.4, 1.4, 0.08);
+			level.sendParticles(ParticleTypes.EXPLOSION, blaze.getX(), blaze.getY(0.5), blaze.getZ(), 4, 1.0, 1.0, 1.0, 0.0);
+			BehaviorLog.info("[NETHER] sovereign phase_transition id={} phase=2 health={}/{}", blaze.getUUID(), blaze.getHealth(), blaze.getMaxHealth());
+		}
+		if (!previous.isAtLeast(SovereignPhase.PHASE_III) && current.isAtLeast(SovereignPhase.PHASE_III)) {
+			encounter.cues.add(SovereignPhase.PHASE_III);
+			level.playSound(null, blaze.blockPosition(), SoundEvents.WITHER_SPAWN, SoundSource.HOSTILE, 2.0F, 1.2F);
+			level.sendParticles(ParticleTypes.END_ROD, blaze.getX(), blaze.getY(0.5), blaze.getZ(), 36, 1.6, 1.6, 1.6, 0.12);
+			level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, blaze.getX(), blaze.getY(0.5), blaze.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
+			level.sendParticles(ParticleTypes.SOUL, blaze.getX(), blaze.getY(0.5), blaze.getZ(), 32, 1.5, 1.5, 1.5, 0.1);
+			BehaviorLog.info("[NETHER] sovereign phase_transition id={} phase=3 health={}/{}", blaze.getUUID(), blaze.getHealth(), blaze.getMaxHealth());
+		}
+	}
+
+	private static Component bossBarName(final Blaze blaze, final SovereignPhase phase) {
+		String numeral = switch (phase) {
+			case PHASE_I -> "I";
+			case PHASE_II -> "II";
+			case PHASE_III -> "III";
+		};
+		return blaze.getDisplayName().copy().append(Component.literal(" — Phase " + numeral));
+	}
+
+	private static BossEvent.BossBarColor bossBarColor(final SovereignPhase phase) {
+		return switch (phase) {
+			case PHASE_I -> BossEvent.BossBarColor.BLUE;
+			case PHASE_II -> BossEvent.BossBarColor.YELLOW;
+			case PHASE_III -> BossEvent.BossBarColor.RED;
+		};
+	}
+
+	private static void updateBossBarPhase(final ServerBossEvent bar, final Blaze blaze, final SovereignPhase phase) {
+		bar.setName(bossBarName(blaze, phase));
+		bar.setColor(bossBarColor(phase));
+	}
+
 	/** The summon command: in the raid nether, a Sovereign where the command is run; anywhere else, nothing. */
 	static int summonByCommand(final net.minecraft.commands.CommandSourceStack source) {
 		ServerLevel level = source.getLevel();
@@ -215,7 +396,12 @@ public final class BlazeSovereign {
 			source.sendFailure(Component.translatable("message.mod-stella-nether.summon.raid_only"));
 			return 0;
 		}
-		Blaze blaze = rise(level, source.getPosition());
+		Vec3 at = source.getPosition();
+		SpawnResult result = tryRise(level, RaidInstance.modeAt(BlockPos.containing(at)), at, false);
+		if (!result.spawned() || result.sovereign() == null) {
+			return 0;
+		}
+		Blaze blaze = result.sovereign();
 		source.sendSuccess(() -> Component.translatable("message.mod-stella-nether.summon.done", blaze.blockPosition().toShortString()), true);
 		return 1;
 	}
@@ -263,21 +449,54 @@ public final class BlazeSovereign {
 
 	/** Raises the Sovereign of the raid a spot lies in, and marks the run so none rises again in it. */
 	public static Blaze rise(final ServerLevel raid, final Vec3 at) {
-		MinecraftServer server = raid.getServer();
 		RaidMode mode = RaidInstance.modeAt(BlockPos.containing(at));
+		SpawnResult result = tryRise(raid, mode, at, false);
+		return result.sovereign();
+	}
+
+	/**
+	 * Checked rematch spawn for Infernal Tribute: requires the raid dimension and no living Sovereign in {@code mode}.
+	 * Verifies entity insertion before publishing CURRENT, HELD, raid state or boss bars.
+	 */
+	public static SpawnResult spawnRematch(final ServerLevel raid, final RaidMode mode, final Vec3 at) {
+		if (!raid.dimension().equals(RaidTravel.RAID)) {
+			return SpawnResult.failed();
+		}
+		if (find(raid.getServer(), mode) != null) {
+			return SpawnResult.failed();
+		}
+		return tryRise(raid, mode, at, true);
+	}
+
+	/**
+	 * Checked Sovereign spawn: creates and inserts the entity first, and only publishes CURRENT, HELD, raid state,
+	 * encounter state and boss bar once insertion succeeds.
+	 */
+	public static SpawnResult tryRise(final ServerLevel raid, final RaidMode mode, final Vec3 at, final boolean rematch) {
+		MinecraftServer server = raid.getServer();
 		RaidState state = RaidInstance.state(server, mode);
 		int level = threatLevel(raid, mode);
 		Blaze blaze = create(raid, state.run(), level);
+		if (blaze == null) {
+			return SpawnResult.failed();
+		}
 		blaze.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
-		raid.addFreshEntity(blaze);
+		if (!raid.addFreshEntity(blaze)) {
+			return SpawnResult.failed();
+		}
+		UUID previous = CURRENT[mode.ordinal()];
+		if (previous != null) {
+			resetEncounter(previous);
+		}
+		ENCOUNTERS.put(blaze.getUUID(), new Encounter());
 		SovereignBurst.install(blaze);
 		CURRENT[mode.ordinal()] = blaze.getUUID();
 		HELD[mode.ordinal()] = blaze;
 		RaidInstance.set(server, state.withSovereignRisen());
 		closeBar(mode);
-		BARS[mode.ordinal()] = new ServerBossEvent(blaze.getUUID(), blaze.getDisplayName(), BossEvent.BossBarColor.BLUE, BossEvent.BossBarOverlay.NOTCHED_10);
-		BehaviorLog.info("[NETHER] sovereign risen mode={} run={} at={} level={} health={}", mode, state.run(), blaze.blockPosition(), level, BASE_HEALTH * SpawnScaling.healthMultiplier(level));
-		return blaze;
+		BARS[mode.ordinal()] = new ServerBossEvent(blaze.getUUID(), bossBarName(blaze, SovereignPhase.PHASE_I), bossBarColor(SovereignPhase.PHASE_I), BossEvent.BossBarOverlay.NOTCHED_10);
+		BehaviorLog.info("[NETHER] sovereign risen mode={} run={} rematch={} at={} level={} health={}", mode, state.run(), rematch, blaze.blockPosition(), level, BASE_HEALTH * SpawnScaling.healthMultiplier(level));
+		return SpawnResult.of(blaze);
 	}
 
 	public static @Nullable ServerBossEvent bar(final RaidMode mode) {
@@ -390,8 +609,7 @@ public final class BlazeSovereign {
 		// The raid's Sovereign only: a free one keeps its state across a raid reset.
 		UUID current = CURRENT[mode.ordinal()];
 		if (current != null) {
-			SovereignSpecials.forget(current);
-			SovereignCharge.forget(current);
+			resetEncounter(current);
 		}
 		CURRENT[mode.ordinal()] = null;
 		HELD[mode.ordinal()] = null;

@@ -21,6 +21,7 @@ public final class StellaNether implements ModInitializer {
 		NetherItems.register();
 		RaidTravel.register();
 		GuardianWindow.register();
+		BossTelegraphPayload.register();
 		GuardianHub.register();
 		RaidInstance.register();
 		RaidLoot.register();
@@ -34,6 +35,7 @@ public final class StellaNether implements ModInitializer {
 		SovereignSpecials.register();
 		FlameMantle.register();
 		BlazeEnchantments.register();
+		InfernalTribute.register();
 		BehaviorLog.info("[NETHER] initialized");
 	}
 

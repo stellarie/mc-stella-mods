@@ -15,6 +15,7 @@ public final class NetherClient implements ClientModInitializer {
 		EntityRendererRegistry.register(BlazeGuardian.TYPE, BlazeRenderer::new);
 		ClientPlayNetworking.registerGlobalReceiver(GuardianWindow.Open.TYPE,
 			(payload, context) -> context.client().setScreenAndShow(new GuardianScreen(payload)));
+		BossTelegraphRenderer.register();
 		com.stella.nether.BehaviorLog.info("[NETHER] client ready");
 	}
 }

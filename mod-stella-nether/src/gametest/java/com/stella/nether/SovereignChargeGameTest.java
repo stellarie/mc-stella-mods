@@ -124,4 +124,75 @@ public class SovereignChargeGameTest {
 			})
 			.thenSucceed();
 	}
+
+	/** AC3: Every charge marks its complete lane for 30 server ticks before movement or damage. */
+	@GameTest(environment = "mod-stella-nether-test:charge_mark", maxTicks = 600)
+	public void chargeMarksLaneForThirtyTicksBeforeMovement(final GameTestHelper helper) {
+		SovereignSpecialsGameTest.Scene scene = SoulNovaGameTest.wideScene(helper);
+		Zombie east = target(helper, scene, scene.floor().add(16.0, 0.0, 0.0));
+		SovereignCharge.Charge[] charge = new SovereignCharge.Charge[1];
+		int[] ticks = new int[1];
+		double[] maxDriftDuringMark = new double[1];
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(SovereignSpecialsGameTest.ready(scene, east), "the arena's entities are not loaded"))
+			.thenExecute(() -> {
+				charge[0] = SovereignCharge.start(scene.sovereign(), east);
+				StellaNether.LOGGER.info("[BEHAVIOR] test=chargeTelegraph state=started start={}", charge[0].start());
+			})
+			.thenWaitUntil(() -> {
+				SovereignSpecialsGameTest.ready(scene, east);
+				ticks[0]++;
+				double drift = scene.sovereign().position().distanceTo(charge[0].start());
+				if (ticks[0] <= 30) {
+					maxDriftDuringMark[0] = Math.max(maxDriftDuringMark[0], drift);
+				}
+				if (ticks[0] % 5 == 0) {
+					StellaNether.LOGGER.info("[BEHAVIOR] test=chargeTelegraph tick={} drift={}", ticks[0], String.format("%.3f", drift));
+				}
+				helper.assertTrue(ticks[0] >= 35, "waiting for 30-tick telegraph and dash start");
+			})
+			.thenExecute(() -> {
+				double afterDash = scene.sovereign().position().distanceTo(charge[0].start());
+				NetherTestSupport.result("chargeTelegraph", "maxDrift30=" + String.format("%.3f", maxDriftDuringMark[0])
+					+ " after35=" + String.format("%.3f", afterDash));
+				SovereignSpecialsGameTest.end(helper, scene, east);
+				helper.assertTrue(maxDriftDuringMark[0] < 0.05 && afterDash > 0.5,
+					"drift during 30-tick mark was " + maxDriftDuringMark[0] + " and after 35 ticks was " + afterDash);
+			})
+			.thenSucceed();
+	}
+
+	/** AC3 & AC4: Sidestepping after lane mark evades the aim-locked dash and triggers a 40-tick stagger without volley. */
+	@GameTest(environment = "mod-stella-nether-test:charge_miss", maxTicks = 800)
+	public void sidesteppingEvadesLockedLaneAndTriggersMissStaggerWithoutVolley(final GameTestHelper helper) {
+		SovereignSpecialsGameTest.Scene scene = SoulNovaGameTest.wideScene(helper);
+		Zombie runner = target(helper, scene, scene.floor().add(16.0, 0.0, 0.0));
+		SovereignCharge.Charge[] charge = new SovereignCharge.Charge[1];
+		int[] ticks = new int[1];
+		boolean[] sidestepped = new boolean[1];
+		helper.startSequence()
+			.thenWaitUntil(() -> helper.assertTrue(SovereignSpecialsGameTest.ready(scene, runner), "the arena's entities are not loaded"))
+			.thenExecute(() -> charge[0] = SovereignCharge.start(scene.sovereign(), runner))
+			.thenWaitUntil(() -> {
+				SovereignSpecialsGameTest.ready(scene, runner);
+				ticks[0]++;
+				if (!sidestepped[0] && ticks[0] >= 10) {
+					sidestepped[0] = true;
+					runner.snapTo(scene.floor().x + 16.0, scene.floor().y, scene.floor().z - 8.0, 0.0F, 0.0F);
+					StellaNether.LOGGER.info("[BEHAVIOR] test=chargeMissStagger state=sidestepped tick={}", ticks[0]);
+				}
+				helper.assertTrue(charge[0].phase() == SovereignCharge.Phase.DONE, "charge has not finished");
+			})
+			.thenExecute(() -> {
+				SovereignCharge.Charge made = charge[0];
+				double lateralDrift = Math.abs(scene.sovereign().position().z - made.start().z);
+				int shots = made.shots().size();
+				NetherTestSupport.result("chargeMissStagger", "lateralDrift=" + String.format("%.2f", lateralDrift) + " shots=" + shots);
+				made.shots().forEach(net.minecraft.world.entity.Entity::discard);
+				SovereignSpecialsGameTest.end(helper, scene, runner);
+				helper.assertTrue(lateralDrift < 1.5 && shots == 0,
+					"missed charge drifted laterally by " + lateralDrift + " and fired " + shots + " volley shots");
+			})
+			.thenSucceed();
+	}
 }

@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -57,7 +59,9 @@ public final class SovereignSpecials {
 	/** How far a spiral fireball flies before it is spent. */
 	public static final double SPIRAL_REACH = 32.0;
 
-	public static final int BROOD_SIZE = 5;
+	public static final int BROOD_SIZE = 3;
+	/** Maximum living brood blazes a single Sovereign may own at once across all casts. */
+	public static final int BROOD_MAX_ACTIVE = BROOD_SIZE;
 	/** Marks a Sovereign's brood blaze, so the raid gives it a level of its own when it loads. */
 	public static final net.fabricmc.fabric.api.attachment.v1.AttachmentType<Boolean> BROOD_MARK =
 		net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry.createPersistent(StellaNether.id("brood"), com.mojang.serialization.Codec.BOOL);
@@ -81,8 +85,8 @@ public final class SovereignSpecials {
 	public static final int VORTEX_TICKS = 30 * 20;
 	/** The sphere the flames set out from, the reach of its slowing, and the reach of its burst. */
 	public static final double VORTEX_RADIUS = 16.0;
-	/** Slowness III, on every player within the sphere while it channels. */
-	public static final int VORTEX_SLOW_AMPLIFIER = 2;
+	/** Slowness II, on every player within the sphere while it channels. */
+	public static final int VORTEX_SLOW_AMPLIFIER = 1;
 	private static final int VORTEX_SLOW_TICKS = 40;
 	public static final double VORTEX_BULLET_SPEED = 0.35;
 	public static final int VORTEX_BULLETS_EVERY = 4;
@@ -91,8 +95,8 @@ public final class SovereignSpecials {
 	public static final double VORTEX_HIT_REACH = 0.3;
 	public static final float VORTEX_BULLET_DAMAGE = 1.5F;
 	public static final int VORTEX_BULLET_BURN_SECONDS = 4;
-	/** The fixed share of the Sovereign's whole health the shield holds: a fifth. */
-	public static final double VORTEX_SHIELD_SHARE = 0.20;
+	/** The fixed share of the Sovereign's whole health the shield holds: 15%. */
+	public static final double VORTEX_SHIELD_SHARE = 0.15;
 	/** How long a Sovereign whose shield is broken stands staggered, neither moving nor attacking. */
 	public static final int VORTEX_STAGGER_TICKS = 8 * 20;
 	public static final float VORTEX_BLAST_DAMAGE = 10.0F;
@@ -271,10 +275,14 @@ public final class SovereignSpecials {
 		int countdown = FIRST_SPECIAL_TICKS;
 		int next;
 		boolean paused;
+		final SovereignPhase.Progression phase = new SovereignPhase.Progression();
 		final List<Special> history = new ArrayList<>();
+		final Set<UUID> brood = ConcurrentHashMap.newKeySet();
 	}
 
 	private static final Map<UUID, Control> CONTROLS = new ConcurrentHashMap<>();
+	/** Maps each living brood child UUID to its owning Sovereign UUID. */
+	private static final Map<UUID, UUID> BROOD_OWNERS = new ConcurrentHashMap<>();
 
 	/** How a vortex flame ended: it reached the centre, or it hit a player. */
 	public enum BulletEnd {
@@ -333,6 +341,47 @@ public final class SovereignSpecials {
 
 	public static void register() {
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> spendRanged());
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> onEntityTerminated(entity));
+		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+			Entity.RemovalReason reason = entity.getRemovalReason();
+			if (reason != null && reason.shouldDestroy()) {
+				onEntityTerminated(entity);
+			}
+		});
+	}
+
+	private static void onEntityTerminated(final Entity entity) {
+		UUID id = entity.getUUID();
+		releaseBroodChild(id);
+		if (entity instanceof Blaze blaze && CONTROLS.containsKey(id)) {
+			dropShield(blaze);
+			forget(id);
+		}
+	}
+
+	private static void releaseBroodChild(final UUID childId) {
+		UUID owner = BROOD_OWNERS.remove(childId);
+		if (owner != null) {
+			Control control = CONTROLS.get(owner);
+			if (control != null) {
+				control.brood.remove(childId);
+			}
+		}
+	}
+
+	private static void reconcileBrood(final ServerLevel raid, final Control control) {
+		for (UUID childId : List.copyOf(control.brood)) {
+			Entity entity = raid.getEntity(childId);
+			if (entity == null) {
+				// Temporarily unloaded: preserve ownership until confirmed death or permanent removal.
+				continue;
+			}
+			Entity.RemovalReason reason = entity.getRemovalReason();
+			if (!entity.isAlive() || (reason != null && reason.shouldDestroy())) {
+				control.brood.remove(childId);
+				BROOD_OWNERS.remove(childId);
+			}
+		}
 	}
 
 	/** Spends every ranged fireball past its reach; one gone on its own, by a hit, is only forgotten. */
@@ -406,40 +455,123 @@ public final class SovereignSpecials {
 		return control != null && control.active != null && control.active.special == Special.DIVE && !control.active.done;
 	}
 
+	public static int activeBroodCount(final Blaze blaze) {
+		Control control = CONTROLS.get(blaze.getUUID());
+		return control == null ? 0 : control.brood.size();
+	}
+
+	public static Set<UUID> activeBrood(final Blaze blaze) {
+		Control control = CONTROLS.get(blaze.getUUID());
+		return control == null ? Set.of() : Set.copyOf(control.brood);
+	}
+
+	public static @Nullable UUID broodOwner(final UUID child) {
+		return BROOD_OWNERS.get(child);
+	}
+
+	public static SovereignPhase phase(final Blaze blaze) {
+		Control control = control(blaze);
+		control.phase.update(blaze);
+		return control.phase.current();
+	}
+
+	private static void cleanupActive(final Control control) {
+		Cast active = control.active;
+		if (active != null && !active.done) {
+			if (active.special == Special.VORTEX) {
+				dropShield(active.blaze);
+				active.shield = false;
+				fadeBullets(active);
+			}
+			active.done = true;
+		}
+	}
+
 	static void forget(final UUID sovereign) {
-		CONTROLS.remove(sovereign);
+		Control control = CONTROLS.remove(sovereign);
+		if (control != null) {
+			cleanupActive(control);
+			for (UUID child : control.brood) {
+				BROOD_OWNERS.remove(child, sovereign);
+			}
+			control.brood.clear();
+		}
 	}
 
 	/** Starts a special at once against a target. */
 	public static Cast cast(final Blaze blaze, final Special special, final LivingEntity target) {
 		Control control = control(blaze);
+		cleanupActive(control);
 		Cast cast = new Cast(special, blaze, target);
 		control.active = cast;
 		control.last = cast;
 		control.history.add(special);
+		if (blaze.level() instanceof ServerLevel raid) {
+			if (special == Special.DIVE) {
+				BossTelegraphPayload.sendCircleToNearby(
+					raid, cast.centre.x, cast.centre.y, cast.centre.z, (float) DIVE_HALF_WIDTH, DIVE_RISE_TICKS + DIVE_HOVER_TICKS + 8, 0xFFFFFF);
+			} else if (special == Special.CHARGED_WAVE) {
+				BossTelegraphPayload.sendCircleToNearby(
+					raid, cast.home.x, cast.home.y, cast.home.z, (float) WAVE_RADIUS, (int) (WAVE_RADIUS / WAVE_SPEED), 0xFFFFFF);
+				float yawDeg = (float) Math.toDegrees(Math.atan2(target.getX() - cast.home.x, target.getZ() - cast.home.z));
+				BossTelegraphPayload.sendSlashToNearby(
+					raid, cast.home.x, cast.home.y + 1.0, cast.home.z, (float) (WAVE_RADIUS * 0.65), 0.0F, yawDeg, (int) (WAVE_RADIUS / WAVE_SPEED), 0xFF9933);
+			}
+		}
 		BehaviorLog.info("[NETHER] sovereign special={} target={}", special, target.getScoreboardName());
 		return cast;
+	}
+
+	private static @Nullable Special nextEligibleSpecial(final Control control, final SovereignPhase phase) {
+		if (!phase.specialsEnabled()) {
+			return null;
+		}
+		for (int i = 0; i < ROTATION.size(); i++) {
+			Special candidate = ROTATION.get(Math.floorMod(control.next++, ROTATION.size()));
+			if (phase.allowsSpecial(candidate)) {
+				return candidate;
+			}
+		}
+		return null;
 	}
 
 	/** Runs the active special a tick, or counts down to the next while a target is near. */
 	static void tick(final ServerLevel raid, final Blaze blaze) {
 		Control control = control(blaze);
+		if (!blaze.isAlive() || blaze.isRemoved()) {
+			cleanupActive(control);
+			dropShield(blaze);
+			control.active = null;
+			return;
+		}
+		reconcileBrood(raid, control);
+		boolean phaseChanged = control.phase.update(blaze);
+		SovereignPhase phase = control.phase.current();
+		if (phaseChanged && control.active == null && phase.specialsEnabled()) {
+			int limit = control.history.isEmpty() ? phase.firstSpecialTicks() : phase.specialEveryTicks();
+			if (control.countdown > limit) {
+				control.countdown = limit;
+			}
+		}
 		Cast active = control.active;
 		if (active != null) {
 			step(raid, active);
 			active.age++;
 			if (active.done) {
 				control.active = null;
-				control.countdown = SPECIAL_EVERY_TICKS;
+				control.countdown = control.phase.current().specialEveryTicks();
 			}
 			return;
 		}
 		LivingEntity target = blaze.getTarget();
-		if (control.paused || target == null || !target.isAlive() || target.distanceTo(blaze) > SPECIAL_RANGE) {
+		if (control.paused || !phase.specialsEnabled() || target == null || !target.isAlive() || target.distanceTo(blaze) > SPECIAL_RANGE) {
 			return;
 		}
 		if (--control.countdown <= 0) {
-			cast(blaze, ROTATION.get(control.next++ % ROTATION.size()), target);
+			Special next = nextEligibleSpecial(control, phase);
+			if (next != null) {
+				cast(blaze, next, target);
+			}
 		}
 	}
 
@@ -488,8 +620,11 @@ public final class SovereignSpecials {
 
 	private static void brood(final ServerLevel raid, final Cast cast) {
 		Blaze blaze = cast.blaze;
-		for (int i = 0; i < BROOD_SIZE; i++) {
-			double angle = 2.0 * Math.PI * i / BROOD_SIZE;
+		Control control = control(blaze);
+		reconcileBrood(raid, control);
+		int available = Math.max(0, BROOD_MAX_ACTIVE - control.brood.size());
+		for (int i = 0; i < available; i++) {
+			double angle = 2.0 * Math.PI * i / Math.max(1, available);
 			Blaze child = EntityTypes.BLAZE.create(raid, EntitySpawnReason.MOB_SUMMONED);
 			if (child == null) {
 				continue;
@@ -501,6 +636,8 @@ public final class SovereignSpecials {
 			child.setTarget(cast.target);
 			if (raid.addFreshEntity(child)) {
 				cast.spawned.add(child);
+				control.brood.add(child.getUUID());
+				BROOD_OWNERS.put(child.getUUID(), blaze.getUUID());
 			}
 		}
 		raid.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, blaze.getX(), blaze.getY() + 1.0, blaze.getZ(), 40, BROOD_RING, 1.0, BROOD_RING, 0.05);
@@ -538,6 +675,8 @@ public final class SovereignSpecials {
 		raid.sendParticles(ParticleTypes.FLAME, cast.centre.x, cast.centre.y + 0.3, cast.centre.z, 160, DIVE_HALF_WIDTH / 2, 0.3, DIVE_HALF_WIDTH / 2, 0.04);
 		raid.sendParticles(ParticleTypes.EXPLOSION_EMITTER, cast.centre.x, cast.centre.y + 1.0, cast.centre.z, 1, 0.0, 0.0, 0.0, 0.0);
 		raid.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, cast.centre.x, cast.centre.y + 0.5, cast.centre.z, 120, DIVE_HALF_WIDTH / 2, 0.5, DIVE_HALF_WIDTH / 2, 0.05);
+		BossTelegraphPayload.sendShockwaveToNearby(raid, cast.centre.x, cast.centre.y, cast.centre.z, (float) DIVE_HALF_WIDTH, 16, 0xFF7722);
+		BossTelegraphPayload.sendPillarToNearby(raid, cast.centre.x, cast.centre.y, cast.centre.z, 2.4F, 10.0F, 18, 0xFFCC55);
 		raid.playSound(null, BlockPos.containing(cast.centre), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 4.0F, 0.8F);
 		cast.lastActionAge = cast.age;
 		cast.done = true;
@@ -548,6 +687,10 @@ public final class SovereignSpecials {
 		if (cast.age == 0) {
 			cast.vortexCentre = new Vec3(blaze.getX(), blaze.getY() + blaze.getBbHeight() * 0.5, blaze.getZ());
 			raiseShield(raid, cast);
+			BossTelegraphPayload.sendCircleToNearby(
+				raid, cast.vortexCentre.x, blaze.getY(), cast.vortexCentre.z, (float) VORTEX_RADIUS, VORTEX_TICKS, 0x80D4FF);
+			BossTelegraphPayload.sendPillarToNearby(
+				raid, cast.vortexCentre.x, blaze.getY(), cast.vortexCentre.z, 2.6F, 12.0F, VORTEX_TICKS, 0x80D4FF);
 		}
 		holdStill(cast);
 		if (cast.staggeredAt >= 0) {
@@ -657,6 +800,7 @@ public final class SovereignSpecials {
 	/** The channel begins: a shield of {@link #VORTEX_SHIELD_SHARE} of its whole health, as absorption. */
 	private static void raiseShield(final ServerLevel raid, final Cast cast) {
 		Blaze blaze = cast.blaze;
+		dropShield(blaze);
 		double points = shieldPoints(blaze);
 		net.minecraft.world.entity.ai.attributes.AttributeInstance max = blaze.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_ABSORPTION);
 		if (max != null) {

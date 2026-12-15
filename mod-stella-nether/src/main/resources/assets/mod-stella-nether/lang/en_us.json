@@ -24,5 +24,13 @@
   "screen.mod-stella-nether.join.normal.hover": "Join the running normal raid. Its mobs are level %s.",
   "screen.mod-stella-nether.join.hard": "Join the hard raid (level %s)",
   "screen.mod-stella-nether.join.hard.hover": "Join the running hard raid. Its mobs hold two boons each and are level %s.",
-  "screen.mod-stella-nether.cancel": "Cancel"
+  "screen.mod-stella-nether.cancel": "Cancel",
+  "message.mod-stella-nether.tribute.success": "Infernal Tribute accepted. A Blaze Sovereign rises at %s.",
+  "message.mod-stella-nether.tribute.raid_only": "Infernal Tribute can only be offered at a Blaze Guardian in the Nether or raid nether.",
+  "message.mod-stella-nether.tribute.not_completed": "Defeat the raid's Blaze Sovereign before offering Infernal Tribute.",
+  "message.mod-stella-nether.tribute.active_sovereign": "A Blaze Sovereign is already active in this raid.",
+  "message.mod-stella-nether.tribute.reserved_core": "Your final Blaze Core is reserved for the End. Carry at least two to offer Infernal Tribute.",
+  "message.mod-stella-nether.tribute.invalid_location": "No valid arena ground is available here for a Blaze Sovereign rematch.",
+  "message.mod-stella-nether.tribute.duplicate": "An Infernal Tribute offering is already in progress for this raid.",
+  "message.mod-stella-nether.tribute.failed": "The Infernal Tribute could not summon a Blaze Sovereign. Your Blaze Core was not consumed."
 }

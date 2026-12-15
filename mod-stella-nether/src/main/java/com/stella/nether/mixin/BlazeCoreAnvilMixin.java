@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** A weapon or armor piece on the left and a Blaze Core on the right: Overclock or Magma Armor, for one core and some levels. */
+/** A weapon or armor piece on the left and a Blaze Core on the right: advances Overclock or Magma Armor by one rank up to III, for one core and some levels. */
 @Mixin(AnvilMenu.class)
 public abstract class BlazeCoreAnvilMixin {
 	@Accessor("cost")
