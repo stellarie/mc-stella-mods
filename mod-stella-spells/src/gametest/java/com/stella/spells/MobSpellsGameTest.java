@@ -47,19 +47,20 @@ public class MobSpellsGameTest {
 	}
 
 	@GameTest
-	public void aWitchCarriesOneStrikingAndOneAidingSpell(final GameTestHelper helper) {
+	public void aWitchCarriesTwoSignatureAndTwoRandomCombatSpells(final GameTestHelper helper) {
 		floor(helper);
 		Witch witch = mob(helper, EntityTypes.WITCH, 2, 2, List.of());
 		List<String> spells = MobSpells.spellsOf(witch);
-		long striking = spells.stream().filter(MobSpells.OFFENSIVE::contains).count();
-		long aiding = spells.stream().filter(MobSpells.SUPPORT::contains).count();
-		LOG.info("[SPELLTEST] test=aWitchCarriesOneStrikingAndOneAidingSpell RESULT spells={}", spells);
-		helper.assertTrue(spells.size() == 2 && striking == 1 && aiding == 1, "the witch carries " + spells);
+		boolean hasSignatures = spells.containsAll(MobSpells.WITCH_SIGNATURE);
+		long randoms = spells.stream().filter(MobSpells.WITCH_RANDOM_POOL::contains).distinct().count();
+		LOG.info("[SPELLTEST] test=aWitchCarriesTwoSignatureAndTwoRandomCombatSpells RESULT spells={}", spells);
+		helper.assertTrue(spells.size() == 4 && hasSignatures && randoms == MobSpells.WITCH_RANDOM_COUNT
+			&& MobSpells.offensiveOf(witch).size() == 4, "the witch carries " + spells);
 		helper.succeed();
 	}
 
 	@GameTest
-	public void aBossWitchCarriesThreeStrikingAndThreeAidingSpells(final GameTestHelper helper) {
+	public void aBossWitchKeepsItsFourSpellKitOnTopUp(final GameTestHelper helper) {
 		floor(helper);
 		Witch witch = mob(helper, EntityTypes.WITCH, 2, 2, List.of());
 		for (String id : List.of("elite_scale", "boss_scale")) {
@@ -68,11 +69,11 @@ public class MobSpellsGameTest {
 		}
 		MobSpells.topUpKit(witch);
 		List<String> spells = MobSpells.spellsOf(witch);
-		List<String> striking = spells.stream().filter(MobSpells.OFFENSIVE::contains).toList();
-		List<String> aiding = spells.stream().filter(MobSpells.SUPPORT::contains).toList();
-		LOG.info("[SPELLTEST] test=aBossWitchCarriesThreeStrikingAndThreeAidingSpells RESULT spells={}", spells);
-		helper.assertTrue(striking.size() == 3 && aiding.size() == 3 && spells.size() == 6
-			&& spells.stream().distinct().count() == 6, "the boss witch carries " + spells);
+		boolean hasSignatures = spells.containsAll(MobSpells.WITCH_SIGNATURE);
+		long randoms = spells.stream().filter(MobSpells.WITCH_RANDOM_POOL::contains).distinct().count();
+		LOG.info("[SPELLTEST] test=aBossWitchKeepsItsFourSpellKitOnTopUp RESULT spells={}", spells);
+		helper.assertTrue(spells.size() == 4 && hasSignatures && randoms == MobSpells.WITCH_RANDOM_COUNT
+			&& spells.stream().distinct().count() == 4, "the boss witch carries " + spells);
 		helper.succeed();
 	}
 

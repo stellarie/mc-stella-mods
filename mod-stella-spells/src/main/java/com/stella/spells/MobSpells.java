@@ -41,8 +41,8 @@ import net.minecraft.world.level.ClipContext;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Mobs that cast. A witch carries two spells chosen when it spawns, one to strike with and one to aid its
- * side. A stray casts Ice Lance, and an elite or boss stray Frozen Meteor too, with no combo needed. An
+ * Mobs that cast. A hostile witch carries its two signature spells plus two random Mage combat spells rolled
+ * when it spawns. A stray casts Ice Lance, and an elite or boss stray Frozen Meteor too, with no combo needed. An
  * evoker or an illusioner casts Sanctuary over the illagers around it when one of them is hurt. The village
  * witch strikes the village's foes and heals and blesses its friends. Every spell keeps its own cooldown.
  */
@@ -62,6 +62,12 @@ public final class MobSpells {
 		"shadow_veil", "purify", "quicksilver");
 	public static final List<String> PACK_AREA_OFFENSIVE = List.of("void_well", "dragonfall", "wardens_roar",
 		"sapping_hex", "frost_nova", "earthspike", "plague_cloud", "flame_ring", "gravity");
+	public static final List<String> WITCH_SIGNATURE = List.of("plague_cloud", "wither_seal");
+	public static final List<String> WITCH_RANDOM_POOL = List.of(
+		"spark_shot", "frostbind", "briar_snare", "ember_brand", "soul_siphon",
+		"void_well", "frost_nova", "blinding_flash", "tidal_push"
+	);
+	public static final int WITCH_RANDOM_COUNT = 2;
 	public static final List<String> VILLAGE_WITCH_OFFENSIVE = List.of("wardens_roar", "spark_shot");
 	public static final List<String> VILLAGE_WITCH_SUPPORT = List.of("life_bloom", "purify");
 	public static final int VILLAGE_WITCH_ROAR_COOLDOWN_TICKS = 300;
@@ -119,7 +125,7 @@ public final class MobSpells {
 		});
 	}
 
-	/** Gives a mob its casting, once; a witch rolls its two spells the first time and keeps them in its tags. */
+	/** Gives a mob its casting, once; a hostile witch gets its signature spells and two random combat spells in its tags. */
 	public static void install(final Mob mob) {
 		if (has(mob, Caster.class) || has(mob, IllagerMend.class)) {
 			return;
@@ -147,8 +153,15 @@ public final class MobSpells {
 		return isElite(mob) ? 2 : 1;
 	}
 
-	/** Adds distinct offensive and defensive skills up to the rank's count; never removes one. */
+	/** Adds a hostile witch's signature + random combat spells, or distinct offensive and defensive skills up to the rank's count; never removes one. */
 	public static void topUpKit(final Mob mob) {
+		if (mob instanceof Witch && !mob.entityTags().contains(VILLAGE_WITCH_TAG)) {
+			for (String spell : WITCH_SIGNATURE) {
+				mob.addTag(CAST_TAG_PREFIX + spell);
+			}
+			fill(mob, WITCH_RANDOM_POOL, WITCH_RANDOM_COUNT);
+			return;
+		}
 		int size = kitSize(mob);
 		fill(mob, OFFENSIVE, size);
 		fill(mob, SUPPORT, size);
@@ -187,7 +200,9 @@ public final class MobSpells {
 		if (mob instanceof Stray) {
 			return isElite(mob) ? List.of("ice_lance", FROZEN_METEOR) : List.of("ice_lance");
 		}
-		return spellsOf(mob).stream().filter(OFFENSIVE::contains).toList();
+		return spellsOf(mob).stream()
+			.filter(spell -> OFFENSIVE.contains(spell) || PACK_AREA_OFFENSIVE.contains(spell))
+			.toList();
 	}
 
 	public static List<String> supportOf(final Mob mob) {
