@@ -125,6 +125,11 @@ public final class MerchantItems {
 		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ECLIPSE_RAILBOW_ID)).durability(1200).rarity(Rarity.EPIC)
 			.component(ItemDescription.TYPE, lore("eclipse_railbow"))));
 
+	public static final Identifier RUNIC_RESONANCE_ORB_ID = StellaTower.id("runic_resonance_orb");
+	public static final Item RUNIC_RESONANCE_ORB = Registry.register(BuiltInRegistries.ITEM, RUNIC_RESONANCE_ORB_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, RUNIC_RESONANCE_ORB_ID)).rarity(Rarity.EPIC).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("runic_resonance_orb"))));
+
 	private MerchantItems() {
 	}
 

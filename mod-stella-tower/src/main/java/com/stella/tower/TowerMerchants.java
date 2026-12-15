@@ -58,6 +58,9 @@ public final class TowerMerchants {
 	public static final int STRAY = 6;
 	public static final String COUNT_SHARE = "mod-stella-equips-enchants:emerald-count";
 	public static final String SPEND_SHARE = "mod-stella-equips-enchants:emerald-spend";
+	public static final int RUNE_TRADE_IN_BASE = 25;
+	public static final int RUNE_TRADE_IN_PER_FLOOR = 2;
+	public static final int RUNE_TRADE_IN_CAP = 250;
 
 	public static final ResourceKey<EntityType<?>> KEY = ResourceKey.create(Registries.ENTITY_TYPE, StellaTower.id("ghost_merchant"));
 	public static final EntityType<GhostMerchant> MERCHANT = Registry.register(BuiltInRegistries.ENTITY_TYPE, KEY,
@@ -263,6 +266,52 @@ public final class TowerMerchants {
 			merchant.stock(MerchantGoods.roll(merchant.getRandom()));
 		}
 		MerchantShopMenu.open(player, merchant);
+	}
+
+	/** Whether an item stack is a Tower Rune eligible for merchant trade-in. */
+	public static boolean isTradeInRune(final ItemStack stack) {
+		return !stack.isEmpty() && (stack.is(TowerItems.RUNE) || stack.is(TowerItems.GHOST_RUNE));
+	}
+
+	/** Computes the emerald payout for trading in a rune of the given floor. */
+	public static int runeTradeInValue(final int floor) {
+		return Math.min(RUNE_TRADE_IN_CAP, RUNE_TRADE_IN_BASE + Math.max(1, floor) * RUNE_TRADE_IN_PER_FLOOR);
+	}
+
+	/** Converts 1 held Tower Rune into Emeralds (25 + floor * 2, capped at 250). */
+	public static boolean tradeInRune(final GhostMerchant merchant, final ServerPlayer player) {
+		if (!(merchant.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		ItemStack held = player.getMainHandItem();
+		if (!isTradeInRune(held)) {
+			return false;
+		}
+		int floor = bestFloor(player);
+		if (held.is(TowerItems.RUNE)) {
+			RuneData data = held.get(TowerItems.RUNE_DATA);
+			if (data != null && data.floor() > 0) {
+				floor = data.floor();
+			}
+		}
+		int payout = runeTradeInValue(floor);
+		String runeName = held.getHoverName().getString();
+		if (!player.getAbilities().instabuild) {
+			held.shrink(1);
+		}
+		for (int left = payout; left > 0; left -= Items.EMERALD.getDefaultMaxStackSize()) {
+			ItemStack emeralds = new ItemStack(Items.EMERALD, Math.min(left, Items.EMERALD.getDefaultMaxStackSize()));
+			if (!player.getInventory().add(emeralds)) {
+				level.addFreshEntity(new ItemEntity(level, player.getX(), player.getY(), player.getZ(), emeralds));
+			}
+		}
+		player.getInventory().setChanged();
+		level.playSound(null, merchant.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 1.0F, 1.4F);
+		level.sendParticles(ParticleTypes.HAPPY_VILLAGER, merchant.getX(), merchant.getY() + 1.2, merchant.getZ(), 10, 0.35, 0.4, 0.35, 0.05);
+		player.sendSystemMessage(Component.literal("[Merchant] Traded 1 " + runeName + " for " + payout + " Emeralds.")
+			.withStyle(net.minecraft.ChatFormatting.GOLD));
+		StellaTower.LOGGER.debug("[TOWER] player={} traded rune (floor={}) for {} emeralds", player.getScoreboardName(), floor, payout);
+		return true;
 	}
 
 	/**

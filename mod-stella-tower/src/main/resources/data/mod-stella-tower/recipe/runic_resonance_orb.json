@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "RRR",
+    "RAR",
+    "RRR"
+  ],
+  "key": {
+    "R": "#mod-stella-tower:runes",
+    "A": "minecraft:amethyst_cluster"
+  },
+  "result": {
+    "id": "mod-stella-tower:runic_resonance_orb",
+    "count": 1
+  }
+}
