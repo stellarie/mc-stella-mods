@@ -54,6 +54,10 @@ public final class TowerElementalSkills {
 	public static final int OFFENSIVE_TELEGRAPH_TICKS = 20;     // 1s
 	public static final int DEFENSIVE_COOLDOWN_TICKS = 500;     // 25s
 	public static final double DEFENSIVE_HP_THRESHOLD = 0.5;
+	public static final int SELF_BUFF_MIN_LEVEL = 100;
+	public static final int SELF_BUFF_COOLDOWN_TICKS = 600;     // 30s
+	public static final int SELF_BUFF_TELEGRAPH_TICKS = 20;     // 1s
+	public static final int SELF_BUFF_DURATION_TICKS = 160;     // 8s
 	public static final double SQUAD_THROTTLE_RADIUS = 12.0;
 	public static final int SQUAD_THROTTLE_MAX = 2;
 	public static final double SKILL_RANGE = 14.0;
@@ -89,8 +93,25 @@ public final class TowerElementalSkills {
 	private static final int ECLIPSE_DODGE_CHARGES = 2;
 	private static final int ECLIPSE_PHASE_MAX_TICKS = 120;     // 6s
 
+	private static final double FIRE_BUFF_DAMAGE = 0.35;
+	private static final double FIRE_BUFF_SPEED = 0.20;
+	private static final double ICE_BUFF_ARMOR = 8.0;
+	private static final double ICE_BUFF_TOUGHNESS = 6.0;
+	private static final double LIGHTNING_BUFF_SPEED = 0.35;
+	private static final double LIGHTNING_BUFF_DAMAGE = 0.25;
+	private static final float EARTH_BUFF_HEAL_RATIO = 0.15F;
+	private static final double EARTH_BUFF_DAMAGE = 0.25;
+	private static final double EARTH_BUFF_KB_RESIST = 1.0;
+	private static final double SHADOW_BUFF_DAMAGE = 0.30;
+	private static final float SHADOW_BUFF_LIFESTEAL = 0.25F;
+
 	private static final Identifier ARMOR_SHRED_ID = StellaTower.id("tectonic_armor_shred");
 	private static final Identifier MONOLITH_KB_ID = StellaTower.id("monolith_knockback_immunity");
+	private static final Identifier SELF_BUFF_DAMAGE_ID = StellaTower.id("elemental_self_buff_damage");
+	private static final Identifier SELF_BUFF_SPEED_ID = StellaTower.id("elemental_self_buff_speed");
+	private static final Identifier SELF_BUFF_ARMOR_ID = StellaTower.id("elemental_self_buff_armor");
+	private static final Identifier SELF_BUFF_TOUGHNESS_ID = StellaTower.id("elemental_self_buff_toughness");
+	private static final Identifier SELF_BUFF_KB_ID = StellaTower.id("elemental_self_buff_knockback");
 
 	/** The five elemental skill families covering all {@link TowerElement} values. */
 	public enum SkillFamily {
@@ -109,8 +130,12 @@ public final class TowerElementalSkills {
 	private static final class MobSkillState {
 		final UUID mobId;
 		final SkillFamily family;
+		final int mobLevel;
 		int offensiveCooldown;
 		int defensiveCooldown;
+		int selfBuffCooldown;
+		int selfBuffTelegraphTicks;
+		int selfBuffTicks;
 		int telegraphTicks;
 		@Nullable UUID telegraphTarget;
 		@Nullable Vec3 lockedPos;
@@ -123,11 +148,13 @@ public final class TowerElementalSkills {
 		int eclipseDodges;
 		int eclipsePhaseTicks;
 
-		MobSkillState(final UUID mobId, final SkillFamily family, final RandomSource random) {
+		MobSkillState(final UUID mobId, final SkillFamily family, final int mobLevel, final RandomSource random) {
 			this.mobId = mobId;
 			this.family = family;
+			this.mobLevel = mobLevel;
 			this.offensiveCooldown = 60 + random.nextInt(81);
 			this.defensiveCooldown = 40;
+			this.selfBuffCooldown = 80 + random.nextInt(61);
 		}
 	}
 
@@ -173,6 +200,7 @@ public final class TowerElementalSkills {
 			removeArmorShred(entity);
 		});
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register(TowerElementalSkills::allowDamage);
+		ServerLivingEntityEvents.AFTER_DAMAGE.register(TowerElementalSkills::afterDamage);
 		ServerTickEvents.END_SERVER_TICK.register(TowerElementalSkills::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> clearAll());
 	}
@@ -198,7 +226,8 @@ public final class TowerElementalSkills {
 			return false;
 		}
 		Map<UUID, MobSkillState> levelMap = WATCHED.computeIfAbsent(level.dimension(), key -> new ConcurrentHashMap<>());
-		levelMap.computeIfAbsent(mob.getUUID(), id -> new MobSkillState(id, familyOf(towerState.element()), mob.getRandom()));
+		int mobLevel = TowerMobs.levelOf(towerState.floor());
+		levelMap.computeIfAbsent(mob.getUUID(), id -> new MobSkillState(id, familyOf(towerState.element()), mobLevel, mob.getRandom()));
 		return true;
 	}
 
@@ -209,6 +238,7 @@ public final class TowerElementalSkills {
 		}
 		if (entity instanceof LivingEntity living) {
 			removeMonolithKnockback(living);
+			removeSelfBuffModifiers(living);
 		}
 	}
 
@@ -291,12 +321,25 @@ public final class TowerElementalSkills {
 			}
 		}
 
+		// Tick active Lv. 100+ Elemental Self-Buff
+		if (state.selfBuffTicks > 0) {
+			state.selfBuffTicks--;
+			if (state.selfBuffTicks == 0) {
+				removeSelfBuffModifiers(mob);
+			} else if (state.selfBuffTicks % 5 == 0) {
+				emitSelfBuffAura(level, mob, state.family);
+			}
+		}
+
 		// Tick cooldowns
 		if (state.offensiveCooldown > 0) {
 			state.offensiveCooldown--;
 		}
 		if (state.defensiveCooldown > 0) {
 			state.defensiveCooldown--;
+		}
+		if (state.selfBuffCooldown > 0) {
+			state.selfBuffCooldown--;
 		}
 
 		LivingEntity target = mob.getTarget();
@@ -307,6 +350,31 @@ public final class TowerElementalSkills {
 				state.telegraphTarget = null;
 				state.lockedPos = null;
 			}
+			if (state.selfBuffTelegraphTicks > 0) {
+				state.selfBuffTelegraphTicks = 0;
+			}
+			return;
+		}
+
+		// Lv. 100+ Elemental Self-Buff telegraph in progress
+		if (state.selfBuffTelegraphTicks > 0) {
+			state.selfBuffTelegraphTicks--;
+			if (state.selfBuffTelegraphTicks % TELEGRAPH_PULSE_INTERVAL == 0) {
+				emitSelfBuffTelegraph(level, mob, state.family);
+			}
+			if (state.selfBuffTelegraphTicks == 0) {
+				activateSelfBuff(level, mob, state);
+				state.selfBuffCooldown = SELF_BUFF_COOLDOWN_TICKS;
+			}
+			return;
+		}
+
+		// Start Lv. 100+ Elemental Self-Buff telegraph if ready
+		if (state.mobLevel >= SELF_BUFF_MIN_LEVEL && state.selfBuffCooldown == 0 && state.selfBuffTicks == 0
+				&& state.telegraphTicks == 0) {
+			state.selfBuffTelegraphTicks = SELF_BUFF_TELEGRAPH_TICKS;
+			mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, SELF_BUFF_TELEGRAPH_TICKS, 0, false, false));
+			emitSelfBuffTelegraphStart(level, mob, state.family);
 			return;
 		}
 
@@ -801,6 +869,122 @@ public final class TowerElementalSkills {
 				entry.setValue(left);
 			}
 		}
+	}
+
+	private static void afterDamage(final LivingEntity entity, final DamageSource source, final float baseDamageTaken,
+			final float damageTaken, final boolean blocked) {
+		if (blocked || damageTaken <= 0.0F) {
+			return;
+		}
+		if (!(source.getDirectEntity() instanceof Mob attacker) || !(attacker.level() instanceof ServerLevel level)) {
+			return;
+		}
+		Map<UUID, MobSkillState> levelMap = WATCHED.get(level.dimension());
+		if (levelMap == null) {
+			return;
+		}
+		MobSkillState state = levelMap.get(attacker.getUUID());
+		if (state == null || state.family != SkillFamily.SHADOW || state.selfBuffTicks <= 0) {
+			return;
+		}
+		float heal = damageTaken * SHADOW_BUFF_LIFESTEAL;
+		if (heal > 0.0F && attacker.isAlive()) {
+			attacker.heal(heal);
+			level.sendParticles(ParticleTypes.REVERSE_PORTAL, attacker.getX(), attacker.getY() + attacker.getBbHeight() * 0.6,
+				attacker.getZ(), 5, 0.3, 0.3, 0.3, 0.03);
+		}
+	}
+
+	private static void emitSelfBuffTelegraphStart(final ServerLevel level, final Mob mob, final SkillFamily family) {
+		SoundEvent cue = switch (family) {
+			case FIRE -> SoundEvents.BLAZE_AMBIENT;
+			case ICE -> SoundEvents.AMETHYST_BLOCK_CHIME;
+			case LIGHTNING -> SoundEvents.LIGHTNING_BOLT_IMPACT;
+			case EARTH -> SoundEvents.IRON_GOLEM_REPAIR;
+			case SHADOW -> SoundEvents.WITHER_AMBIENT;
+		};
+		level.playSound(null, mob.blockPosition(), cue, SoundSource.HOSTILE, 0.9F, 1.2F);
+		emitSelfBuffTelegraph(level, mob, family);
+	}
+
+	private static void emitSelfBuffTelegraph(final ServerLevel level, final Mob mob, final SkillFamily family) {
+		ParticleOptions particle = selfBuffParticleOf(family);
+		emitRing(level, mob.position(), 1.6, particle);
+		level.sendParticles(particle, mob.getX(), mob.getY() + mob.getBbHeight() * 0.5, mob.getZ(), 6, 0.35, 0.4, 0.35, 0.04);
+	}
+
+	private static void activateSelfBuff(final ServerLevel level, final Mob mob, final MobSkillState state) {
+		removeSelfBuffModifiers(mob);
+		state.selfBuffTicks = SELF_BUFF_DURATION_TICKS;
+		switch (state.family) {
+			case FIRE -> {
+				addTransient(mob, Attributes.ATTACK_DAMAGE, SELF_BUFF_DAMAGE_ID, FIRE_BUFF_DAMAGE, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+				addTransient(mob, Attributes.MOVEMENT_SPEED, SELF_BUFF_SPEED_ID, FIRE_BUFF_SPEED, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+				level.playSound(null, mob.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 1.0F, 0.9F);
+			}
+			case ICE -> {
+				addTransient(mob, Attributes.ARMOR, SELF_BUFF_ARMOR_ID, ICE_BUFF_ARMOR, AttributeModifier.Operation.ADD_VALUE);
+				addTransient(mob, Attributes.ARMOR_TOUGHNESS, SELF_BUFF_TOUGHNESS_ID, ICE_BUFF_TOUGHNESS, AttributeModifier.Operation.ADD_VALUE);
+				level.playSound(null, mob.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.HOSTILE, 1.0F, 1.3F);
+			}
+			case LIGHTNING -> {
+				addTransient(mob, Attributes.MOVEMENT_SPEED, SELF_BUFF_SPEED_ID, LIGHTNING_BUFF_SPEED, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+				addTransient(mob, Attributes.ATTACK_DAMAGE, SELF_BUFF_DAMAGE_ID, LIGHTNING_BUFF_DAMAGE, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+				level.playSound(null, mob.blockPosition(), SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.HOSTILE, 0.7F, 1.4F);
+			}
+			case EARTH -> {
+				mob.heal(mob.getMaxHealth() * EARTH_BUFF_HEAL_RATIO);
+				addTransient(mob, Attributes.ATTACK_DAMAGE, SELF_BUFF_DAMAGE_ID, EARTH_BUFF_DAMAGE, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+				addTransient(mob, Attributes.KNOCKBACK_RESISTANCE, SELF_BUFF_KB_ID, EARTH_BUFF_KB_RESIST, AttributeModifier.Operation.ADD_VALUE);
+				level.playSound(null, mob.blockPosition(), SoundEvents.ANVIL_USE, SoundSource.HOSTILE, 0.9F, 0.8F);
+			}
+			case SHADOW -> {
+				addTransient(mob, Attributes.ATTACK_DAMAGE, SELF_BUFF_DAMAGE_ID, SHADOW_BUFF_DAMAGE, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+				level.playSound(null, mob.blockPosition(), SoundEvents.WITHER_SPAWN, SoundSource.HOSTILE, 0.5F, 1.5F);
+			}
+		}
+		emitRing(level, mob.position(), 2.2, selfBuffParticleOf(state.family));
+	}
+
+	private static void addTransient(final LivingEntity mob, final net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr,
+			final Identifier id, final double amount, final AttributeModifier.Operation op) {
+		AttributeInstance instance = mob.getAttribute(attr);
+		if (instance != null) {
+			instance.removeModifier(id);
+			instance.addTransientModifier(new AttributeModifier(id, amount, op));
+		}
+	}
+
+	private static void removeSelfBuffModifiers(final LivingEntity mob) {
+		removeModifier(mob, Attributes.ATTACK_DAMAGE, SELF_BUFF_DAMAGE_ID);
+		removeModifier(mob, Attributes.MOVEMENT_SPEED, SELF_BUFF_SPEED_ID);
+		removeModifier(mob, Attributes.ARMOR, SELF_BUFF_ARMOR_ID);
+		removeModifier(mob, Attributes.ARMOR_TOUGHNESS, SELF_BUFF_TOUGHNESS_ID);
+		removeModifier(mob, Attributes.KNOCKBACK_RESISTANCE, SELF_BUFF_KB_ID);
+	}
+
+	private static void removeModifier(final LivingEntity mob, final net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr,
+			final Identifier id) {
+		AttributeInstance instance = mob.getAttribute(attr);
+		if (instance != null) {
+			instance.removeModifier(id);
+		}
+	}
+
+	private static void emitSelfBuffAura(final ServerLevel level, final Mob mob, final SkillFamily family) {
+		ParticleOptions particle = selfBuffParticleOf(family);
+		level.sendParticles(particle, mob.getX(), mob.getY() + mob.getBbHeight() * 0.5, mob.getZ(),
+			5, 0.45, 0.5, 0.45, 0.03);
+	}
+
+	private static ParticleOptions selfBuffParticleOf(final SkillFamily family) {
+		return switch (family) {
+			case FIRE -> ParticleTypes.FLAME;
+			case ICE -> ParticleTypes.SNOWFLAKE;
+			case LIGHTNING -> ParticleTypes.ELECTRIC_SPARK;
+			case EARTH -> ParticleTypes.WAX_ON;
+			case SHADOW -> ParticleTypes.REVERSE_PORTAL;
+		};
 	}
 
 	private static void applyMonolithKnockback(final LivingEntity mob) {
