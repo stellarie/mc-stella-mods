@@ -203,10 +203,11 @@ public final class TowerRunes {
 			return amount;
 		}
 		TowerMobs.State state = TowerMobs.stateOf(victim);
+		double runePower = source.getEntity() instanceof Player player ? TowerMerchantEffects.runePowerMultiplier(player) : 1.0;
 		double added = 0.0;
 		float result = amount;
 		for (RuneData rune : runesOf(weapon)) {
-			double part = amount * (weaponMultiplier(rune.floor()) - 1.0);
+			double part = amount * (weaponMultiplier(rune.floor()) - 1.0) * runePower;
 			if (state != null && state.element() == rune.element().opposite()) {
 				part *= OPPOSED;
 			} else if (state != null && state.element() == rune.element() && !VoidGear.isVoid(weapon)) {

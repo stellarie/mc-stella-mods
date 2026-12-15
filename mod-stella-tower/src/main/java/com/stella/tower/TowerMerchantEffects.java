@@ -68,8 +68,11 @@ public final class TowerMerchantEffects {
 	public static final float GLASS_CANNON_INCOMING_BONUS = 0.25F;
 	public static final double LUCKY_COIN_EMERALD_BONUS = 0.35;
 	public static final double LUCKY_COIN_MAGNET_RADIUS = 6.0;
+	public static final float RESONANCE_ORB_DAMAGE_BONUS = 0.10F;
+	public static final float RESONANCE_ORB_RUNE_BONUS = 0.20F;
 
 	public static final String TOWER_WARDEN_TAG = "mod-stella-tower.tower_warden";
+	public static final String MERCHANT_DAMAGE_MULTIPLIER_SHARE = "mod-stella-tower:merchant_damage_multiplier";
 	public static final String JOBS_SHARE_KEY = "mod-stella-rpg:jobs";
 	public static final String ASCENSION_SHARE_KEY = "mod-stella-rpg:ascension";
 	public static final double WORLDBREAKER_RADIUS = 4.0;
@@ -106,6 +109,8 @@ public final class TowerMerchantEffects {
 	}
 
 	public static void register() {
+		FabricLoader.getInstance().getObjectShare().put(MERCHANT_DAMAGE_MULTIPLIER_SHARE,
+			(java.util.function.Function<Player, Double>) TowerMerchantEffects::outgoingMultiplier);
 		ServerTickEvents.END_SERVER_TICK.register(TowerMerchantEffects::tick);
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register(TowerMerchantEffects::allowDamage);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(TowerMerchantEffects::afterDamage);
@@ -142,6 +147,40 @@ public final class TowerMerchantEffects {
 
 	public static boolean hasOverdrive(final Player player) {
 		return OVERDRIVE_REMAINING.getOrDefault(player.getUUID(), 0) > 0;
+	}
+
+	public static boolean hasResonanceOrb(final Player player) {
+		return player.getOffhandItem().is(MerchantItems.RUNIC_RESONANCE_ORB);
+	}
+
+	public static float runePowerMultiplier(final Player player) {
+		return hasResonanceOrb(player) ? (1.0F + RESONANCE_ORB_RUNE_BONUS) : 1.0F;
+	}
+
+	/** Static outgoing damage multiplier from held Tower merchant items and Overdrive; safe on both client and server. */
+	public static double outgoingMultiplier(final Player player) {
+		if (player == null) {
+			return 1.0;
+		}
+		double mult = 1.0;
+		ItemStack mainHand = player.getMainHandItem();
+		ItemStack offhand = player.getOffhandItem();
+		if (mainHand.is(MerchantItems.ASTRAL_SINGULARITY_STAFF) || offhand.is(MerchantItems.ASTRAL_SINGULARITY_STAFF)) {
+			if (!(player instanceof ServerPlayer serverPlayer) || hasTier2Class(serverPlayer, "archmage")) {
+				mult *= (1.0 + ASTRAL_STAFF_PASSIVE_BONUS);
+			}
+		}
+		if (hasOverdrive(player)) {
+			mult *= (1.0 + OVERDRIVE_DAMAGE_BONUS);
+		}
+		if (offhand.is(MerchantItems.ASTRAL_GRIMOIRE_FOCUS)) {
+			mult *= (1.0 + GRIMOIRE_DAMAGE_BONUS);
+		} else if (offhand.is(MerchantItems.GLASS_CANNON_PRISM)) {
+			mult *= (1.0 + GLASS_CANNON_OUTGOING_BONUS);
+		} else if (offhand.is(MerchantItems.RUNIC_RESONANCE_ORB)) {
+			mult *= (1.0 + RESONANCE_ORB_DAMAGE_BONUS);
+		}
+		return mult;
 	}
 
 	private static void tick(final MinecraftServer server) {
@@ -306,6 +345,8 @@ public final class TowerMerchantEffects {
 				scaled *= (1.0F + GRIMOIRE_DAMAGE_BONUS);
 			} else if (offhand.is(MerchantItems.GLASS_CANNON_PRISM)) {
 				scaled *= (1.0F + GLASS_CANNON_OUTGOING_BONUS);
+			} else if (offhand.is(MerchantItems.RUNIC_RESONANCE_ORB)) {
+				scaled *= (1.0F + RESONANCE_ORB_DAMAGE_BONUS);
 			}
 		}
 		if (target instanceof ServerPlayer defender && defender.getOffhandItem().is(MerchantItems.GLASS_CANNON_PRISM)) {

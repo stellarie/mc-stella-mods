@@ -88,7 +88,11 @@ public class GhostMerchant extends WanderingTrader {
 			return InteractionResult.PASS;
 		}
 		if (player instanceof ServerPlayer server && this.level() instanceof ServerLevel) {
-			TowerMerchants.talk(this, server);
+			if (server.isShiftKeyDown() && TowerMerchants.isTradeInRune(server.getMainHandItem())) {
+				TowerMerchants.tradeInRune(this, server);
+			} else {
+				TowerMerchants.talk(this, server);
+			}
 		}
 		return InteractionResult.SUCCESS_SERVER;
 	}
