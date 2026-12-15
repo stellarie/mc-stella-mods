@@ -41,7 +41,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class WitherKnights {
 	public static final String TAG = Factions.PREFIX + "knight";
-	public static final float MAX_HEALTH = 125000.0F;
+	public static final float MAX_HEALTH = 187500.0F;
+	public static final double BASE_ARMOR = 14.0;
+	public static final double BASE_ARMOR_TOUGHNESS = 8.0;
 	public static final double SCALE = 1.6;
 	/** Random enchantments on each armour piece and on the sword. */
 	public static final int ENCHANTS = 6;
@@ -237,6 +239,14 @@ public final class WitherKnights {
 		knight.setCanPickUpLoot(false);
 		knight.setCustomName(Component.translatable("entity.mod-stella-end.wither_knight"));
 		knight.getAttribute(Attributes.SCALE).setBaseValue(SCALE);
+		var armor = knight.getAttribute(Attributes.ARMOR);
+		if (armor != null) {
+			armor.setBaseValue(BASE_ARMOR);
+		}
+		var toughness = knight.getAttribute(Attributes.ARMOR_TOUGHNESS);
+		if (toughness != null) {
+			toughness.setBaseValue(BASE_ARMOR_TOUGHNESS);
+		}
 		knight.refreshDimensions();
 		LevelBridge.apply(knight, EndLevels.KNIGHT);
 		HealthBridge.fixMaxHealth(knight, MAX_HEALTH);

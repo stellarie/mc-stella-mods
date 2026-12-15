@@ -250,8 +250,11 @@ public final class KnightSlashGoal extends Goal {
 			double across = Math.abs(rel.x * this.aim.z - rel.z * this.aim.x);
 			boolean inLine = along >= -HALF_LINE && along <= LINE_LENGTH + HALF_LINE && across <= HALF_LINE + victim.getBbWidth() * 0.5 && Math.abs(rel.y) <= LINE_HEIGHT;
 			if (inLine) {
-				victim.hurtServer(level, source, damage);
-				victim.knockback(KNOCKBACK, -this.aim.x, -this.aim.z, source, 0.0F);
+				boolean isSummon = victim instanceof Mob targetMob && targetMob.getTarget() == this.mob;
+				float appliedDamage = isSummon ? damage * DamageRules.ANTI_SUMMON_MULTIPLIER : damage;
+				double appliedKnockback = isSummon ? KNOCKBACK * 1.5 : KNOCKBACK;
+				victim.hurtServer(level, source, appliedDamage);
+				victim.knockback(appliedKnockback, -this.aim.x, -this.aim.z, source, 0.0F);
 				struck.add(victim.getUUID());
 			}
 		}

@@ -18,6 +18,7 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase;
 import net.minecraft.world.level.Level;
@@ -118,6 +119,14 @@ public final class EndDragons {
 			LevelBridge.claim(dragon);
 			dragon.addTag(TAG);
 			LevelBridge.apply(dragon, EndLevels.DRAGON);
+			var armor = dragon.getAttribute(Attributes.ARMOR);
+			if (armor != null) {
+				armor.setBaseValue(DragonRules.BASE_ARMOR);
+			}
+			var toughness = dragon.getAttribute(Attributes.ARMOR_TOUGHNESS);
+			if (toughness != null) {
+				toughness.setBaseValue(DragonRules.BASE_ARMOR_TOUGHNESS);
+			}
 			HealthBridge.fixMaxHealth(dragon, DragonRules.MAX_HEALTH);
 		}
 		DragonState state = STATES.computeIfAbsent(dragon.getUUID(), DragonState::new);
@@ -171,6 +180,7 @@ public final class EndDragons {
 		reviveRetryAt = 0L;
 		Wyverns.reset();
 		DragonBreath.reset();
+		DamageRules.reset();
 	}
 
 

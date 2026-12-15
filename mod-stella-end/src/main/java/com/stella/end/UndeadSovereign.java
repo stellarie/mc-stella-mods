@@ -36,7 +36,9 @@ import org.jspecify.annotations.Nullable;
 public final class UndeadSovereign {
 	public static final String TAG = "mod-stella-end.sovereign";
 	/** Its whole maximum health, whatever its level or the health scale adds. */
-	public static final float MAX_HEALTH = 350000.0F;
+	public static final float MAX_HEALTH = 525000.0F;
+	public static final double BASE_ARMOR = 16.0;
+	public static final double BASE_ARMOR_TOUGHNESS = 10.0;
 	public static final double SCALE = 3.0;
 	public static final double BAR_RANGE = 48.0;
 	public static final int BURST_PERIOD = 100;
@@ -165,6 +167,14 @@ public final class UndeadSovereign {
 		blaze.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
 		blaze.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1.0);
 		blaze.getAttribute(Attributes.SCALE).setBaseValue(SCALE);
+		var armor = blaze.getAttribute(Attributes.ARMOR);
+		if (armor != null) {
+			armor.setBaseValue(BASE_ARMOR);
+		}
+		var toughness = blaze.getAttribute(Attributes.ARMOR_TOUGHNESS);
+		if (toughness != null) {
+			toughness.setBaseValue(BASE_ARMOR_TOUGHNESS);
+		}
 		blaze.refreshDimensions();
 		blaze.setNoGravity(true);
 		blaze.setPersistenceRequired();
@@ -297,6 +307,7 @@ public final class UndeadSovereign {
 		RAINS.clear();
 		VOLLEYS.clear();
 		BROODS.clear();
+		DamageRules.reset();
 	}
 
 	private static void closeBar() {
@@ -462,6 +473,7 @@ public final class UndeadSovereign {
 			fireBurst(end, sovereign, new Vec3(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), Math.cos(pitch) * Math.sin(yaw)), charges);
 		}
 		keep(BURSTS, new Burst(now, List.copyOf(charges)));
+		DamageRules.applyAntiSummonAoE(end, sovereign, sovereign.position(), 8.0, 12.0F, 1.2);
 		BossTelegraphPayload.sendShockwaveToNearby(end, sovereign.getX(), sovereign.getY(), sovereign.getZ(), 6.5F, 16, 0x9B3BFF);
 		BossTelegraphPayload.sendPillarToNearby(end, sovereign.getX(), sovereign.getY(), sovereign.getZ(), 2.4F, 10.0F, 18, 0xC070FF);
 		BehaviorLog.info("[END] sovereign burst charges={}", charges.size());
@@ -522,6 +534,7 @@ public final class UndeadSovereign {
 			if (charge != null) {
 				charges.add(charge.getUUID());
 			}
+			DamageRules.applyAntiSummonAoE(end, sovereign, g, 4.0, 10.0F, 0.9);
 		}
 		keep(RAINS, new Rain(now, List.copyOf(charges), List.copyOf(marks), phaseStartedAt));
 		BehaviorLog.info("[END] sovereign rain charges={} marks={}", charges.size(), marks.size());
