@@ -148,6 +148,7 @@ public final class SpellVisuals {
 		visual("soul_vulcan", ParticleTypes.DRIPPING_DRIPSTONE_LAVA, ParticleTypes.SOUL_FIRE_FLAME, 0.0),
 		visual("spell_writer", ParticleTypes.PALE_OAK_LEAVES, ParticleTypes.END_ROD, 0.0),
 		visual("silent_zone", ParticleTypes.REVERSE_PORTAL, ParticleTypes.ENCHANT, 0.0),
+		visual("negative_field", ParticleTypes.REVERSE_PORTAL, ParticleTypes.END_ROD, 0.0),
 		visual("cleave", ParticleTypes.DAMAGE_INDICATOR, ParticleTypes.CRIT, 0.0),
 		areaVisual("leap_slam", ParticleTypes.EXPLOSION_EMITTER, ParticleTypes.POOF, FighterSkills.CHARGE_WIDTH + 2.5, 0xB33A3A),
 		areaVisual("whirlwind", ParticleTypes.CLOUD, ParticleTypes.CRIT, FighterSkills.CHARGE_WIDTH + 1.5, 0xB33A3A),
@@ -1512,7 +1513,7 @@ public final class SpellVisuals {
 			case "memorize" -> Motif.SIGIL;
 			case "soul_vulcan" -> Motif.SOUL_TETHER;
 			case "spell_writer" -> Motif.SIGIL;
-			case "silent_zone" -> Motif.SEAL;
+			case "silent_zone", "negative_field" -> Motif.SEAL;
 			case "cleave", "earthsplitter" -> Motif.SPIKE;
 			case "leap_slam", "shield_bash" -> Motif.NOVA;
 			case "whirlwind" -> Motif.VORTEX;

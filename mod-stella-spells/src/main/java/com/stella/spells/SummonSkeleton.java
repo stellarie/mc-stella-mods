@@ -18,7 +18,6 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.UUIDUtil;
@@ -31,12 +30,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
-import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
@@ -189,12 +186,7 @@ public final class SummonSkeleton {
 		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
 			if (entity instanceof Skeleton skeleton && skeleton.entityTags().contains(SUMMON_TAG)) {
 				ownerOf(skeleton).ifPresent(owner -> trackSkeleton(owner, skeleton.getUUID()));
-				if (skeleton.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty() && !SummonInventoryStore.restore(skeleton)) {
-					servantGrow(skeleton);
-					SummonInventoryStore.save(skeleton);
-				} else {
-					servantGrow(skeleton);
-				}
+				servantGrow(skeleton);
 				equipArcanistVisuals(skeleton, skeleton.entityTags().contains(AWAKENED_TAG));
 				if (!skeleton.hasAttached(REMAINING_TICKS)) {
 					skeleton.setAttached(REMAINING_TICKS, DURATION_TICKS);
@@ -230,7 +222,7 @@ public final class SummonSkeleton {
 					}
 					for (Skeleton skeleton : findAll(server, ownerId)) {
 						if (skeleton.level() != master.level()) {
-							recall(skeleton, master, false);
+							recall(skeleton, master);
 						} else {
 							refreshHealth(skeleton, false);
 						}
@@ -246,28 +238,12 @@ public final class SummonSkeleton {
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			if (entity instanceof Skeleton skeleton && skeleton.entityTags().contains(SUMMON_TAG) && skeleton.level() instanceof ServerLevel level) {
-				SummonInventoryStore.save(skeleton);
 				dismissHorse(skeleton);
 				skeleton.setAttached(PACK, List.of());
 				ownerOf(skeleton).ifPresent(owner -> untrackSkeleton(owner, skeleton.getUUID()));
 			} else if (entity instanceof Mob fallen && entity.level() instanceof ServerLevel) {
 				shareKill(fallen);
 			}
-		});
-		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
-			if (entity instanceof Skeleton skeleton && skeleton.entityTags().contains(SUMMON_TAG) && !stale(skeleton)) {
-				SummonInventoryStore.save(skeleton);
-			}
-		});
-		UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
-			if (level.isClientSide() || !(player instanceof ServerPlayer master) || player.isShiftKeyDown()
-				|| !(entity instanceof Skeleton skeleton) || !isServant(skeleton, master)) {
-				return InteractionResult.PASS;
-			}
-			if (hand == net.minecraft.world.InteractionHand.MAIN_HAND) {
-				master.openMenu(new SimpleMenuProvider((id, inventory, opener) -> new SkeletonMenu(id, inventory, skeleton), skeleton.getDisplayName()));
-			}
-			return InteractionResult.SUCCESS;
 		});
 	}
 
@@ -327,7 +303,6 @@ public final class SummonSkeleton {
 		Integer remaining = skeleton.getAttached(REMAINING_TICKS);
 		int nextRemaining = (remaining == null ? DURATION_TICKS : remaining) - 1;
 		if (nextRemaining <= 0) {
-			SummonInventoryStore.save(skeleton);
 			dismissHorse(skeleton);
 			skeleton.setAttached(PACK, List.of());
 			ownerOf(skeleton).ifPresent(owner -> untrackSkeleton(owner, skeleton.getUUID()));
@@ -411,12 +386,11 @@ public final class SummonSkeleton {
 		int cap = modifiers.awakened() ? MAX_SKELETONS_AWAKENED : MAX_SKELETONS;
 		if (!active.isEmpty() && (caster.isShiftKeyDown() || active.size() >= cap)) {
 			boolean anyRecalled = false;
-			boolean restoreFromStore = active.size() == 1;
 			for (Skeleton servant : active) {
 				if (modifiers.awakened()) {
 					servant.addTag(AWAKENED_TAG);
 				}
-				if (recall(servant, caster, restoreFromStore)) {
+				if (recall(servant, caster)) {
 					healOnRecall(servant);
 					if (modifiers.awakened()) {
 						mount(servant);
@@ -510,7 +484,6 @@ public final class SummonSkeleton {
 		if (!level.addFreshEntity(raised)) {
 			return null;
 		}
-		SummonInventoryStore.restoreHorse(raised);
 		servant.startRiding(raised);
 		Spellbooks.LOGGER.info("[SPELL] event=SUMMON_HORSE servant={} horse={} maxHealth={} riding={}",
 			servant.getUUID(), raised.getUUID(), raised.getMaxHealth(), servant.isPassenger());
@@ -529,16 +502,14 @@ public final class SummonSkeleton {
 	static void dismissHorse(final Mob servant) {
 		SkeletonHorse mount = horse(servant);
 		if (mount != null) {
-			SummonInventoryStore.saveHorse(mount);
 			mount.discard();
 		}
 	}
 
-	/** Saves the servant's equipped gear for its next life. */
+	/** Equips gear on the servant without dropping it on death. */
 	public static void equip(final Skeleton skeleton, final EquipmentSlot slot, final ItemStack stack) {
 		skeleton.setItemSlot(slot, stack);
 		skeleton.setDropChance(slot, 0.0F);
-		SummonInventoryStore.save(skeleton);
 	}
 
 	/**
@@ -828,7 +799,6 @@ public final class SummonSkeleton {
 		if (shared > 0) {
 			master.giveExperiencePoints(shared);
 		}
-		SummonInventoryStore.save(servant);
 		Spellbooks.LOGGER.info("[SPELL] event=SUMMON_XP servant={} amount={} shared={} level={} xp={}",
 			servant.getUUID(), amount, shared, level, xp);
 	}
@@ -892,10 +862,7 @@ public final class SummonSkeleton {
 		).apply(instance, Growth::new));
 	}
 
-	private static boolean recall(final Skeleton skeleton, final ServerPlayer caster, final boolean restoreFromStore) {
-		if (restoreFromStore) {
-			SummonInventoryStore.save(skeleton);
-		}
+	private static boolean recall(final Skeleton skeleton, final ServerPlayer caster) {
 		Vec3 at = beside(caster);
 		Entity moved = skeleton.level() == caster.level()
 			? skeleton
@@ -910,9 +877,6 @@ public final class SummonSkeleton {
 			trackSkeleton(caster.getUUID(), mob.getUUID());
 			caster.setAttached(BOND, mob.getUUID());
 			if (mob instanceof Skeleton servant) {
-				if (restoreFromStore) {
-					SummonInventoryStore.restore(servant);
-				}
 				refreshHealth(servant, false);
 			}
 		}
@@ -1013,9 +977,6 @@ public final class SummonSkeleton {
 
 	public static void setPack(final Mob skeleton, final List<ItemStack> pack) {
 		skeleton.setAttached(PACK, List.copyOf(pack));
-		if (skeleton instanceof Skeleton servant) {
-			SummonInventoryStore.save(servant);
-		}
 	}
 
 	/** Adds as much of the stack to the pack as fits; the rest is left in the stack. */
@@ -1047,7 +1008,6 @@ public final class SummonSkeleton {
 		widenBowRange(skeleton);
 		skeleton.getGoalSelector().addGoal(2, new FollowGoal(skeleton));
 		skeleton.getGoalSelector().addGoal(3, new TrotGoal(skeleton));
-		skeleton.getGoalSelector().addGoal(1, new LootGoal(skeleton));
 		skeleton.getGoalSelector().addGoal(1, new PackCasterGoal(skeleton));
 		MODE_APPLIED.remove(skeleton);
 		syncMode(skeleton);

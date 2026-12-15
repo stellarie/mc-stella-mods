@@ -113,6 +113,7 @@ public record SpellNumbers(
 	/** Spell Writer: its targets are the scrolls one cast writes. */
 	public static final SpellNumbers SPELL_WRITER = builder("spell_writer").targets(32).build();
 	public static final SpellNumbers SILENT_ZONE = builder("silent_zone").radius(8.0).duration(300, Scale.OFFENSIVE).build();
+	public static final SpellNumbers NEGATIVE_FIELD = builder("negative_field").radius(6.0).duration(240, Scale.DEFENSIVE).build();
 
 	// ---- fighter books: damage is flat, and the bridge turns it into the caster's Strength percent. ----
 	/** Cleave's own reach is its radius; its duration is the bleed it leaves. */

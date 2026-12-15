@@ -12,13 +12,18 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -48,8 +53,13 @@ public final class SpellTimers {
 		boolean awakened, CastHits.PendingCredit credit) {
 	}
 
+	record NegativeField(ResourceKey<Level> dimension, UUID caster, Vec3 center, double radius, boolean casterIsPlayer,
+		long expiresAtTick) {
+	}
+
 	private static final List<Zone> ZONES = new CopyOnWriteArrayList<>();
 	private static final List<SilentZone> SILENT_ZONES = new CopyOnWriteArrayList<>();
+	private static final List<NegativeField> NEGATIVE_FIELDS = new CopyOnWriteArrayList<>();
 	private static final Map<UUID, Aura> AURAS = new ConcurrentHashMap<>();
 	/** Each grounded mob, and the tick its jump comes back. The modifier is transient, so a reload clears it too. */
 	private static final Map<Mob, Integer> GROUNDED = new ConcurrentHashMap<>();
@@ -64,9 +74,11 @@ public final class SpellTimers {
 			AURAS.clear();
 			ZONES.clear();
 			SILENT_ZONES.clear();
+			NEGATIVE_FIELDS.clear();
 			GROUNDED.clear();
 			VEILED.clear();
 		});
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register(SpellTimers::allowDamage);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(SpellTimers::afterDamage);
 	}
 
@@ -104,6 +116,26 @@ public final class SpellTimers {
 		SILENT_ZONES.add(new SilentZone(
 			caster.level().dimension(), caster.getUUID(), center, radius, now + ticks, now + 1, awakened, CastHits.deferred(caster)
 		));
+	}
+
+	static void negativeField(final ServerLevel level, final UUID caster, final Vec3 center, final double radius,
+		final boolean casterIsPlayer, final int ticks) {
+		long now = level.getServer().getTickCount();
+		NEGATIVE_FIELDS.add(new NegativeField(level.dimension(), caster, center, radius, casterIsPlayer, now + ticks));
+	}
+
+	static boolean isNonPhysical(final DamageSource source) {
+		return source.is(DamageTypeTags.WITCH_RESISTANT_TO)
+			|| source.is(DamageTypeTags.IS_FIRE)
+			|| source.is(DamageTypeTags.IS_LIGHTNING)
+			|| source.is(DamageTypeTags.IS_FREEZING)
+			|| source.is(DamageTypeTags.IS_EXPLOSION)
+			|| source.is(DamageTypes.MAGIC)
+			|| source.is(DamageTypes.INDIRECT_MAGIC)
+			|| source.is(DamageTypes.WITHER)
+			|| source.is(DamageTypes.SONIC_BOOM)
+			|| source.is(DamageTypes.DRAGON_BREATH)
+			|| source.is(DamageTypes.THORNS);
 	}
 
 	static void ground(final Mob mob, final int ticks) {
@@ -148,6 +180,7 @@ public final class SpellTimers {
 
 		tickZones(server, now);
 		tickSilentZones(server, now);
+		NEGATIVE_FIELDS.removeIf(zone -> now >= zone.expiresAtTick());
 
 		for (Iterator<Map.Entry<Mob, Integer>> it = GROUNDED.entrySet().iterator(); it.hasNext(); ) {
 			Map.Entry<Mob, Integer> entry = it.next();
@@ -259,6 +292,37 @@ public final class SpellTimers {
 			level.sendParticles(ParticleTypes.FLAME, caster.getX() + Math.cos(angle) * radius, caster.getY() + 0.1,
 				caster.getZ() + Math.sin(angle) * radius, 1, 0.0, 0.05, 0.0, 0.0);
 		}
+	}
+
+	private static boolean allowDamage(final LivingEntity victim, final DamageSource source, final float amount) {
+		if (NEGATIVE_FIELDS.isEmpty() || !(victim.level() instanceof ServerLevel level) || !isNonPhysical(source)) {
+			return true;
+		}
+		Entity attacker = source.getEntity();
+		if (attacker == null) {
+			return true;
+		}
+		long now = level.getServer().getTickCount();
+		boolean attackerIsPlayerOrAlly = attacker instanceof net.minecraft.world.entity.player.Player
+			|| (attacker instanceof LivingEntity living && MoreSpells.isAlly(living));
+		for (NegativeField zone : NEGATIVE_FIELDS) {
+			if (!zone.dimension().equals(level.dimension()) || now >= zone.expiresAtTick()) {
+				continue;
+			}
+			if (victim.position().distanceToSqr(zone.center()) > zone.radius() * zone.radius()) {
+				continue;
+			}
+			boolean attackerIsEnemy = zone.casterIsPlayer() ? !attackerIsPlayerOrAlly : attackerIsPlayerOrAlly;
+			if (!attackerIsEnemy) {
+				continue;
+			}
+			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, victim.getX(), victim.getY(0.5), victim.getZ(), 8, 0.3, 0.4, 0.3, 0.05);
+			level.sendParticles(ParticleTypes.ENCHANT, victim.getX(), victim.getY(0.5), victim.getZ(), 8, 0.3, 0.4, 0.3, 0.05);
+			level.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.35F, 1.35F);
+			level.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 0.25F, 1.20F);
+			return false;
+		}
+		return true;
 	}
 
 	// The first blow from under the veil breaks it: it strikes double and stops its victim dead.
