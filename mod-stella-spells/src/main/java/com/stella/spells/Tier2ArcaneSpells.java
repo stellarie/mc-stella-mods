@@ -450,7 +450,7 @@ public final class Tier2ArcaneSpells {
 		ServerLevel level = caster.level();
 		Vec3 center = resolvePoint(caster, target, point, 10.0);
 		double radius = 10.0 * modifiers.radiusMultiplier();
-		float damage = matkDamage(caster, 16.0F, modifiers);
+		float damage = matkDamage(caster, 9.5F, modifiers);
 		int glowTicks = Math.max(120, (int) Math.round(120 * modifiers.durationMultiplier()));
 		for (Mob foe : MoreSpells.hostiles(level, center, radius)) {
 			MoreSpells.hurt(caster, foe, damage);

@@ -71,6 +71,7 @@ public final class MobSpells {
 	public static final List<String> WITCH_SIGNATURE = List.of("plague_cloud", "wither_seal", "silent_zone", "negative_field");
 	public static final List<String> WITCH_ZONE_SPELLS = List.of("negative_field", "silent_zone");
 	public static final int WITCH_ZONE_WINDUP_TICKS = 25;
+	public static final int SPELL_WINDUP_TICKS = 16;
 	public static final List<String> WITCH_RANDOM_POOL = List.of(
 		"spark_shot", "frostbind", "briar_snare", "ember_brand", "soul_siphon",
 		"void_well", "frost_nova", "blinding_flash", "tidal_push"
@@ -102,18 +103,25 @@ public final class MobSpells {
 	public static final double VILLAGE_WITCH_CHASE_DISTANCE = 14.0;
 	private static final Identifier ELITE_SCALE = Identifier.fromNamespaceAndPath("mod-stella-mobs", "elite_scale");
 	private static final Identifier BOSS_SCALE = Identifier.fromNamespaceAndPath("mod-stella-mobs", "boss_scale");
-	private static final Map<UUID, ZoneWindup> ZONE_WINDUPS = new ConcurrentHashMap<>();
+	private static final Map<UUID, SpellWindup> WINDUPS = new ConcurrentHashMap<>();
 
-	private static final class ZoneWindup {
+	private static final class SpellWindup {
 		final String spell;
 		final LivingEntity target;
+		final int totalTicks;
+		final int cooldownTicks;
+		final boolean interruptible;
 		int remainingTicks;
 		float lastHealth;
 
-		ZoneWindup(final String spell, final LivingEntity target, final int remainingTicks, final float lastHealth) {
+		SpellWindup(final String spell, final LivingEntity target, final int totalTicks,
+				final int cooldownTicks, final boolean interruptible, final float lastHealth) {
 			this.spell = spell;
 			this.target = target;
-			this.remainingTicks = remainingTicks;
+			this.totalTicks = totalTicks;
+			this.cooldownTicks = cooldownTicks;
+			this.interruptible = interruptible;
+			this.remainingTicks = totalTicks;
 			this.lastHealth = lastHealth;
 		}
 	}
@@ -142,15 +150,15 @@ public final class MobSpells {
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			MobImbue.forget(entity.getUUID());
-			ZONE_WINDUPS.remove(entity.getUUID());
+			WINDUPS.remove(entity.getUUID());
 		});
 		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
 			if (entity.getRemovalReason() != null && entity.getRemovalReason().shouldDestroy()) {
 				MobImbue.forget(entity.getUUID());
-				ZONE_WINDUPS.remove(entity.getUUID());
+				WINDUPS.remove(entity.getUUID());
 			}
 		});
-		ServerLifecycleEvents.SERVER_STOPPING.register(server -> ZONE_WINDUPS.clear());
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> WINDUPS.clear());
 	}
 
 	/** Gives a mob its casting, once; a hostile witch gets its signature spells and two random combat spells in its tags. */
@@ -277,13 +285,47 @@ public final class MobSpells {
 	}
 
 	private static void startZoneWindup(final Mob mob, final String spell, final LivingEntity target) {
-		ZONE_WINDUPS.put(mob.getUUID(), new ZoneWindup(spell, target, WITCH_ZONE_WINDUP_TICKS, mob.getHealth()));
+		WINDUPS.put(mob.getUUID(), new SpellWindup(spell, target, WITCH_ZONE_WINDUP_TICKS, cooldownOf(spell), true, mob.getHealth()));
+		mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, WITCH_ZONE_WINDUP_TICKS + 4, 0, false, false));
 		if (mob.level() instanceof ServerLevel level) {
 			level.playSound(null, mob.getX(), mob.getY(), mob.getZ(),
 				SoundEvents.EVOKER_PREPARE_SUMMON, mob.getSoundSource(), 0.9F, 1.1F);
 			level.sendParticles(ParticleTypes.WITCH, mob.getX(), mob.getY(0.6), mob.getZ(), 10, 0.4, 0.5, 0.4, 0.04);
 			level.sendParticles(ParticleTypes.END_ROD, mob.getX(), mob.getY(0.8), mob.getZ(), 6, 0.35, 0.4, 0.35, 0.02);
 		}
+	}
+
+	private static void startSpellWindup(final Mob mob, final String spell, final LivingEntity target, final int cooldownTicks) {
+		WINDUPS.put(mob.getUUID(), new SpellWindup(spell, target, SPELL_WINDUP_TICKS, cooldownTicks, false, mob.getHealth()));
+		mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, SPELL_WINDUP_TICKS + 4, 0, false, false));
+		if (mob.level() instanceof ServerLevel level) {
+			level.playSound(null, mob.getX(), mob.getY(), mob.getZ(),
+				SoundEvents.EVOKER_PREPARE_ATTACK, mob.getSoundSource(), 0.75F, 1.2F);
+			level.playSound(null, mob.getX(), mob.getY(), mob.getZ(),
+				SoundEvents.AMETHYST_BLOCK_CHIME, mob.getSoundSource(), 0.7F, 1.35F);
+			emitWindupParticles(level, mob, 0.0, 0.0);
+		}
+	}
+
+	private static void emitWindupParticles(final ServerLevel level, final Mob mob, final double progress, final double baseAngle) {
+		double radius = 1.35 * (1.0 - progress * 0.65);
+		double ringY = mob.getY(0.5 + progress * 0.35);
+		double third = (2.0 * Math.PI) / 3.0;
+		double a0 = baseAngle;
+		double a1 = baseAngle + third;
+		double a2 = baseAngle + 2.0 * third;
+		level.sendParticles(ParticleTypes.ENCHANT,
+			mob.getX() + Math.cos(a0) * radius, ringY, mob.getZ() + Math.sin(a0) * radius,
+			3, 0.08, 0.12, 0.08, 0.02);
+		level.sendParticles(ParticleTypes.END_ROD,
+			mob.getX() + Math.cos(a1) * radius, ringY, mob.getZ() + Math.sin(a1) * radius,
+			2, 0.06, 0.1, 0.06, 0.01);
+		level.sendParticles(ParticleTypes.WITCH,
+			mob.getX() + Math.cos(a2) * radius, ringY, mob.getZ() + Math.sin(a2) * radius,
+			3, 0.08, 0.12, 0.08, 0.02);
+		double headY = mob.getY() + mob.getBbHeight() + 0.45;
+		level.sendParticles(ParticleTypes.END_ROD, mob.getX(), headY, mob.getZ(), 2, 0.12, 0.12, 0.12, 0.01);
+		level.sendParticles(ParticleTypes.ENCHANT, mob.getX(), headY, mob.getZ(), 3, 0.15, 0.15, 0.15, 0.04);
 	}
 
 	/** One spell at a foe, at full strength. */
@@ -583,7 +625,7 @@ public final class MobSpells {
 		@Override
 		public void tick() {
 			this.ticks++;
-			if (this.tickZoneWindup()) {
+			if (this.tickWindup()) {
 				return;
 			}
 			if (this.mob.hasEffect(SpellStatus.SILENCED) || this.mob.hasEffect(SpellStatus.DISARMED)) {
@@ -610,10 +652,8 @@ public final class MobSpells {
 						startZoneWindup(this.mob, spell, target);
 						break;
 					}
-					if (castAt(this.mob, spell, target)) {
-						this.readyAt.put(spell, this.ticks + cooldownOf(spell));
-						break;
-					}
+					startSpellWindup(this.mob, spell, target, cooldownOf(spell));
+					break;
 				}
 			}
 			for (String spell : supportOf(this.mob)) {
@@ -658,51 +698,52 @@ public final class MobSpells {
 				return;
 			}
 			if (this.mob.distanceToSqr(target) <= SpellCasting.WARDENS_ROAR_RADIUS * SpellCasting.WARDENS_ROAR_RADIUS
-				&& this.ready("wardens_roar") && castAt(this.mob, "wardens_roar", target)) {
-				this.readyAt.put("wardens_roar", this.ticks + VILLAGE_WITCH_ROAR_COOLDOWN_TICKS);
+				&& this.ready("wardens_roar")) {
+				startSpellWindup(this.mob, "wardens_roar", target, VILLAGE_WITCH_ROAR_COOLDOWN_TICKS);
 				return;
 			}
-			if (this.ready("spark_shot") && castAt(this.mob, "spark_shot", target)) {
-				this.readyAt.put("spark_shot", this.ticks + VILLAGE_WITCH_SPARK_COOLDOWN_TICKS);
+			if (this.ready("spark_shot")) {
+				startSpellWindup(this.mob, "spark_shot", target, VILLAGE_WITCH_SPARK_COOLDOWN_TICKS);
 			}
 		}
 
-		private boolean tickZoneWindup() {
-			ZoneWindup windup = ZONE_WINDUPS.get(this.mob.getUUID());
+		private boolean tickWindup() {
+			SpellWindup windup = WINDUPS.get(this.mob.getUUID());
 			if (windup == null) {
 				return false;
 			}
-			boolean interrupted = !this.mob.isAlive() || this.mob.isRemoved()
-				|| this.mob.hasEffect(SpellStatus.SILENCED) || this.mob.hasEffect(SpellStatus.DISARMED)
-				|| this.mob.hurtTime > 0 || this.mob.getHealth() < windup.lastHealth;
+			boolean blocked = !this.mob.isAlive() || this.mob.isRemoved()
+				|| this.mob.hasEffect(SpellStatus.SILENCED) || this.mob.hasEffect(SpellStatus.DISARMED);
+			boolean interrupted = blocked
+				|| (windup.interruptible && (this.mob.hurtTime > 0 || this.mob.getHealth() < windup.lastHealth));
 			if (interrupted) {
-				ZONE_WINDUPS.remove(this.mob.getUUID());
-				this.readyAt.put(windup.spell, this.ticks + cooldownOf(windup.spell));
-				if (this.mob.level() instanceof ServerLevel level) {
-					level.sendParticles(ParticleTypes.CRIT, this.mob.getX(), this.mob.getY(0.6), this.mob.getZ(), 12, 0.4, 0.5, 0.4, 0.15);
-					level.sendParticles(ParticleTypes.SMOKE, this.mob.getX(), this.mob.getY(0.6), this.mob.getZ(), 10, 0.35, 0.4, 0.35, 0.05);
-					level.playSound(null, this.mob.getX(), this.mob.getY(), this.mob.getZ(),
-						SoundEvents.SHIELD_BREAK, this.mob.getSoundSource(), 0.6F, 1.0F);
+				WINDUPS.remove(this.mob.getUUID());
+				if (windup.interruptible) {
+					this.readyAt.put(windup.spell, this.ticks + windup.cooldownTicks);
+					if (this.mob.level() instanceof ServerLevel level) {
+						level.sendParticles(ParticleTypes.CRIT, this.mob.getX(), this.mob.getY(0.6), this.mob.getZ(), 12, 0.4, 0.5, 0.4, 0.15);
+						level.sendParticles(ParticleTypes.SMOKE, this.mob.getX(), this.mob.getY(0.6), this.mob.getZ(), 10, 0.35, 0.4, 0.35, 0.05);
+						level.playSound(null, this.mob.getX(), this.mob.getY(), this.mob.getZ(),
+							SoundEvents.SHIELD_BREAK, this.mob.getSoundSource(), 0.6F, 1.0F);
+					}
 				}
 				return true;
 			}
 			windup.lastHealth = this.mob.getHealth();
 			windup.remainingTicks--;
 			if (windup.remainingTicks > 0) {
-				if (windup.remainingTicks % 4 == 0 && this.mob.level() instanceof ServerLevel level) {
-					double angle = (WITCH_ZONE_WINDUP_TICKS - windup.remainingTicks) * 0.6;
-					double rx = Math.cos(angle) * 0.9;
-					double rz = Math.sin(angle) * 0.9;
-					level.sendParticles(ParticleTypes.WITCH, this.mob.getX() + rx, this.mob.getY(0.6), this.mob.getZ() + rz, 4, 0.15, 0.25, 0.15, 0.02);
-					level.sendParticles(ParticleTypes.END_ROD, this.mob.getX() - rx, this.mob.getY(0.8), this.mob.getZ() - rz, 2, 0.1, 0.2, 0.1, 0.01);
+				if (windup.remainingTicks % 2 == 0 && this.mob.level() instanceof ServerLevel level) {
+					double progress = 1.0 - ((double) windup.remainingTicks / windup.totalTicks);
+					double angle = (windup.totalTicks - windup.remainingTicks) * 0.65;
+					emitWindupParticles(level, this.mob, progress, angle);
 				}
 				return true;
 			}
-			ZONE_WINDUPS.remove(this.mob.getUUID());
+			WINDUPS.remove(this.mob.getUUID());
 			if (windup.target != null && windup.target.isAlive() && castAt(this.mob, windup.spell, windup.target)) {
-				this.readyAt.put(windup.spell, this.ticks + cooldownOf(windup.spell));
-			} else {
-				this.readyAt.put(windup.spell, this.ticks + cooldownOf(windup.spell));
+				this.readyAt.put(windup.spell, this.ticks + windup.cooldownTicks);
+			} else if (windup.interruptible) {
+				this.readyAt.put(windup.spell, this.ticks + windup.cooldownTicks);
 			}
 			return true;
 		}
