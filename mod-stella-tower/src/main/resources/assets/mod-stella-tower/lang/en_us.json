@@ -172,5 +172,20 @@
   "item.mod-stella-tower.glass_cannon_prism.desc": "+35% damage dealt, +25% damage taken while in offhand.",
   "item.mod-stella-tower.merchants_lucky_coin": "Merchant's Lucky Coin",
   "item.mod-stella-tower.merchants_lucky_coin.requires": "offhand",
-  "item.mod-stella-tower.merchants_lucky_coin.desc": "+35% bonus Tower emeralds and pulls nearby emeralds while in offhand."
+  "item.mod-stella-tower.merchants_lucky_coin.desc": "+35% bonus Tower emeralds and pulls nearby emeralds while in offhand.",
+  "item.mod-stella-tower.calamity_bell": "Calamity Bell",
+  "item.mod-stella-tower.calamity_bell.requires": "one-time use",
+  "item.mod-stella-tower.calamity_bell.desc": "Summons a random boss after a 2.5s sky-pillar telegraph. Defeating it drops a bonus high-tier Tower Rune.",
+  "item.mod-stella-tower.sovereigns_worldbreaker": "Sovereign's Worldbreaker",
+  "item.mod-stella-tower.sovereigns_worldbreaker.requires": "Tier-2 Warlord",
+  "item.mod-stella-tower.sovereigns_worldbreaker.desc": "High-ATK greatsword. Every 3rd melee hit unleashes a 4-block molten shockwave for 120% ATK AoE.",
+  "item.mod-stella-tower.astral_singularity_staff": "Astral Singularity Staff",
+  "item.mod-stella-tower.astral_singularity_staff.requires": "Tier-2 Archmage",
+  "item.mod-stella-tower.astral_singularity_staff.desc": "Right-click or melee fires a homing astral spark at the nearest hostile within 14 blocks. Grants passive haste.",
+  "item.mod-stella-tower.seraphims_dawnblade": "Seraphim's Dawnblade",
+  "item.mod-stella-tower.seraphims_dawnblade.requires": "Tier-2 Seraph",
+  "item.mod-stella-tower.seraphims_dawnblade.desc": "Melee hits pulse a 6-block heal to you and nearby allies and deal +40% bonus damage vs undead and bosses.",
+  "item.mod-stella-tower.eclipse_railbow": "Eclipse Railbow",
+  "item.mod-stella-tower.eclipse_railbow.requires": "Tier-2 Deadeye",
+  "item.mod-stella-tower.eclipse_railbow.desc": "Fires high-velocity arrows that pierce up to 3 targets with +25% crit damage and a glowing cyan trail."
 }

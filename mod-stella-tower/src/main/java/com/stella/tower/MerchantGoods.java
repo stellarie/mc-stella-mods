@@ -92,6 +92,18 @@ public final class MerchantGoods {
 		() -> new ItemStack(MerchantItems.GLASS_CANNON_PRISM)));
 	public static final Good MERCHANTS_LUCKY_COIN = register(Good.fixed(StellaTower.id("merchants_lucky_coin"), 256,
 		() -> new ItemStack(MerchantItems.MERCHANTS_LUCKY_COIN)));
+	public static final int CALAMITY_BELL_PRICE = 6000;
+	public static final int TIER2_WEAPON_PRICE = 3000;
+	public static final Good CALAMITY_BELL = register(Good.fixed(StellaTower.id("calamity_bell"), CALAMITY_BELL_PRICE,
+		() -> new ItemStack(MerchantItems.CALAMITY_BELL)));
+	public static final Good SOVEREIGNS_WORLDBREAKER = register(Good.fixed(StellaTower.id("sovereigns_worldbreaker"), TIER2_WEAPON_PRICE,
+		() -> new ItemStack(MerchantItems.SOVEREIGNS_WORLDBREAKER)));
+	public static final Good ASTRAL_SINGULARITY_STAFF = register(Good.fixed(StellaTower.id("astral_singularity_staff"), TIER2_WEAPON_PRICE,
+		() -> new ItemStack(MerchantItems.ASTRAL_SINGULARITY_STAFF)));
+	public static final Good SERAPHIMS_DAWNBLADE = register(Good.fixed(StellaTower.id("seraphims_dawnblade"), TIER2_WEAPON_PRICE,
+		() -> new ItemStack(MerchantItems.SERAPHIMS_DAWNBLADE)));
+	public static final Good ECLIPSE_RAILBOW = register(Good.fixed(StellaTower.id("eclipse_railbow"), TIER2_WEAPON_PRICE,
+		() -> new ItemStack(MerchantItems.ECLIPSE_RAILBOW)));
 	/** Optional cross-mod treasures: only stocked when their providing mod is present. */
 	public static final Identifier RETURN_SCROLL_ID = Identifier.fromNamespaceAndPath("mod-stella-spells", "return_scroll");
 	public static final Good RETURN_SCROLL = register(ofItem(StellaTower.id("return_scroll"), RETURN_SCROLL_ID, 16));

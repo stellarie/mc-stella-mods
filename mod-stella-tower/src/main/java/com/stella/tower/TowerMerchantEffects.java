@@ -1,12 +1,17 @@
 package com.stella.tower;
 
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -16,16 +21,27 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Combat, tick, loot, and offhand hooks for the expanded Tower Wandering Merchant catalog:
@@ -52,7 +68,37 @@ public final class TowerMerchantEffects {
 	public static final double LUCKY_COIN_EMERALD_BONUS = 0.35;
 	public static final double LUCKY_COIN_MAGNET_RADIUS = 6.0;
 
+	public static final String TOWER_WARDEN_TAG = "mod-stella-tower.tower_warden";
+	public static final String JOBS_SHARE_KEY = "mod-stella-rpg:jobs";
+	public static final String ASCENSION_SHARE_KEY = "mod-stella-rpg:ascension";
+	public static final double WORLDBREAKER_RADIUS = 4.0;
+	public static final float WORLDBREAKER_AOE_MULT = 1.20F;
+	public static final double ASTRAL_SPARK_RANGE = 14.0;
+	public static final float ASTRAL_SPARK_DAMAGE = 12.0F;
+	public static final float ASTRAL_STAFF_PASSIVE_BONUS = 0.15F;
+	public static final double DAWNBLADE_HEAL_RADIUS = 6.0;
+	public static final float DAWNBLADE_HEAL_AMOUNT = 4.0F;
+	public static final float DAWNBLADE_UNDEAD_BOSS_BONUS = 0.40F;
+
 	private static final Map<UUID, Integer> OVERDRIVE_REMAINING = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> WORLDBREAKER_HITS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Long> LAST_CLASS_WARNING_TICK = new ConcurrentHashMap<>();
+	private static final List<PendingCalamity> PENDING_CALAMITIES = new ArrayList<>();
+	private static final Set<UUID> ECLIPSE_ARROWS = ConcurrentHashMap.newKeySet();
+
+	private static final class PendingCalamity {
+		final ServerLevel level;
+		final UUID summonerId;
+		final Vec3 pos;
+		int ticksLeft;
+
+		PendingCalamity(final ServerLevel level, final UUID summonerId, final Vec3 pos, final int ticksLeft) {
+			this.level = level;
+			this.summonerId = summonerId;
+			this.pos = pos;
+			this.ticksLeft = ticksLeft;
+		}
+	}
 
 	private TowerMerchantEffects() {
 	}
@@ -61,6 +107,7 @@ public final class TowerMerchantEffects {
 		ServerTickEvents.END_SERVER_TICK.register(TowerMerchantEffects::tick);
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register(TowerMerchantEffects::allowDamage);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(TowerMerchantEffects::afterDamage);
+		ServerLivingEntityEvents.AFTER_DEATH.register(TowerMerchantEffects::afterDeath);
 		LootTableEvents.MODIFY_DROPS.register((table, context, drops) -> {
 			if (!context.hasParameter(LootContextParams.DAMAGE_SOURCE)) {
 				return;
@@ -114,7 +161,13 @@ public final class TowerMerchantEffects {
 			if (player.getOffhandItem().is(MerchantItems.MERCHANTS_LUCKY_COIN)) {
 				pullEmeralds(player);
 			}
+			if (player.getMainHandItem().is(MerchantItems.ASTRAL_SINGULARITY_STAFF) && hasTier2Class(player, "archmage")) {
+				player.addEffect(new MobEffectInstance(MobEffects.HASTE, 30, 0, true, false, true));
+			}
 		}
+
+		tickPendingCalamities(server);
+		tickEclipseArrows(server);
 	}
 
 	private static void pullEmeralds(final ServerPlayer player) {
@@ -159,6 +212,22 @@ public final class TowerMerchantEffects {
 		}
 		if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MerchantItems.GRAVITY_HAMMER)) {
 			applyGravityHammer(attacker, entity);
+		}
+		if (source.getDirectEntity() == attacker) {
+			ItemStack mainHand = attacker.getMainHandItem();
+			if (mainHand.is(MerchantItems.SOVEREIGNS_WORLDBREAKER)) {
+				if (requireTier2Class(attacker, "warlord", "Warlord")) {
+					applyWorldbreakerHit(attacker, entity);
+				}
+			} else if (mainHand.is(MerchantItems.ASTRAL_SINGULARITY_STAFF)) {
+				if (requireTier2Class(attacker, "archmage", "Archmage") && attacker.level() instanceof ServerLevel level) {
+					fireAstralSpark(level, attacker, entity);
+				}
+			} else if (mainHand.is(MerchantItems.SERAPHIMS_DAWNBLADE)) {
+				if (requireTier2Class(attacker, "seraph", "Seraph")) {
+					applyDawnbladePulse(attacker, entity);
+				}
+			}
 		}
 	}
 
@@ -205,6 +274,13 @@ public final class TowerMerchantEffects {
 					attacker.sendOverlayMessage(Component.literal("[*] Jackpot!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
 				}
 			}
+			if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MerchantItems.SERAPHIMS_DAWNBLADE)
+				&& hasTier2Class(attacker, "seraph") && isUndeadOrBoss(target)) {
+				scaled *= (1.0F + DAWNBLADE_UNDEAD_BOSS_BONUS);
+			}
+			if (attacker.getMainHandItem().is(MerchantItems.ASTRAL_SINGULARITY_STAFF) && hasTier2Class(attacker, "archmage")) {
+				scaled *= (1.0F + ASTRAL_STAFF_PASSIVE_BONUS);
+			}
 			if (hasOverdrive(attacker)) {
 				scaled *= (1.0F + OVERDRIVE_DAMAGE_BONUS);
 			}
@@ -219,5 +295,356 @@ public final class TowerMerchantEffects {
 			scaled *= (1.0F + GLASS_CANNON_INCOMING_BONUS);
 		}
 		return scaled;
+	}
+
+	/** Checks whether the player has reached the required Tier-2 RPG job without sending a warning. */
+	@SuppressWarnings("unchecked")
+	public static boolean hasTier2Class(final ServerPlayer player, final String jobKey) {
+		Object rawShare = FabricLoader.getInstance().getObjectShare().get(JOBS_SHARE_KEY);
+		if (!(rawShare instanceof Map<?, ?> share)) {
+			return false;
+		}
+		Object fnObj = share.get("isAtLeast");
+		if (!(fnObj instanceof BiFunction<?, ?, ?> fn)) {
+			return false;
+		}
+		try {
+			return Boolean.TRUE.equals(((BiFunction<ServerPlayer, String, Boolean>) fn).apply(player, jobKey));
+		} catch (RuntimeException | LinkageError ignored) {
+			return false;
+		}
+	}
+
+	/** Enforces a Tier-2 class gate and sends a pure-ASCII warning when unmet. */
+	public static boolean requireTier2Class(final ServerPlayer player, final String jobKey, final String displayName) {
+		if (hasTier2Class(player, jobKey)) {
+			return true;
+		}
+		long now = player.level().getGameTime();
+		Long last = LAST_CLASS_WARNING_TICK.get(player.getUUID());
+		if (last == null || now - last >= 20L) {
+			LAST_CLASS_WARNING_TICK.put(player.getUUID(), now);
+			player.sendSystemMessage(Component.literal("Requires Tier-2 class (" + displayName + ") to wield this weapon.")
+				.withStyle(ChatFormatting.RED));
+		}
+		return false;
+	}
+
+	/** Schedules a 50-tick sky-pillar telegraph and random boss summon for the Calamity Bell. */
+	public static void scheduleCalamitySummon(final ServerLevel level, final ServerPlayer summoner, final Vec3 pos, final int ticks) {
+		synchronized (PENDING_CALAMITIES) {
+			PENDING_CALAMITIES.add(new PendingCalamity(level, summoner.getUUID(), pos, ticks));
+		}
+	}
+
+	public static void trackEclipseArrow(final AbstractArrow arrow) {
+		ECLIPSE_ARROWS.add(arrow.getUUID());
+	}
+
+	/** Fires a homing astral spark at the nearest hostile within 14 blocks. */
+	public static boolean fireAstralSpark(final ServerLevel level, final ServerPlayer caster, final @Nullable LivingEntity preferred) {
+		LivingEntity target = preferred != null && preferred.isAlive() && preferred != caster ? preferred : null;
+		if (target == null) {
+			AABB box = caster.getBoundingBox().inflate(ASTRAL_SPARK_RANGE);
+			double bestDist = Double.MAX_VALUE;
+			for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box,
+				e -> e.isAlive() && e != caster && e instanceof Enemy)) {
+				double d = candidate.distanceToSqr(caster);
+				if (d < bestDist) {
+					bestDist = d;
+					target = candidate;
+				}
+			}
+		}
+		if (target == null) {
+			return false;
+		}
+		Vec3 start = caster.getEyePosition().add(0.0, -0.2, 0.0);
+		Vec3 end = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
+		int steps = 12;
+		for (int i = 0; i <= steps; i++) {
+			double t = i / (double) steps;
+			Vec3 pt = start.lerp(end, t);
+			level.sendParticles(ParticleTypes.END_ROD, pt.x, pt.y, pt.z, 2, 0.08, 0.08, 0.08, 0.01);
+			if (i % 2 == 0) {
+				level.sendParticles(ParticleTypes.REVERSE_PORTAL, pt.x, pt.y, pt.z, 2, 0.12, 0.12, 0.12, 0.02);
+			}
+		}
+		level.playSound(null, caster.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.9F, 1.45F);
+		target.hurtServer(level, level.damageSources().indirectMagic(caster, caster), ASTRAL_SPARK_DAMAGE);
+		return true;
+	}
+
+	private static void applyWorldbreakerHit(final ServerPlayer attacker, final LivingEntity primary) {
+		int hits = WORLDBREAKER_HITS.getOrDefault(attacker.getUUID(), 0) + 1;
+		if (hits < 3) {
+			WORLDBREAKER_HITS.put(attacker.getUUID(), hits);
+			return;
+		}
+		WORLDBREAKER_HITS.put(attacker.getUUID(), 0);
+		if (!(primary.level() instanceof ServerLevel level)) {
+			return;
+		}
+		float atk = (float) attacker.getAttributeValue(Attributes.ATTACK_DAMAGE);
+		float aoeDamage = Math.max(8.0F, atk * WORLDBREAKER_AOE_MULT);
+		Vec3 center = primary.position();
+		AABB box = primary.getBoundingBox().inflate(WORLDBREAKER_RADIUS);
+		for (LivingEntity foe : level.getEntitiesOfClass(LivingEntity.class, box,
+			e -> e.isAlive() && e != attacker && (e instanceof Enemy || e == primary))) {
+			if (foe.distanceToSqr(center) <= WORLDBREAKER_RADIUS * WORLDBREAKER_RADIUS) {
+				foe.hurtServer(level, level.damageSources().playerAttack(attacker), aoeDamage);
+			}
+		}
+		level.sendParticles(ParticleTypes.FLAME, center.x, center.y + 0.6, center.z, 36, 1.8, 0.35, 1.8, 0.08);
+		level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y + 0.8, center.z, 4, 1.2, 0.4, 1.2, 0.05);
+		level.playSound(null, primary.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 0.85F, 0.9F);
+	}
+
+	private static void applyDawnbladePulse(final ServerPlayer attacker, final LivingEntity target) {
+		if (!(attacker.level() instanceof ServerLevel level)) {
+			return;
+		}
+		attacker.heal(DAWNBLADE_HEAL_AMOUNT);
+		AABB box = attacker.getBoundingBox().inflate(DAWNBLADE_HEAL_RADIUS);
+		for (ServerPlayer ally : level.getEntitiesOfClass(ServerPlayer.class, box, p -> p.isAlive() && p != attacker && !p.isSpectator())) {
+			ally.heal(DAWNBLADE_HEAL_AMOUNT);
+			level.sendParticles(ParticleTypes.WAX_ON, ally.getX(), ally.getY() + 1.0, ally.getZ(), 8, 0.4, 0.5, 0.4, 0.05);
+		}
+		level.sendParticles(ParticleTypes.WAX_ON, attacker.getX(), attacker.getY() + 1.0, attacker.getZ(), 12, 0.6, 0.5, 0.6, 0.06);
+		level.sendParticles(ParticleTypes.END_ROD, target.getX(), target.getY() + 1.0, target.getZ(), 12, 0.4, 0.6, 0.4, 0.08);
+		level.playSound(null, attacker.blockPosition(), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, 0.65F, 1.3F);
+	}
+
+	private static boolean isUndeadOrBoss(final LivingEntity target) {
+		if (target.is(EntityTypeTags.UNDEAD)) {
+			return true;
+		}
+		return target.getMaxHealth() >= 100.0F
+			|| target.entityTags().contains(CalamityBellItem.CALAMITY_BOSS_TAG)
+			|| target.entityTags().contains(TOWER_WARDEN_TAG)
+			|| target.entityTags().contains(TowerBosses.TYRANT_TAG);
+	}
+
+	private static void tickPendingCalamities(final MinecraftServer server) {
+		List<PendingCalamity> ready = new ArrayList<>();
+		synchronized (PENDING_CALAMITIES) {
+			Iterator<PendingCalamity> it = PENDING_CALAMITIES.iterator();
+			while (it.hasNext()) {
+				PendingCalamity pending = it.next();
+				pending.ticksLeft--;
+				spawnSkyPillarParticles(pending.level, pending.pos);
+				if (pending.ticksLeft <= 0) {
+					ready.add(pending);
+					it.remove();
+				}
+			}
+		}
+		for (PendingCalamity pending : ready) {
+			summonCalamityBoss(server, pending);
+		}
+	}
+
+	private static void spawnSkyPillarParticles(final ServerLevel level, final Vec3 pos) {
+		for (int y = 0; y <= 18; y += 2) {
+			level.sendParticles(ParticleTypes.END_ROD, pos.x, pos.y + y, pos.z, 2, 0.25, 0.4, 0.25, 0.02);
+			level.sendParticles(ParticleTypes.FLAME, pos.x, pos.y + y, pos.z, 2, 0.35, 0.3, 0.35, 0.02);
+			level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, pos.x, pos.y + y, pos.z, 2, 0.35, 0.3, 0.35, 0.02);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void summonCalamityBoss(final MinecraftServer server, final PendingCalamity pending) {
+		ServerLevel level = pending.level;
+		Vec3 pos = pending.pos;
+		RandomSource random = level.getRandom();
+		ServerPlayer summoner = server.getPlayerList().getPlayer(pending.summonerId);
+		int bestFloor = summoner != null ? Math.max(10, TowerMerchants.bestFloor(summoner)) : 25;
+
+		List<String> pool = new ArrayList<>(List.of("wither", "warden", "elder_guardian", "tower_boss"));
+		Object rawAscension = FabricLoader.getInstance().getObjectShare().get(ASCENSION_SHARE_KEY);
+		Map<?, ?> ascensionBridge = rawAscension instanceof Map<?, ?> map ? map : null;
+		if (ascensionBridge != null) {
+			if (ascensionBridge.get("spawnAurelius") instanceof BiFunction<?, ?, ?>) {
+				pool.add("aurelius");
+			}
+			if (ascensionBridge.get("spawnVespera") instanceof BiFunction<?, ?, ?>) {
+				pool.add("vespera");
+			}
+		}
+
+		String choice = pool.get(random.nextInt(pool.size()));
+		Mob boss = null;
+		if ("aurelius".equals(choice) && ascensionBridge != null) {
+			try {
+				Object made = ((BiFunction<ServerLevel, Vec3, Object>) ascensionBridge.get("spawnAurelius")).apply(level, pos);
+				if (made instanceof Mob m) {
+					boss = m;
+				}
+			} catch (RuntimeException | LinkageError ignored) {
+			}
+		} else if ("vespera".equals(choice) && ascensionBridge != null) {
+			try {
+				Object made = ((BiFunction<ServerLevel, Vec3, Object>) ascensionBridge.get("spawnVespera")).apply(level, pos);
+				if (made instanceof Mob m) {
+					boss = m;
+				}
+			} catch (RuntimeException | LinkageError ignored) {
+			}
+		} else if ("tower_boss".equals(choice)) {
+			TowerBosses.Raised raised = TowerBosses.create(level, bestFloor);
+			if (raised != null) {
+				boss = raised.mob();
+				boss.setPos(pos.x, pos.y + 1.0, pos.z);
+			}
+		} else if ("warden".equals(choice)) {
+			boss = EntityTypes.WARDEN.create(level, EntitySpawnReason.EVENT);
+		} else if ("elder_guardian".equals(choice)) {
+			boss = EntityTypes.ELDER_GUARDIAN.create(level, EntitySpawnReason.EVENT);
+		}
+
+		if (boss == null) {
+			boss = EntityTypes.WITHER.create(level, EntitySpawnReason.EVENT);
+		}
+		if (boss == null) {
+			return;
+		}
+		if (level.getEntity(boss.getUUID()) == null) {
+			boss.setPos(pos.x, pos.y + 1.0, pos.z);
+			level.addFreshEntity(boss);
+		}
+		boss.addTag(CalamityBellItem.CALAMITY_BOSS_TAG);
+		boss.setPersistenceRequired();
+
+		int bossLevel = computeCalamityBossLevel(server);
+		scaleCalamityBoss(boss, bossLevel);
+
+		level.playSound(null, boss.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.3F, 0.7F);
+		level.sendParticles(ParticleTypes.EXPLOSION, pos.x, pos.y + 1.5, pos.z, 8, 1.5, 1.5, 1.5, 0.1);
+		if (summoner != null) {
+			summoner.sendSystemMessage(Component.literal("[Calamity] " + boss.getName().getString() + " has answered the bell!")
+				.withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static int computeCalamityBossLevel(final MinecraftServer server) {
+		int maxPlayerLevel = 0;
+		Object rawStats = FabricLoader.getInstance().getObjectShare().get("mod-stella-rpg:stats");
+		java.util.function.Function<ServerPlayer, Integer> levelFn = null;
+		if (rawStats instanceof Map<?, ?> statsMap) {
+			Object fn = statsMap.get("level");
+			if (fn == null) {
+				fn = statsMap.get("getLevel");
+			}
+			if (fn instanceof java.util.function.Function<?, ?> f) {
+				levelFn = (java.util.function.Function<ServerPlayer, Integer>) f;
+			}
+		}
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			int lvl = player.experienceLevel;
+			if (levelFn != null) {
+				try {
+					Integer rpgLvl = levelFn.apply(player);
+					if (rpgLvl != null && rpgLvl > lvl) {
+						lvl = rpgLvl;
+					}
+				} catch (RuntimeException | LinkageError ignored) {
+				}
+			}
+			if (lvl > maxPlayerLevel) {
+				maxPlayerLevel = lvl;
+			}
+		}
+		return Math.max(100, maxPlayerLevel + 20);
+	}
+
+	private static void scaleCalamityBoss(final Mob boss, final int bossLevel) {
+		double hpScale = Math.max(2.0, bossLevel / 40.0);
+		double atkScale = Math.max(1.5, bossLevel / 60.0);
+		var hpAttr = boss.getAttribute(Attributes.MAX_HEALTH);
+		if (hpAttr != null) {
+			double nextHp = Math.max(hpAttr.getBaseValue(), hpAttr.getBaseValue() * hpScale);
+			hpAttr.setBaseValue(nextHp);
+			boss.setHealth((float) nextHp);
+		}
+		var atkAttr = boss.getAttribute(Attributes.ATTACK_DAMAGE);
+		if (atkAttr != null) {
+			atkAttr.setBaseValue(Math.max(atkAttr.getBaseValue(), atkAttr.getBaseValue() * atkScale));
+		}
+		String baseName = boss.getName().getString();
+		if (!baseName.contains("[Lv.")) {
+			boss.setCustomName(Component.literal("[Lv. " + bossLevel + "] " + baseName).withStyle(ChatFormatting.DARK_RED, ChatFormatting.BOLD));
+			boss.setCustomNameVisible(true);
+		}
+	}
+
+	private static void tickEclipseArrows(final MinecraftServer server) {
+		if (ECLIPSE_ARROWS.isEmpty()) {
+			return;
+		}
+		Iterator<UUID> it = ECLIPSE_ARROWS.iterator();
+		while (it.hasNext()) {
+			UUID id = it.next();
+			AbstractArrow found = null;
+			for (ServerLevel level : server.getAllLevels()) {
+				Entity e = level.getEntity(id);
+				if (e instanceof AbstractArrow arrow) {
+					found = arrow;
+					break;
+				}
+			}
+			if (found == null || !found.isAlive() || found.onGround()) {
+				it.remove();
+				continue;
+			}
+			if (found.level() instanceof ServerLevel level) {
+				level.sendParticles(ParticleTypes.ELECTRIC_SPARK, found.getX(), found.getY(), found.getZ(), 2, 0.05, 0.05, 0.05, 0.01);
+				level.sendParticles(ParticleTypes.END_ROD, found.getX(), found.getY(), found.getZ(), 1, 0.02, 0.02, 0.02, 0.0);
+			}
+		}
+	}
+
+	private static void afterDeath(final LivingEntity entity, final DamageSource source) {
+		if (!(entity.level() instanceof ServerLevel level)) {
+			return;
+		}
+		RandomSource random = level.getRandom();
+		if (entity.entityTags().contains(CalamityBellItem.CALAMITY_BOSS_TAG)) {
+			int floor = 25;
+			if (source.getEntity() instanceof ServerPlayer killer) {
+				floor = Math.max(25, TowerMerchants.bestFloor(killer) + 10);
+			}
+			TowerElement element = TowerElement.values()[random.nextInt(TowerElement.values().length)];
+			ItemStack rune = TowerRunes.rune(element, floor);
+			level.addFreshEntity(new ItemEntity(level, entity.getX(), entity.getY() + 0.5, entity.getZ(), rune));
+
+			Component msg = Component.literal("[Calamity] " + entity.getName().getString()
+				+ " was defeated! A bonus high-tier Tower Rune drops from the wreckage.")
+				.withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD);
+			if (source.getEntity() instanceof ServerPlayer killer) {
+				killer.sendSystemMessage(msg);
+			}
+		}
+
+		if (entity.entityTags().contains(TOWER_WARDEN_TAG)) {
+			int emeralds = 48 + random.nextInt(33);
+			for (int left = emeralds; left > 0; left -= Items.EMERALD.getDefaultMaxStackSize()) {
+				ItemStack stack = new ItemStack(Items.EMERALD, Math.min(left, Items.EMERALD.getDefaultMaxStackSize()));
+				level.addFreshEntity(new ItemEntity(level, entity.getX(), entity.getY() + 0.5, entity.getZ(), stack));
+			}
+			int runeFloor = 25;
+			TowerMobs.State state = TowerMobs.stateOf(entity);
+			if (state != null) {
+				runeFloor = Math.max(1, state.floor());
+			} else if (source.getEntity() instanceof ServerPlayer killer) {
+				runeFloor = Math.max(1, TowerMerchants.bestFloor(killer));
+			}
+			int runeCount = 3 + random.nextInt(3);
+			for (int i = 0; i < runeCount; i++) {
+				TowerElement element = TowerElement.values()[random.nextInt(TowerElement.values().length)];
+				ItemStack rune = TowerRunes.rune(element, runeFloor);
+				level.addFreshEntity(new ItemEntity(level, entity.getX(), entity.getY() + 0.5, entity.getZ(), rune));
+			}
+		}
 	}
 }
