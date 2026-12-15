@@ -426,7 +426,7 @@ public final class VeteranMobSkills {
 		for (double angle : angles) {
 			Vec3 rotated = rotateY(baseAim, angle).normalize();
 			ItemStack arrowStack = new ItemStack(Items.ARROW);
-			Arrow arrow = new Arrow(level, mob, arrowStack, ItemStack.EMPTY);
+			Arrow arrow = new Arrow(level, mob, arrowStack, null);
 			arrow.setBaseDamage(2.5 * scale);
 			if (isStray) {
 				arrow.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 80, 1));
@@ -550,7 +550,7 @@ public final class VeteranMobSkills {
 			Vec3 origin = new Vec3(mob.getX(), mob.getEyeY() - 0.1, mob.getZ());
 			Vec3 aim = target.getEyePosition().subtract(origin).normalize();
 			ItemStack arrowStack = new ItemStack(Items.ARROW);
-			Arrow arrow = new Arrow(level, mob, arrowStack, ItemStack.EMPTY);
+			Arrow arrow = new Arrow(level, mob, arrowStack, null);
 			arrow.setBaseDamage(4.0 * scale);
 			arrow.setCritArrow(true);
 			Projectile.spawnProjectileUsingShoot(arrow, level, arrowStack, aim.x, aim.y + 0.04, aim.z, 2.0F, 0.5F);
