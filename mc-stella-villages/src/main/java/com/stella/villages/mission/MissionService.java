@@ -976,7 +976,7 @@ public final class MissionService {
 			1.0F
 		);
 		player.sendSystemMessage(
-			Component.literal("✦ Hero's Welcome! The village celebrates your victory!").withStyle(ChatFormatting.GOLD),
+			Component.literal("[*] Hero's Welcome! The village celebrates your victory!").withStyle(ChatFormatting.GOLD),
 			false
 		);
 	}
