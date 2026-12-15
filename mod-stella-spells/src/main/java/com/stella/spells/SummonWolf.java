@@ -1,9 +1,11 @@
 package com.stella.spells;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -11,6 +13,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -20,10 +23,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -39,29 +46,34 @@ public final class SummonWolf {
 	/** Thirty seconds of rest between summons. */
 	public static final int COOLDOWN_TICKS = 600;
 	/** A tamed wolf health, and what each point of the caster six stats adds to it. */
-	public static final double BASE_HEALTH = 40.0;
-	public static final double HEALTH_PER_STAT = 0.5;
+	public static final double BASE_HEALTH = 32.0;
+	public static final double HEALTH_PER_STAT = 0.25;
 	/** A tamed wolf bite damage, scaled with the caster DEX and total RPG stats. */
 	public static final double BASE_ATTACK_DAMAGE = 4.0;
 	public static final double DAMAGE_PER_DEX = 0.15;
 	public static final double DAMAGE_PER_STAT = 0.04;
+	/** Multi-summon caps: 4 normal, 6 awakened. */
+	public static final int MAX_WOLVES = 4;
+	public static final int MAX_WOLVES_AWAKENED = 6;
+	public static final int PACK_ALPHA_THRESHOLD = 4;
+	public static final int WOLF_ARMOR_COLOR = 0x1B254B;
 	/** Awakened wolf grants +35% HP and movement speed. */
 	public static final double AWAKENED_BONUS_FACTOR = 1.35;
 	public static final String AWAKENED_TAG = Spellbooks.MOD_ID + ".summoned_wolf_awakened";
 	public static final Identifier AWAKENED_SPEED_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summoned_wolf_awakened_speed");
+	public static final Identifier PACK_ALPHA_ATTACK_SPEED_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summoned_wolf_pack_alpha_attack_speed");
 	/** The share of its own maximum health a living wolf recovers when its master casts the spell again. */
 	public static final double RECALL_HEAL_FRACTION = 0.25;
 	private static final int REFRESH_INTERVAL_TICKS = 20;
 	/**
-	 * The one wolf a master holds, saved with the master. A wolf left in an unloaded chunk cannot be called back, so
-	 * a new cast raises another and moves the bond; the old one is retired when it loads again.
+	 * The primary wolf bond saved with the master. Retained for backwards compatibility.
 	 */
 	public static final AttachmentType<UUID> BOND = AttachmentRegistry.create(
 		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summon_wolf_bond"),
 		builder -> builder.persistent(UUIDUtil.CODEC).copyOnDeath()
 	);
-	/** Each master wolf, by master id; the wolf own owner and the bond are the truth, this only finds it. */
-	private static final Map<UUID, UUID> SUMMONED = new ConcurrentHashMap<>();
+	/** Each master's active wolves, by master id. */
+	private static final Map<UUID, List<UUID>> SUMMONED = new ConcurrentHashMap<>();
 
 	private SummonWolf() {
 	}
@@ -72,17 +84,13 @@ public final class SummonWolf {
 			if (!(entity instanceof SummonedWolf wolf) || !(level instanceof ServerLevel)) {
 				return;
 			}
-			if (stale(wolf)) {
-				wolf.discard();
-				return;
-			}
 			if (wolf.getOwnerReference() != null) {
-				SUMMONED.put(wolf.getOwnerReference().getUUID(), wolf.getUUID());
+				trackWolf(wolf.getOwnerReference().getUUID(), wolf.getUUID());
 			}
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
 			if (entity instanceof SummonedWolf wolf && wolf.getOwnerReference() != null) {
-				SUMMONED.remove(wolf.getOwnerReference().getUUID(), wolf.getUUID());
+				untrackWolf(wolf.getOwnerReference().getUUID(), wolf.getUUID());
 			}
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -90,32 +98,67 @@ public final class SummonWolf {
 				return;
 			}
 			for (UUID masterId : List.copyOf(SUMMONED.keySet())) {
-				SummonedWolf wolf = find(server, masterId);
 				ServerPlayer master = server.getPlayerList().getPlayer(masterId);
-				if (wolf == null || master == null) {
+				if (master == null) {
 					continue;
 				}
-				if (wolf.level() != master.level()) {
-					recall(wolf, master);
-				} else {
-					refreshHealth(wolf, master, false);
+				List<SummonedWolf> pack = findAll(server, masterId);
+				if (pack.isEmpty()) {
+					continue;
+				}
+				refreshPack(pack, master, false);
+				for (SummonedWolf wolf : pack) {
+					if (wolf.level() != master.level()) {
+						recall(wolf, master);
+					}
 				}
 			}
 		});
 	}
 
-	/** The spell: a new wolf, or the old one called to the caster side and healed on the way. */
+	/** Diminishing per-unit damage multiplier by active wolf count (1=100%..6=45%). */
+	public static double packDamageMultiplier(final int count) {
+		return switch (Math.max(1, count)) {
+			case 1 -> 1.0;
+			case 2 -> 0.80;
+			case 3 -> 0.65;
+			case 4 -> 0.55;
+			case 5 -> 0.50;
+			default -> 0.45;
+		};
+	}
+
+	private static void trackWolf(final UUID masterId, final UUID wolfId) {
+		List<UUID> list = SUMMONED.computeIfAbsent(masterId, k -> new CopyOnWriteArrayList<>());
+		if (!list.contains(wolfId)) {
+			list.add(wolfId);
+		}
+	}
+
+	private static void untrackWolf(final UUID masterId, final UUID wolfId) {
+		List<UUID> list = SUMMONED.get(masterId);
+		if (list != null) {
+			list.remove(wolfId);
+		}
+	}
+
+	/** The spell: summons a new wolf up to cap, or sneak-cast / at cap recalls all active wolves and heals them. */
 	static boolean apply(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		SummonedWolf existing = find(caster.level().getServer(), caster.getUUID());
-		if (existing != null) {
-			if (modifiers.awakened()) {
-				existing.addTag(AWAKENED_TAG);
+		List<SummonedWolf> active = findAll(caster.level().getServer(), caster.getUUID());
+		int cap = modifiers.awakened() ? MAX_WOLVES_AWAKENED : MAX_WOLVES;
+		if (!active.isEmpty() && (caster.isShiftKeyDown() || active.size() >= cap)) {
+			boolean anyRecalled = false;
+			for (SummonedWolf wolf : active) {
+				if (modifiers.awakened()) {
+					wolf.addTag(AWAKENED_TAG);
+				}
+				if (recall(wolf, caster)) {
+					wolf.heal((float) (wolf.getMaxHealth() * RECALL_HEAL_FRACTION));
+					anyRecalled = true;
+				}
 			}
-			boolean recalled = recall(existing, caster);
-			if (recalled) {
-				existing.heal((float) (existing.getMaxHealth() * RECALL_HEAL_FRACTION));
-			}
-			return recalled;
+			refreshPack(findAll(caster.level().getServer(), caster.getUUID()), caster, false);
+			return anyRecalled;
 		}
 		SummonedWolf wolf = SpellEntities.SUMMONED_WOLF.create(caster.level(), EntitySpawnReason.MOB_SUMMONED);
 		if (wolf == null) {
@@ -129,37 +172,61 @@ public final class SummonWolf {
 		}
 		wolf.setPersistenceRequired();
 		wolf.tame(caster);
-		wolf.setCustomName(Component.literal(caster.getScoreboardName() + "'s Wolf"));
-		refreshHealth(wolf, caster, true);
+		wolf.applyCyanCollar();
+		ItemStack armor = new ItemStack(Items.WOLF_ARMOR);
+		armor.set(DataComponents.DYED_COLOR, new DyedItemColor(WOLF_ARMOR_COLOR));
+		if (modifiers.awakened()) {
+			armor.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+		}
+		wolf.setItemSlot(EquipmentSlot.BODY, armor);
+		wolf.setDropChance(EquipmentSlot.BODY, 0.0F);
+		wolf.setCustomName(Component.literal(caster.getScoreboardName() + "'s Astral Direwolf"));
 		Vec3 at = beside(caster);
 		wolf.snapTo(at.x, at.y, at.z, caster.getYRot(), 0.0F);
-		// The bond moves first: the load event fires inside the add, and must see this wolf as the one held.
 		UUID previous = caster.getAttached(BOND);
 		caster.setAttached(BOND, wolf.getUUID());
 		if (!caster.level().addFreshEntity(wolf)) {
 			caster.setAttached(BOND, previous);
 			return false;
 		}
-		SUMMONED.put(caster.getUUID(), wolf.getUUID());
+		trackWolf(caster.getUUID(), wolf.getUUID());
+		List<SummonedWolf> updatedPack = findAll(caster.level().getServer(), caster.getUUID());
+		refreshPack(updatedPack, caster, false);
+		refreshHealth(wolf, caster, true, updatedPack.size(), !updatedPack.isEmpty() && updatedPack.getFirst() == wolf);
 		CastHits.touch(caster);
-		caster.level().sendParticles(ParticleTypes.HAPPY_VILLAGER, at.x, at.y + 0.8, at.z, 24, 0.4, 0.5, 0.4, 0.05);
+		caster.level().sendParticles(ParticleTypes.END_ROD, at.x, at.y + 0.8, at.z, 24, 0.4, 0.5, 0.4, 0.05);
 		caster.level().playSound(null, at.x, at.y, at.z, SoundEvents.EVOKER_PREPARE_SUMMON, caster.getSoundSource(), 0.8F, 1.4F);
-		Spellbooks.LOGGER.info("[SPELL] event=SUMMON_WOLF caster={} wolf={} health={}", caster.getUUID(), wolf.getUUID(), wolf.getMaxHealth());
+		Spellbooks.LOGGER.info("[SPELL] event=SUMMON_WOLF caster={} wolf={} health={} packSize={}",
+			caster.getUUID(), wolf.getUUID(), wolf.getMaxHealth(), updatedPack.size());
 		return true;
 	}
 
-	/** The living wolf of this master, wherever it is loaded; null for none. */
-	public static @Nullable SummonedWolf find(final MinecraftServer server, final UUID master) {
-		UUID id = SUMMONED.get(master);
-		if (id == null) {
-			return null;
+	/** All living wolves of this master, wherever they are loaded. */
+	public static List<SummonedWolf> findAll(final MinecraftServer server, final UUID master) {
+		List<UUID> ids = SUMMONED.get(master);
+		if (ids == null || ids.isEmpty()) {
+			return List.of();
 		}
-		for (ServerLevel level : server.getAllLevels()) {
-			if (level.getEntity(id) instanceof SummonedWolf wolf && wolf.isAlive()) {
-				return wolf;
+		List<SummonedWolf> found = new ArrayList<>();
+		for (UUID id : List.copyOf(ids)) {
+			SummonedWolf match = null;
+			for (ServerLevel level : server.getAllLevels()) {
+				if (level.getEntity(id) instanceof SummonedWolf wolf && wolf.isAlive()) {
+					match = wolf;
+					break;
+				}
+			}
+			if (match != null) {
+				found.add(match);
 			}
 		}
-		return null;
+		return found;
+	}
+
+	/** The first living wolf of this master, wherever it is loaded; null for none. */
+	public static @Nullable SummonedWolf find(final MinecraftServer server, final UUID master) {
+		List<SummonedWolf> all = findAll(server, master);
+		return all.isEmpty() ? null : all.getFirst();
 	}
 
 	/** The wolf maximum health for this master: the base alone without the RPG mod, else the base plus the stats. */
@@ -176,26 +243,42 @@ public final class SummonWolf {
 		return BASE_ATTACK_DAMAGE + DAMAGE_PER_DEX * dex + statBonus;
 	}
 
-	// A wolf whose master, when online, is bonded to another; a master with no bond yet adopts this one.
-	private static boolean stale(final SummonedWolf wolf) {
-		if (!(wolf.getOwner() instanceof ServerPlayer master)) {
-			return false;
+	private static void refreshPack(final List<SummonedWolf> pack, final ServerPlayer master, final boolean full) {
+		int count = pack.size();
+		boolean packAlpha = count >= PACK_ALPHA_THRESHOLD;
+		for (int i = 0; i < count; i++) {
+			SummonedWolf wolf = pack.get(i);
+			boolean isAlpha = packAlpha && i == 0;
+			wolf.setPackState(count, isAlpha);
+			String desiredName = isAlpha ? "Alpha Astral Direwolf" : master.getScoreboardName() + "'s Astral Direwolf";
+			if (wolf.getCustomName() == null || !desiredName.equals(wolf.getCustomName().getString())) {
+				wolf.setCustomName(Component.literal(desiredName));
+			}
+			refreshHealth(wolf, master, full, count, isAlpha);
 		}
-		UUID bond = master.getAttached(BOND);
-		if (bond == null) {
-			master.setAttached(BOND, wolf.getUUID());
-			return false;
-		}
-		return !bond.equals(wolf.getUUID());
 	}
 
-	private static void refreshHealth(final SummonedWolf wolf, final ServerPlayer master, final boolean full) {
+	private static void refreshHealth(
+		final SummonedWolf wolf, final ServerPlayer master, final boolean full, final int activeCount, final boolean isAlpha
+	) {
 		boolean awakened = wolf.entityTags().contains(AWAKENED_TAG);
 		AttributeInstance attack = wolf.getAttribute(Attributes.ATTACK_DAMAGE);
 		if (attack != null) {
-			double dmg = attackDamageFor(master);
+			double dmg = attackDamageFor(master) * packDamageMultiplier(activeCount);
 			if (attack.getBaseValue() != dmg) {
 				attack.setBaseValue(dmg);
+			}
+		}
+		AttributeInstance attackSpeed = wolf.getAttribute(Attributes.ATTACK_SPEED);
+		if (attackSpeed != null) {
+			if (activeCount >= PACK_ALPHA_THRESHOLD) {
+				if (!attackSpeed.hasModifier(PACK_ALPHA_ATTACK_SPEED_ID)) {
+					attackSpeed.addTransientModifier(new AttributeModifier(
+						PACK_ALPHA_ATTACK_SPEED_ID, 0.20, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+					));
+				}
+			} else {
+				attackSpeed.removeModifier(PACK_ALPHA_ATTACK_SPEED_ID);
 			}
 		}
 		AttributeInstance speed = wolf.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -237,11 +320,10 @@ public final class SummonWolf {
 		if (moved instanceof SummonedWolf servant) {
 			servant.setTarget(null);
 			servant.getNavigation().stop();
-			SUMMONED.put(caster.getUUID(), servant.getUUID());
+			trackWolf(caster.getUUID(), servant.getUUID());
 			caster.setAttached(BOND, servant.getUUID());
-			refreshHealth(servant, caster, false);
 		}
-		caster.level().sendParticles(ParticleTypes.HAPPY_VILLAGER, at.x, at.y + 0.8, at.z, 16, 0.4, 0.5, 0.4, 0.05);
+		caster.level().sendParticles(ParticleTypes.END_ROD, at.x, at.y + 0.8, at.z, 16, 0.4, 0.5, 0.4, 0.05);
 		return true;
 	}
 

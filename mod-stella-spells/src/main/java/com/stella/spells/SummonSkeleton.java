@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -21,6 +22,7 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -56,6 +58,7 @@ import net.minecraft.world.entity.animal.equine.SkeletonHorse;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -93,7 +96,19 @@ public final class SummonSkeleton {
 	public static final double TELEPORT_DISTANCE = 24.0;
 	public static final double LOOT_REACH = 1.5;
 	public static final int PACK_SIZE = 18;
-	public static final double BASE_HEALTH = 30.0;
+	public static final double BASE_HEALTH = 26.0;
+	public static final double HEALTH_PER_STAT = 0.22;
+	/** Multi-summon caps: 4 normal, 6 awakened. */
+	public static final int MAX_SKELETONS = 4;
+	public static final int MAX_SKELETONS_AWAKENED = 6;
+	public static final String AWAKENED_TAG = Spellbooks.MOD_ID + ".summoned_skeleton_awakened";
+	public static final int ARCANIST_ROBE_COLOR = 0x292449;
+	public static final float SPELL_VAMP_FRACTION = 0.08F;
+	public static final float BONE_RESTORATION_FRACTION = 0.15F;
+	public static final int BONE_RESTORATION_INTERVAL_TICKS = 300;
+	public static final int ASTRAL_BOLT_INTERVAL_TICKS = 40;
+	public static final int GRIMOIRE_BURST_INTERVAL_TICKS = 200;
+	public static final double GRIMOIRE_BURST_RADIUS = 3.0;
 	/** The share of its own maximum health a living servant recovers when its master casts the spell again. */
 	public static final double RECALL_HEAL_FRACTION = 0.25;
 	/** The whole fraction of a killed foe's experience the servant takes, at its own slower curve. */
@@ -144,8 +159,8 @@ public final class SummonSkeleton {
 	 * needs no class from this mod, and reads the level as it stands now, not as it was at the spawn.
 	 */
 	public static final String LEVEL_SHARE_KEY = "mod-stella-spells:servant-level";
-	/** Each master's skeleton, by the skeleton's id; the skeleton's own tag is the truth, this only finds it. */
-	private static final Map<UUID, UUID> SUMMONED = new ConcurrentHashMap<>();
+	/** Each master's active skeletons, by master id. */
+	private static final Map<UUID, List<UUID>> SUMMONED = new ConcurrentHashMap<>();
 	/** The target mode each master last chose: search the ground, or mirror the master's own target. */
 	private static final Map<UUID, Mode> MODES = new ConcurrentHashMap<>();
 	/** Set while a servant pays its master, so the payment is not read as a fresh gain. */
@@ -166,15 +181,14 @@ public final class SummonSkeleton {
 		FabricLoader.getInstance().getObjectShare().put(LEVEL_SHARE_KEY, (java.util.function.Function<net.minecraft.world.entity.Entity, Integer>) SummonSkeleton::sharedLevel);
 		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
 			if (entity instanceof Skeleton skeleton && skeleton.entityTags().contains(SUMMON_TAG)) {
-				if (stale(skeleton)) {
-					RETIRING.add(skeleton);
-					return;
-				}
-				ownerOf(skeleton).ifPresent(owner -> SUMMONED.put(owner, skeleton.getUUID()));
-				if (!SummonInventoryStore.restore(skeleton)) {
+				ownerOf(skeleton).ifPresent(owner -> trackSkeleton(owner, skeleton.getUUID()));
+				if (skeleton.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty() && !SummonInventoryStore.restore(skeleton)) {
 					servantGrow(skeleton);
 					SummonInventoryStore.save(skeleton);
+				} else {
+					servantGrow(skeleton);
 				}
+				equipArcanistVisuals(skeleton, skeleton.entityTags().contains(AWAKENED_TAG));
 				for (EquipmentSlot slot : SkeletonMenu.GEAR) {
 					skeleton.setDropChance(slot, 0.0F);
 				}
@@ -183,27 +197,33 @@ public final class SummonSkeleton {
 			}
 		});
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			for (UUID ownerId : SUMMONED.keySet()) {
-				Skeleton skeleton = find(server, ownerId);
+			for (UUID ownerId : List.copyOf(SUMMONED.keySet())) {
 				ServerPlayer master = server.getPlayerList().getPlayer(ownerId);
-				if (skeleton != null && master != null) {
+				if (master == null) {
+					continue;
+				}
+				List<Skeleton> servants = findAll(server, ownerId);
+				int activeCount = servants.size();
+				for (Skeleton skeleton : servants) {
 					pace(skeleton, master);
 					if (skeleton.tickCount % MODE_CHECK_TICKS == 0) {
 						syncMode(skeleton);
 					}
+					tickArcanist(skeleton, master, activeCount);
 				}
 			}
 			if (server.getTickCount() % 20 == 0) {
 				for (UUID ownerId : List.copyOf(SUMMONED.keySet())) {
-					Skeleton skeleton = find(server, ownerId);
 					ServerPlayer master = server.getPlayerList().getPlayer(ownerId);
-					if (skeleton == null || master == null) {
+					if (master == null) {
 						continue;
 					}
-					if (skeleton.level() != master.level()) {
-						recall(skeleton, master);
-					} else {
-						refreshHealth(skeleton, false);
+					for (Skeleton skeleton : findAll(server, ownerId)) {
+						if (skeleton.level() != master.level()) {
+							recall(skeleton, master, false);
+						} else {
+							refreshHealth(skeleton, false);
+						}
 					}
 				}
 			}
@@ -219,7 +239,7 @@ public final class SummonSkeleton {
 				SummonInventoryStore.save(skeleton);
 				dismissHorse(skeleton);
 				skeleton.setAttached(PACK, List.of());
-				ownerOf(skeleton).ifPresent(owner -> SUMMONED.remove(owner, skeleton.getUUID()));
+				ownerOf(skeleton).ifPresent(owner -> untrackSkeleton(owner, skeleton.getUUID()));
 			} else if (entity instanceof Mob fallen && entity.level() instanceof ServerLevel) {
 				shareKill(fallen);
 			}
@@ -241,18 +261,149 @@ public final class SummonSkeleton {
 		});
 	}
 
-	/** The spell: a new servant, or the old one called to the caster's side and healed on the way. */
-	static boolean apply(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		Skeleton existing = find(caster.level().getServer(), caster.getUUID());
-		if (existing != null) {
-			boolean recalled = recall(existing, caster);
-			if (recalled) {
-				healOnRecall(existing);
-				if (modifiers.awakened()) {
-					mount(existing);
+	/** Diminishing per-unit damage multiplier by active skeleton count (1=100%..6=45%). */
+	public static double packDamageMultiplier(final int count) {
+		return switch (Math.max(1, count)) {
+			case 1 -> 1.0;
+			case 2 -> 0.80;
+			case 3 -> 0.65;
+			case 4 -> 0.55;
+			case 5 -> 0.50;
+			default -> 0.45;
+		};
+	}
+
+	private static void trackSkeleton(final UUID ownerId, final UUID skeletonId) {
+		List<UUID> list = SUMMONED.computeIfAbsent(ownerId, k -> new CopyOnWriteArrayList<>());
+		if (!list.contains(skeletonId)) {
+			list.add(skeletonId);
+		}
+	}
+
+	private static void untrackSkeleton(final UUID ownerId, final UUID skeletonId) {
+		List<UUID> list = SUMMONED.get(ownerId);
+		if (list != null) {
+			list.remove(skeletonId);
+		}
+	}
+
+	/** Equips deep violet dyed leather hood & robe if armor slots are empty (with glint when awakened). */
+	private static void equipArcanistVisuals(final Skeleton skeleton, final boolean awakened) {
+		if (skeleton.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
+			ItemStack hood = new ItemStack(Items.LEATHER_HELMET);
+			hood.set(DataComponents.DYED_COLOR, new DyedItemColor(ARCANIST_ROBE_COLOR));
+			if (awakened) {
+				hood.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+			}
+			skeleton.setItemSlot(EquipmentSlot.HEAD, hood);
+			skeleton.setDropChance(EquipmentSlot.HEAD, 0.0F);
+		}
+		if (skeleton.getItemBySlot(EquipmentSlot.CHEST).isEmpty()) {
+			ItemStack robe = new ItemStack(Items.LEATHER_CHESTPLATE);
+			robe.set(DataComponents.DYED_COLOR, new DyedItemColor(ARCANIST_ROBE_COLOR));
+			if (awakened) {
+				robe.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+			}
+			skeleton.setItemSlot(EquipmentSlot.CHEST, robe);
+			skeleton.setDropChance(EquipmentSlot.CHEST, 0.0F);
+		}
+	}
+
+	/** Ticks Gilded Arcanist abilities (Astral Bolt, Grimoire Burst, Bone Restoration, arcane shimmer). */
+	private static void tickArcanist(final Skeleton skeleton, final ServerPlayer master, final int activeCount) {
+		if (!(skeleton.level() instanceof ServerLevel level) || !skeleton.isAlive()) {
+			return;
+		}
+		int stagger = Math.abs(skeleton.getUUID().hashCode()) % ASTRAL_BOLT_INTERVAL_TICKS;
+		int ticked = skeleton.tickCount + stagger;
+		double scaleFactor = packDamageMultiplier(activeCount);
+
+		// Bone Restoration: restores 15% max HP every 15s (300t) when injured.
+		if (ticked % BONE_RESTORATION_INTERVAL_TICKS == 0 && skeleton.getHealth() < skeleton.getMaxHealth()) {
+			skeleton.heal(skeleton.getMaxHealth() * BONE_RESTORATION_FRACTION);
+			level.sendParticles(ParticleTypes.SOUL, skeleton.getX(), skeleton.getY() + 1.0, skeleton.getZ(), 8, 0.3, 0.5, 0.3, 0.02);
+		}
+
+		// Subtle violet/gold arcane shimmer.
+		if (ticked % 15 == 0) {
+			level.sendParticles(ParticleTypes.WITCH, skeleton.getX(), skeleton.getY() + 1.0, skeleton.getZ(), 1, 0.25, 0.4, 0.25, 0.01);
+			if (skeleton.entityTags().contains(AWAKENED_TAG)) {
+				level.sendParticles(ParticleTypes.END_ROD, skeleton.getX(), skeleton.getY() + 1.2, skeleton.getZ(), 1, 0.2, 0.3, 0.2, 0.005);
+			}
+		}
+
+		LivingEntity target = skeleton.getTarget();
+		if (target == null || !target.isAlive() || target.level() != level) {
+			return;
+		}
+		double distSq = skeleton.distanceToSqr(target);
+		if (distSq > GUARD_RADIUS * GUARD_RADIUS) {
+			return;
+		}
+
+		// Astral Bolt: every 2s (40t), INT-scaled magic bolt with KIND_BEAM (0xB69AF5) + 8% spell vamp.
+		if (ticked % ASTRAL_BOLT_INTERVAL_TICKS == 0 && skeleton.getSensing().hasLineOfSight(target)) {
+			float dmg = RpgBridge.damage(master, 0.8F, scaleFactor);
+			if (dmg > 0.0F && target.hurtServer(level, level.damageSources().indirectMagic(skeleton, master), dmg)) {
+				skeleton.heal(dmg * SPELL_VAMP_FRACTION);
+			}
+			Vec3 start = skeleton.getEyePosition();
+			Vec3 end = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_BEAM, "astral_bolt", start, end, 0.25F, 0xB69AF5, 10, skeleton.getId() ^ skeleton.tickCount
+			);
+		}
+
+		// Grimoire Burst: every 10s (200t), 3-block celestial sigil beneath target for INT-scaled AoE + 8% spell vamp.
+		if (ticked % GRIMOIRE_BURST_INTERVAL_TICKS == 0) {
+			Vec3 center = target.position();
+			float burstDmg = RpgBridge.damage(master, 1.4F, scaleFactor);
+			float totalDealt = 0.0F;
+			List<LivingEntity> foes = level.getEntitiesOfClass(
+				LivingEntity.class,
+				target.getBoundingBox().inflate(GRIMOIRE_BURST_RADIUS),
+				other -> other.isAlive() && Friends.isFoe(other)
+					&& other.distanceToSqr(center) <= GRIMOIRE_BURST_RADIUS * GRIMOIRE_BURST_RADIUS
+			);
+			for (LivingEntity foe : foes) {
+				if (burstDmg > 0.0F && foe.hurtServer(level, level.damageSources().indirectMagic(skeleton, master), burstDmg)) {
+					totalDealt += burstDmg;
 				}
 			}
-			return recalled;
+			if (totalDealt > 0.0F) {
+				skeleton.heal(totalDealt * SPELL_VAMP_FRACTION);
+			}
+			int seed = skeleton.getId() ^ skeleton.tickCount;
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SHOCKWAVE, "grimoire_burst", center, center, (float) GRIMOIRE_BURST_RADIUS, 0xB69AF5, 16, seed
+			);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_FLARE, "grimoire_burst", center, center, 2.2F, 0xB69AF5, 14, seed ^ 31
+			);
+		}
+	}
+
+	/** The spell: summons a new skeleton up to cap, or sneak-cast / at cap recalls all active skeletons and heals them. */
+	static boolean apply(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		List<Skeleton> active = findAll(caster.level().getServer(), caster.getUUID());
+		int cap = modifiers.awakened() ? MAX_SKELETONS_AWAKENED : MAX_SKELETONS;
+		if (!active.isEmpty() && (caster.isShiftKeyDown() || active.size() >= cap)) {
+			boolean anyRecalled = false;
+			boolean restoreFromStore = active.size() == 1;
+			for (Skeleton servant : active) {
+				if (modifiers.awakened()) {
+					servant.addTag(AWAKENED_TAG);
+				}
+				if (recall(servant, caster, restoreFromStore)) {
+					healOnRecall(servant);
+					if (modifiers.awakened()) {
+						mount(servant);
+					}
+					equipArcanistVisuals(servant, servant.entityTags().contains(AWAKENED_TAG));
+					anyRecalled = true;
+				}
+			}
+			return anyRecalled;
 		}
 		Skeleton skeleton = EntityTypes.SKELETON.create(caster.level(), EntitySpawnReason.MOB_SUMMONED);
 		if (skeleton == null) {
@@ -265,28 +416,30 @@ public final class SummonSkeleton {
 		}
 		skeleton.addTag(MobSpells.NO_BEHAVIOR_TAG);
 		skeleton.addTag(NO_SPAWN_ROLL_TAG);
+		if (modifiers.awakened()) {
+			skeleton.addTag(AWAKENED_TAG);
+		}
 		skeleton.setPersistenceRequired();
 		skeleton.setCanPickUpLoot(false);
 		// The servant reaches as far as it seeks, so a foe it takes is a foe it can fight.
 		skeleton.getAttribute(Attributes.FOLLOW_RANGE).setBaseValue(GUARD_RADIUS);
 		servantGrow(skeleton);
-		skeleton.setCustomName(Component.literal(caster.getScoreboardName() + "'s Skeleton"));
+		skeleton.setCustomName(Component.literal(caster.getScoreboardName() + "'s Gilded Arcanist"));
 		skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
-		skeleton.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+		equipArcanistVisuals(skeleton, modifiers.awakened());
 		for (EquipmentSlot slot : SkeletonMenu.GEAR) {
 			skeleton.setDropChance(slot, 0.0F);
 		}
 		refreshHealth(skeleton, true);
 		Vec3 at = beside(caster);
 		skeleton.snapTo(at.x, at.y, at.z, caster.getYRot(), 0.0F);
-		// The bond moves first: the load event fires inside the add, and must see this servant as the one held.
 		UUID previous = caster.getAttached(BOND);
 		caster.setAttached(BOND, skeleton.getUUID());
 		if (!caster.level().addFreshEntity(skeleton)) {
 			caster.setAttached(BOND, previous);
 			return false;
 		}
-		SUMMONED.put(caster.getUUID(), skeleton.getUUID());
+		trackSkeleton(caster.getUUID(), skeleton.getUUID());
 		if (modifiers.awakened()) {
 			mount(skeleton);
 		}
@@ -423,24 +576,21 @@ public final class SummonSkeleton {
 			skeleton.getUUID(), peak, skeleton.getMaxHealth());
 	}
 
-	// 30 plus 10% of the master's health.
-	// The RPG mod multiplies health by K, so divide.
+	// 26 + 0.22 * RpgBridge.statTotal(master).
 	private static double baseHealth(final Skeleton skeleton, final AttributeInstance health, final boolean full) {
-		if (!RpgBridge.present()) {
-			return BASE_HEALTH;
-		}
 		ServerPlayer master = owner(skeleton);
 		if (master == null) {
 			return full ? BASE_HEALTH : Math.max(BASE_HEALTH, health.getBaseValue());
 		}
-		return BASE_HEALTH + MASTER_HEALTH_SHARE * master.getMaxHealth() / healthScale();
+		double total = RpgBridge.statTotal(master);
+		return Double.isFinite(total) && total > 0.0 ? BASE_HEALTH + HEALTH_PER_STAT * total : BASE_HEALTH;
 	}
 
 	static double healthScale() {
 		return RpgBridge.k();
 	}
 
-	/** What a blow from this servant is worth: its master's MATK at {@link #HIT_SKILL_PERCENT}; NaN when it is not a servant's blow. */
+	/** What a blow from this servant is worth: its master's MATK at {@link #HIT_SKILL_PERCENT} times pack diminishing factor; NaN when not a servant's blow. */
 	public static double hit(final DamageSource source) {
 		if (!(source.getEntity() instanceof Skeleton skeleton) || !skeleton.entityTags().contains(SUMMON_TAG)) {
 			return Double.NaN;
@@ -450,7 +600,15 @@ public final class SummonSkeleton {
 			return Double.NaN;
 		}
 		ServerPlayer master = owner(skeleton);
-		return master == null ? Double.NaN : RpgBridge.spellDamage(master, HIT_SKILL_PERCENT);
+		if (master == null) {
+			return Double.NaN;
+		}
+		double raw = RpgBridge.spellDamage(master, HIT_SKILL_PERCENT);
+		if (Double.isNaN(raw)) {
+			return Double.NaN;
+		}
+		int count = findAll(master.level().getServer(), master.getUUID()).size();
+		return raw * packDamageMultiplier(count);
 	}
 
 	/** The mode this master chose: search the ground around it, or mirror its own target. */
@@ -711,8 +869,10 @@ public final class SummonSkeleton {
 		).apply(instance, Growth::new));
 	}
 
-	private static boolean recall(final Skeleton skeleton, final ServerPlayer caster) {
-		SummonInventoryStore.save(skeleton);
+	private static boolean recall(final Skeleton skeleton, final ServerPlayer caster, final boolean restoreFromStore) {
+		if (restoreFromStore) {
+			SummonInventoryStore.save(skeleton);
+		}
 		Vec3 at = beside(caster);
 		Entity moved = skeleton.level() == caster.level()
 			? skeleton
@@ -724,10 +884,12 @@ public final class SummonSkeleton {
 		if (moved instanceof Mob mob) {
 			mob.setTarget(null);
 			mob.getNavigation().stop();
-			SUMMONED.put(caster.getUUID(), mob.getUUID());
+			trackSkeleton(caster.getUUID(), mob.getUUID());
 			caster.setAttached(BOND, mob.getUUID());
 			if (mob instanceof Skeleton servant) {
-				SummonInventoryStore.restore(servant);
+				if (restoreFromStore) {
+					SummonInventoryStore.restore(servant);
+				}
 				refreshHealth(servant, false);
 			}
 		}
@@ -743,32 +905,37 @@ public final class SummonSkeleton {
 		return CastingSpots.standing(caster.level(), at) ? at : caster.position();
 	}
 
-	/** The living servant of this master, wherever it is loaded; null for none. */
-	public static @Nullable Skeleton find(final MinecraftServer server, final UUID owner) {
-		UUID id = SUMMONED.get(owner);
-		if (id == null) {
-			return null;
+	/** All living servants of this master, wherever they are loaded. */
+	public static List<Skeleton> findAll(final MinecraftServer server, final UUID owner) {
+		List<UUID> ids = SUMMONED.get(owner);
+		if (ids == null || ids.isEmpty()) {
+			return List.of();
 		}
-		for (ServerLevel level : server.getAllLevels()) {
-			if (level.getEntity(id) instanceof Skeleton skeleton && skeleton.isAlive() && skeleton.entityTags().contains(SUMMON_TAG)) {
-				return skeleton;
+		List<Skeleton> found = new ArrayList<>();
+		for (UUID id : List.copyOf(ids)) {
+			Skeleton match = null;
+			for (ServerLevel level : server.getAllLevels()) {
+				if (level.getEntity(id) instanceof Skeleton skeleton && skeleton.isAlive() && skeleton.entityTags().contains(SUMMON_TAG)) {
+					match = skeleton;
+					break;
+				}
+			}
+			if (match != null) {
+				found.add(match);
 			}
 		}
-		return null;
+		return found;
 	}
 
-	/** A servant whose master, when online, is bonded to another; a master with no bond yet adopts this one. */
+	/** The first living servant of this master, wherever it is loaded; null for none. */
+	public static @Nullable Skeleton find(final MinecraftServer server, final UUID owner) {
+		List<Skeleton> all = findAll(server, owner);
+		return all.isEmpty() ? null : all.getFirst();
+	}
+
+	/** Multi-summon allows multiple active skeletons per master, so loaded servants are not retired as stale. */
 	static boolean stale(final Skeleton skeleton) {
-		ServerPlayer master = owner(skeleton);
-		if (master == null) {
-			return false;
-		}
-		UUID bond = master.getAttached(BOND);
-		if (bond == null) {
-			master.setAttached(BOND, skeleton.getUUID());
-			return false;
-		}
-		return !bond.equals(skeleton.getUUID());
+		return false;
 	}
 
 	/** Retires an older servant without duplicating the owner's saved inventory. */
@@ -781,7 +948,7 @@ public final class SummonSkeleton {
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			skeleton.setItemSlot(slot, ItemStack.EMPTY);
 		}
-		ownerOf(skeleton).ifPresent(owner -> SUMMONED.remove(owner, skeleton.getUUID()));
+		ownerOf(skeleton).ifPresent(owner -> untrackSkeleton(owner, skeleton.getUUID()));
 		level.sendParticles(ParticleTypes.SOUL, skeleton.getX(), skeleton.getY() + 1.0, skeleton.getZ(), 20, 0.4, 0.8, 0.4, 0.05);
 		Spellbooks.LOGGER.info("[SPELL] event=SUMMON_RETIRED servant={} owner={}", skeleton.getUUID(), ownerOf(skeleton).map(UUID::toString).orElse("none"));
 		skeleton.discard();
