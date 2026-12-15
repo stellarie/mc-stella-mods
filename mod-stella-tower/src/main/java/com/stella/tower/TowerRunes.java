@@ -195,7 +195,7 @@ public final class TowerRunes {
 	 * elemental, dealt half again to the rune's opposite and half to its own element.
 	 */
 	public static float weapon(final LivingEntity victim, final DamageSource source, final float amount) {
-		if (!struckWith(source)) {
+		if (source.getEntity() == victim || !struckWith(source)) {
 			return amount;
 		}
 		ItemStack weapon = weaponOf(source);
@@ -221,17 +221,28 @@ public final class TowerRunes {
 
 	private static final int RPG_WEAPON_SLOT = 35;
 
-	/** The weapon behind a blow. A spell hit has none, so a held staff stands in for it. */
+	/**
+	 * The weapon behind a blow. A spell or skill hit has no melee weapon item, so a held runed weapon
+	 * (mainhand, offhand, staff, or RPG weapon slot) stands in for it without double-applying on melee hits.
+	 */
 	public static ItemStack weaponOf(final DamageSource source) {
 		ItemStack weapon = source.getWeaponItem();
-		// The held item stands in as the weapon, so a spell cast from a book reports the book.
+		// The held item stands in as the weapon, so a spell cast from a book or skill reports no weapon.
 		if ((weapon == null || slotOf(weapon) != Slot.WEAPON) && source.getEntity() instanceof Player player) {
-			if (player.getMainHandItem().is(STAVES)) {
-				return player.getMainHandItem();
+			ItemStack mainHand = player.getMainHandItem();
+			if (slotOf(mainHand) == Slot.WEAPON && !runesOf(mainHand).isEmpty()) {
+				return mainHand;
 			}
-			// A spell is cast from a held book, so the staff sits in the RPG weapon slot.
+			ItemStack offHand = player.getOffhandItem();
+			if (slotOf(offHand) == Slot.WEAPON && !runesOf(offHand).isEmpty()) {
+				return offHand;
+			}
+			if (mainHand.is(STAVES)) {
+				return mainHand;
+			}
+			// A spell is cast from a held book, so the staff or weapon sits in the RPG weapon slot.
 			ItemStack slotted = player.getInventory().getItem(RPG_WEAPON_SLOT);
-			if (slotted.is(STAVES)) {
+			if (slotted.is(STAVES) || (slotOf(slotted) == Slot.WEAPON && !runesOf(slotted).isEmpty())) {
 				return slotted;
 			}
 		}

@@ -67,7 +67,7 @@ public final class RuneEffects {
 		// What a hit leaves behind waits until it has landed, so a blow turned aside builds nothing.
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, base, taken, blocked) -> {
 			if (dealing || blocked || taken <= 0.0F || !(entity.level() instanceof ServerLevel level)
-				|| !(source.getEntity() instanceof ServerPlayer player) || !TowerRunes.struckWith(source)
+				|| !(source.getEntity() instanceof ServerPlayer player) || player == entity || !TowerRunes.struckWith(source)
 				|| TowerRunes.slotOf(TowerRunes.weaponOf(source)) != TowerRunes.Slot.WEAPON) {
 				return;
 			}

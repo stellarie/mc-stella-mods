@@ -24,6 +24,7 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -85,6 +86,7 @@ public final class TowerMerchantEffects {
 	private static final Map<UUID, Long> LAST_CLASS_WARNING_TICK = new ConcurrentHashMap<>();
 	private static final List<PendingCalamity> PENDING_CALAMITIES = new ArrayList<>();
 	private static final Set<UUID> ECLIPSE_ARROWS = ConcurrentHashMap.newKeySet();
+	private static boolean dealingProc;
 
 	private static final class PendingCalamity {
 		final ServerLevel level;
@@ -200,7 +202,7 @@ public final class TowerMerchantEffects {
 	}
 
 	private static void afterDamage(final LivingEntity entity, final DamageSource source, final float base, final float taken, final boolean blocked) {
-		if (blocked || taken <= 0.0F) {
+		if (dealingProc || blocked || taken <= 0.0F) {
 			return;
 		}
 		if (!(source.getEntity() instanceof ServerPlayer attacker) || attacker == entity) {
@@ -217,11 +219,23 @@ public final class TowerMerchantEffects {
 			ItemStack mainHand = attacker.getMainHandItem();
 			if (mainHand.is(MerchantItems.SOVEREIGNS_WORLDBREAKER)) {
 				if (requireTier2Class(attacker, "warlord", "Warlord")) {
-					applyWorldbreakerHit(attacker, entity);
+					boolean was = dealingProc;
+					dealingProc = true;
+					try {
+						applyWorldbreakerHit(attacker, entity);
+					} finally {
+						dealingProc = was;
+					}
 				}
 			} else if (mainHand.is(MerchantItems.ASTRAL_SINGULARITY_STAFF)) {
 				if (requireTier2Class(attacker, "archmage", "Archmage") && attacker.level() instanceof ServerLevel level) {
-					fireAstralSpark(level, attacker, entity);
+					boolean was = dealingProc;
+					dealingProc = true;
+					try {
+						fireAstralSpark(level, attacker, entity);
+					} finally {
+						dealingProc = was;
+					}
 				}
 			} else if (mainHand.is(MerchantItems.SERAPHIMS_DAWNBLADE)) {
 				if (requireTier2Class(attacker, "seraph", "Seraph")) {
@@ -257,14 +271,17 @@ public final class TowerMerchantEffects {
 		level.sendParticles(ParticleTypes.REVERSE_PORTAL, center.x, center.y + 0.8, center.z, 18, 0.8, 0.4, 0.8, 0.08);
 	}
 
-	/** Applies merchant weapon, elixir, and offhand damage multipliers. */
+	/** Applies merchant weapon, elixir, and offhand damage multipliers to both physical (ATK) and magical/spell (MATK) damage. */
 	public static float scaleDamage(final LivingEntity target, final DamageSource source, final float amount) {
 		if (amount <= 0.0F) {
 			return amount;
 		}
 		float scaled = amount;
-		if (source.getEntity() instanceof ServerPlayer attacker && attacker != target) {
-			if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MerchantItems.GAMBLERS_BLADE)) {
+		if (source.getEntity() instanceof ServerPlayer attacker && attacker != target
+			&& !source.is(DamageTypes.THORNS) && !source.is(RuneEffects.BURST)) {
+			ItemStack mainHand = attacker.getMainHandItem();
+			ItemStack offhand = attacker.getOffhandItem();
+			if (mainHand.is(MerchantItems.GAMBLERS_BLADE)) {
 				float r = attacker.getRandom().nextFloat();
 				float mult = GAMBLER_MIN_MULT + (GAMBLER_MAX_MULT - GAMBLER_MIN_MULT) * (r * r);
 				scaled *= mult;
@@ -274,17 +291,17 @@ public final class TowerMerchantEffects {
 					attacker.sendOverlayMessage(Component.literal("[*] Jackpot!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
 				}
 			}
-			if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MerchantItems.SERAPHIMS_DAWNBLADE)
+			if ((mainHand.is(MerchantItems.SERAPHIMS_DAWNBLADE) || offhand.is(MerchantItems.SERAPHIMS_DAWNBLADE))
 				&& hasTier2Class(attacker, "seraph") && isUndeadOrBoss(target)) {
 				scaled *= (1.0F + DAWNBLADE_UNDEAD_BOSS_BONUS);
 			}
-			if (attacker.getMainHandItem().is(MerchantItems.ASTRAL_SINGULARITY_STAFF) && hasTier2Class(attacker, "archmage")) {
+			if ((mainHand.is(MerchantItems.ASTRAL_SINGULARITY_STAFF) || offhand.is(MerchantItems.ASTRAL_SINGULARITY_STAFF))
+				&& hasTier2Class(attacker, "archmage")) {
 				scaled *= (1.0F + ASTRAL_STAFF_PASSIVE_BONUS);
 			}
 			if (hasOverdrive(attacker)) {
 				scaled *= (1.0F + OVERDRIVE_DAMAGE_BONUS);
 			}
-			ItemStack offhand = attacker.getOffhandItem();
 			if (offhand.is(MerchantItems.ASTRAL_GRIMOIRE_FOCUS)) {
 				scaled *= (1.0F + GRIMOIRE_DAMAGE_BONUS);
 			} else if (offhand.is(MerchantItems.GLASS_CANNON_PRISM)) {
