@@ -170,6 +170,7 @@ public class StellaMobs implements ModInitializer {
 		SpawnPressure.register();
 		com.stella.mobs.behavior.BloodScent.register();
 		com.stella.mobs.behavior.ShotWatch.register();
+		com.stella.mobs.behavior.VeteranMobSkills.register();
 		LOGGER.info("{} initialized", MOD_ID);
 	}
 
