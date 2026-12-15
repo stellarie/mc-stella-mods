@@ -206,6 +206,62 @@ public record SpellNumbers(
 	public static final SpellNumbers STEADFAST_PRAYER = builder("steadfast_prayer")
 		.duration(SteadfastPrayer.PRAYER_TICKS, Scale.FIXED).build();
 
+	// ---- Tier-2 Warlord (Fighter) ----
+	public static final SpellNumbers TITANS_CLEAVE = builder("titans_cleave").damage(12.0f).radius(5.5).duration(120, Scale.OFFENSIVE).build();
+	public static final SpellNumbers AEGIS_FORTRESS = builder("aegis_fortress").radius(4.5).duration(100, Scale.DEFENSIVE).build();
+	public static final SpellNumbers CATACLYSM_LEAP = builder("cataclysm_leap").damage(13.0f).radius(6.0).duration(100, Scale.OFFENSIVE).build();
+	public static final SpellNumbers SUNDER_WAVE = builder("sunder_wave").damage(12.5f).radius(12.0).build();
+	public static final SpellNumbers BLOODLUST_BANNER = builder("bloodlust_banner").radius(8.0).duration(200, Scale.DEFENSIVE).build();
+	public static final SpellNumbers JUGGERNAUT_CHARGE = builder("juggernaut_charge").damage(11.0f).radius(10.0).duration(60, Scale.OFFENSIVE).build();
+	public static final SpellNumbers IRON_TEMPEST = builder("iron_tempest").damage(13.5f).radius(5.0).build();
+	public static final SpellNumbers EXECUTIONERS_VERDICT = builder("executioners_verdict").damage(15.0f).build();
+	public static final SpellNumbers SEISMIC_ROAR = builder("seismic_roar").damage(6.0f).radius(9.0).duration(140, Scale.OFFENSIVE).build();
+	public static final SpellNumbers COLOSSUS_GUARD = builder("colossus_guard").damage(9.0f).radius(5.0).duration(160, Scale.DEFENSIVE).build();
+	public static final SpellNumbers RUINOUS_TREMOR = builder("ruinous_tremor").damage(10.5f).radius(8.0).build();
+	public static final SpellNumbers WARLORDS_WRATH = builder("warlords_wrath").duration(200, Scale.DEFENSIVE).build();
+
+	// ---- Tier-2 Deadeye (Archer) ----
+	public static final SpellNumbers STARFALL_BARRAGE = builder("starfall_barrage").damage(13.0f).radius(7.0).build();
+	public static final SpellNumbers PHANTOM_SNIPE = builder("phantom_snipe").damage(14.0f).radius(28.0).build();
+	public static final SpellNumbers GALE_DASH = builder("gale_dash").radius(7.0).duration(120, Scale.DEFENSIVE).extra(80, Scale.OFFENSIVE).build();
+	public static final SpellNumbers RICOCHET_SHOT = builder("ricochet_shot").damage(10.0f).radius(8.0).targets(5).build();
+	public static final SpellNumbers FROSTFANG_TRAP = builder("frostfang_trap").damage(9.5f).radius(5.0).duration(100, Scale.OFFENSIVE).build();
+	public static final SpellNumbers TEMPEST_FAN = builder("tempest_fan").damage(10.5f).radius(10.0).duration(80, Scale.OFFENSIVE).build();
+	public static final SpellNumbers DEADEYE_MARK = builder("deadeye_mark").damage(8.5f).radius(6.0).duration(200, Scale.OFFENSIVE).build();
+	public static final SpellNumbers SKYWARD_VAULT = builder("skyward_vault").damage(11.5f).radius(5.0).duration(100, Scale.DEFENSIVE).build();
+	public static final SpellNumbers VENOMOUS_RAIN = builder("venomous_rain").damage(9.5f).radius(6.0).duration(120, Scale.OFFENSIVE).build();
+	public static final SpellNumbers ASTRAL_HAWK = builder("astral_hawk").damage(12.0f).radius(18.0).duration(160, Scale.OFFENSIVE).build();
+	public static final SpellNumbers PIERCING_GALE = builder("piercing_gale").damage(11.5f).radius(14.0).build();
+	public static final SpellNumbers DEADEYE_FOCUS = builder("deadeye_focus").duration(160, Scale.DEFENSIVE).build();
+
+	// ---- Tier-2 Archmage (Mage) ----
+	public static final SpellNumbers ASTRAL_SINGULARITY = builder("astral_singularity").damage(11.0f).radius(7.0).build();
+	public static final SpellNumbers PRISMATIC_RAY = builder("prismatic_ray").damage(12.0f).radius(16.0).build();
+	public static final SpellNumbers CHRONO_STASIS = builder("chrono_stasis").radius(6.0).duration(70, Scale.OFFENSIVE).extra(100, Scale.DEFENSIVE).build();
+	public static final SpellNumbers METEOR_CATACLYSM = builder("meteor_cataclysm").damage(14.0f).radius(7.0).build();
+	public static final SpellNumbers ARCANE_NOVA = builder("arcane_nova").damage(10.0f).radius(8.0).build();
+	public static final SpellNumbers MIRROR_MIRAGE = builder("mirror_mirage").damage(8.0f).radius(6.0).duration(120, Scale.DEFENSIVE).build();
+	public static final SpellNumbers VOID_CHAINS = builder("void_chains").damage(7.5f).radius(12.0).duration(100, Scale.OFFENSIVE).build();
+	public static final SpellNumbers STARLIGHT_CONDUIT = builder("starlight_conduit").damage(10.5f).radius(7.0).duration(160, Scale.DEFENSIVE).build();
+	public static final SpellNumbers DIMENSIONAL_RIFT = builder("dimensional_rift").damage(9.0f).radius(4.5).build();
+	public static final SpellNumbers FROSTBITE_DOMAIN = builder("frostbite_domain").damage(11.0f).radius(7.0).duration(120, Scale.OFFENSIVE).build();
+	public static final SpellNumbers AETHER_OVERLOAD = builder("aether_overload").damage(8.5f).radius(6.0).duration(160, Scale.DEFENSIVE).build();
+	public static final SpellNumbers SUPERNOVA_COLLAPSE = builder("supernova_collapse").damage(16.0f).radius(10.0).build();
+
+	// ---- Tier-2 Seraph (Priest) ----
+	public static final SpellNumbers JUDGMENT_PILLAR = builder("judgment_pillar").damage(10.0f).radius(5.0).build();
+	public static final SpellNumbers RESURRECTION_VOW = builder("resurrection_vow").radius(8.0).duration(400, Scale.DEFENSIVE).build();
+	public static final SpellNumbers RADIANT_CHOIR = builder("radiant_choir").heal(7.0f).radius(8.0).duration(200, Scale.DEFENSIVE).build();
+	public static final SpellNumbers SERAPHIC_WINGS = builder("seraphic_wings").heal(6.0f).radius(8.0).duration(120, Scale.DEFENSIVE).build();
+	public static final SpellNumbers HOLY_LANCE = builder("holy_lance").damage(11.5f).heal(6.5f).radius(18.0).build();
+	public static final SpellNumbers SANCTIFIED_WARD = builder("sanctified_ward").radius(8.0).duration(200, Scale.DEFENSIVE).build();
+	public static final SpellNumbers PURGING_FLAME = builder("purging_flame").damage(10.0f).radius(7.0).build();
+	public static final SpellNumbers HALO_OF_RETRIBUTION = builder("halo_of_retribution").damage(9.5f).radius(7.0).build();
+	public static final SpellNumbers CELESTIAL_BELL = builder("celestial_bell").damage(7.0f).radius(9.0).build();
+	public static final SpellNumbers DIVINE_TETHER = builder("divine_tether").heal(7.5f).radius(10.0).duration(200, Scale.DEFENSIVE).build();
+	public static final SpellNumbers DAWNBREAKER = builder("dawnbreaker").damage(12.5f).radius(7.0).duration(80, Scale.OFFENSIVE).build();
+	public static final SpellNumbers APOTHEOSIS = builder("apotheosis").duration(200, Scale.DEFENSIVE).build();
+
 	/** Ticks of this spell's control on the target: half on an elite or a boss. */
 	int controlTicks(final LivingEntity target, final int ticks) {
 		return this.control ? controlTicksFor(target, ticks) : ticks;
