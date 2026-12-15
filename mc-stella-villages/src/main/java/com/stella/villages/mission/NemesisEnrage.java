@@ -85,6 +85,24 @@ public final class NemesisEnrage {
 		}
 		nemesis.addEffect(new MobEffectInstance(MobEffects.STRENGTH, MissionService.NEMESIS_ENRAGE_DURATION, 0));
 		nemesis.addEffect(new MobEffectInstance(MobEffects.SPEED, MissionService.NEMESIS_ENRAGE_DURATION, 0));
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_PILLAR,
+			nemesis.position(),
+			2.4F,
+			0xC81414,
+			20,
+			nemesis.getId()
+		);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			nemesis.position(),
+			4.2F,
+			0xE01B1B,
+			16,
+			BossTelegraphPayload.NO_ANCHOR
+		);
 		level.playSound(null, nemesis.getX(), nemesis.getY(), nemesis.getZ(),
 			SoundEvents.WITHER_SPAWN, SoundSource.HOSTILE, 0.85F, 1.3F);
 		level.sendParticles(ParticleTypes.LAVA,

@@ -38,10 +38,17 @@ public final class BossTelegraphRenderer {
 	private static final Identifier TEX_HUNT_RING = Identifier.fromNamespaceAndPath(
 		McStellaVillages.MOD_ID, "textures/effect/telegraph/hunt_ring.png"
 	);
+	private static final Identifier TEX_PILLAR = Identifier.fromNamespaceAndPath(
+		McStellaVillages.MOD_ID, "textures/effect/telegraph/pillar.png"
+	);
+	private static final Identifier TEX_SHOCKWAVE = Identifier.fromNamespaceAndPath(
+		McStellaVillages.MOD_ID, "textures/effect/telegraph/shockwave.png"
+	);
 
 	private static final List<ActiveTelegraph> ACTIVE = new CopyOnWriteArrayList<>();
 
 	private static final class ActiveTelegraph {
+		final byte shape;
 		final double x;
 		final double y;
 		final double z;
@@ -52,6 +59,7 @@ public final class BossTelegraphRenderer {
 		int ageTicks;
 
 		ActiveTelegraph(final BossTelegraphPayload payload) {
+			this.shape = payload.shape();
 			this.x = payload.x();
 			this.y = payload.y();
 			this.z = payload.z();
@@ -119,7 +127,7 @@ public final class BossTelegraphRenderer {
 			float age = telegraph.ageTicks + partial;
 			float progress = Mth.clamp(age / telegraph.durationTicks, 0.0F, 1.0F);
 			float ageSeconds = age / 20.0F;
-			renderTelegraph(poseStack, collector, camera, pos, telegraph.radius, telegraph.color, progress, ageSeconds, fadeAlpha);
+			renderTelegraph(poseStack, collector, camera, pos, telegraph.shape, telegraph.radius, telegraph.color, progress, ageSeconds, fadeAlpha);
 		}
 	}
 
@@ -152,6 +160,7 @@ public final class BossTelegraphRenderer {
 		final SubmitNodeCollector collector,
 		final CameraRenderState camera,
 		final Vec3 worldPos,
+		final byte shape,
 		final float radius,
 		final int color,
 		final float progress,
@@ -159,11 +168,32 @@ public final class BossTelegraphRenderer {
 		final float fadeAlpha
 	) {
 		Vec3 rel = worldPos.subtract(camera.pos);
-		float pulse = 0.86F + 0.14F * Mth.sin(ageSeconds * 10.0F);
-		float contractingRadius = Mth.lerp(progress, radius * 1.02F, radius * 0.22F);
 
 		poseStack.pushPose();
 		poseStack.translate(rel.x, rel.y + BASE_Y_OFFSET, rel.z);
+
+		if (shape == BossTelegraphPayload.SHAPE_SHOCKWAVE) {
+			float easeOut = 1.0F - (1.0F - progress) * (1.0F - progress);
+			float fadeOut = 1.0F - progress;
+			float outerRadius = Mth.lerp(easeOut, radius * 0.25F, radius * 1.2F);
+			submitLayer(poseStack, collector, TEX_SHOCKWAVE, outerRadius, ageSeconds * 32.0F, color, 0.94F * fadeOut, 0);
+			float innerRadius = Mth.lerp(easeOut, radius * 0.14F, radius * 0.80F);
+			submitLayer(poseStack, collector, TEX_SHOCKWAVE, innerRadius, -ageSeconds * 48.0F, color, 0.65F * fadeOut * fadeOut, 1);
+			poseStack.popPose();
+			return;
+		}
+		if (shape == BossTelegraphPayload.SHAPE_PILLAR) {
+			float height = Math.max(6.0F, radius * 2.5F);
+			float grow = Mth.clamp(progress * 4.0F, 0.2F, 1.0F);
+			float fadeOut = (1.0F - progress) * (1.0F - progress);
+			float halfWidth = Math.max(0.65F, radius * 0.45F) * (0.85F + 0.30F * progress);
+			submitPillar(poseStack, collector, TEX_PILLAR, halfWidth, height * grow, ageSeconds * 50.0F, color, 0.92F * fadeOut);
+			poseStack.popPose();
+			return;
+		}
+
+		float pulse = 0.86F + 0.14F * Mth.sin(ageSeconds * 10.0F);
+		float contractingRadius = Mth.lerp(progress, radius * 1.02F, radius * 0.22F);
 
 		// Layer 0: outer hunting mark / impact boundary ring
 		submitLayer(poseStack, collector, TEX_HUNT_CIRCLE, radius, ageSeconds * 18.0F, color, 0.85F * pulse * fadeAlpha, 0);
@@ -171,6 +201,73 @@ public final class BossTelegraphRenderer {
 		submitLayer(poseStack, collector, TEX_HUNT_RING, contractingRadius, -ageSeconds * 42.0F, color, (0.72F + 0.28F * progress) * fadeAlpha, 1);
 
 		poseStack.popPose();
+	}
+
+	private static void submitPillar(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final float halfWidth,
+		final float height,
+		final float spinDeg,
+		final int rgb,
+		final float alpha
+	) {
+		int a = Mth.clamp((int) (alpha * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+
+		poseStack.pushPose();
+		poseStack.last().pose().rotateY((float) Math.toRadians(spinDeg));
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(texture),
+			(pose, consumer) -> {
+				emitVerticalQuad(pose, consumer, -halfWidth, halfWidth, 0.0F, height, 0.0F, r, g, b, a);
+				emitVerticalQuadZ(pose, consumer, -halfWidth, halfWidth, 0.0F, height, 0.0F, r, g, b, a);
+			}
+		);
+		poseStack.popPose();
+	}
+
+	private static void emitVerticalQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minX, final float maxX,
+		final float minY, final float maxY,
+		final float z,
+		final int r, final int g, final int b, final int a
+	) {
+		consumer.addVertex(pose, minX, minY, z).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, minX, maxY, z).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, maxX, maxY, z).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, maxX, minY, z).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+	}
+
+	private static void emitVerticalQuadZ(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minZ, final float maxZ,
+		final float minY, final float maxY,
+		final float x,
+		final int r, final int g, final int b, final int a
+	) {
+		consumer.addVertex(pose, x, minY, minZ).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
+		consumer.addVertex(pose, x, maxY, minZ).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
+		consumer.addVertex(pose, x, maxY, maxZ).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
+		consumer.addVertex(pose, x, minY, maxZ).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
 	}
 
 	private static void submitLayer(

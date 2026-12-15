@@ -203,6 +203,15 @@ public final class SlayerChoreography {
 	}
 
 	private static void emitShockwave(final ServerLevel level, final MissionRecord mission, final Mob boss, final RuntimeState runtime) {
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			boss.position(),
+			(float) (SHOCKWAVE_RADIUS * 1.15),
+			0xE02828,
+			14,
+			BossTelegraphPayload.NO_ANCHOR
+		);
 		level.playSound(null, boss.getX(), boss.getY(), boss.getZ(), SoundEvents.SLIME_ATTACK, SoundSource.HOSTILE, 1.3F, 0.65F);
 		level.sendParticles(ParticleTypes.EXPLOSION, boss.getX(), boss.getY() + 0.2, boss.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
 		level.sendParticles(ParticleTypes.ITEM_SLIME, boss.getX(), boss.getY() + 0.2, boss.getZ(), 24, SHOCKWAVE_RADIUS * 0.4, 0.2, SHOCKWAVE_RADIUS * 0.4, 0.12);
@@ -296,6 +305,24 @@ public final class SlayerChoreography {
 		}
 		SlayerState.markSplit(boss, spawnedIds);
 		BossTelegraphPayload.sendToNearby(level, boss.position(), 3.5F, 0xE03030, 20);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			boss.position(),
+			4.2F,
+			0xE03030,
+			16,
+			BossTelegraphPayload.NO_ANCHOR
+		);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_PILLAR,
+			boss.position(),
+			2.2F,
+			0xD81E38,
+			18,
+			BossTelegraphPayload.NO_ANCHOR
+		);
 		level.playSound(null, boss.getX(), boss.getY(), boss.getZ(), SoundEvents.SLIME_SQUISH, SoundSource.HOSTILE, 1.3F, 0.9F);
 		level.sendParticles(ParticleTypes.ITEM_SLIME, boss.getX(), boss.getY() + 0.5, boss.getZ(), 20, 0.8, 0.4, 0.8, 0.1);
 		McStellaVillages.LOGGER.info(
