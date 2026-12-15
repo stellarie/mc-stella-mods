@@ -31,6 +31,7 @@ final class SpellEffectRenderer {
 	private static final Identifier TEX_SHOCKWAVE_RING = tex("textures/effect/vfx/shockwave_ring.png");
 	private static final Identifier TEX_SOUL_ORB = tex("textures/effect/vfx/soul_orb.png");
 	private static final Identifier TEX_CRESCENT = tex("textures/effect/vfx/crescent_blade.png");
+	private static final Identifier TEX_SMOKE_DOME = tex("textures/effect/vfx/smoke_dome.png");
 
 	private SpellEffectRenderer() {
 	}
@@ -74,6 +75,8 @@ final class SpellEffectRenderer {
 					renderSoulOrb(poseStack, collector, camera, effect, progress);
 				case SpellEffectPayload.KIND_CRESCENT ->
 					renderCrescent(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_SILENT_DOME ->
+					renderSilentDome(poseStack, collector, camera, effect, ageSeconds, partial);
 				default -> {
 				}
 			}
@@ -466,6 +469,146 @@ final class SpellEffectRenderer {
 				cos, 0.0F, -sin,
 				sin, 0.0F, cos
 			)
+		);
+		poseStack.popPose();
+	}
+
+	private static void renderSilentDome(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float ageSeconds,
+		final float partial
+	) {
+		float ageTicks = effect.ageTicks + partial;
+		float remainingTicks = effect.durationTicks - ageTicks;
+		float fadeIn = Mth.clamp(ageTicks / 10.0F, 0.0F, 1.0F);
+		float fadeOut = Mth.clamp(remainingTicks / 15.0F, 0.0F, 1.0F);
+		float fade = fadeIn * fadeOut;
+		if (fade <= 0.001F) {
+			return;
+		}
+
+		float radius = Math.max(1.0F, effect.radius);
+		float height = radius * 0.72F;
+		int domeAlpha = Mth.clamp((int) (0.42F * fade * 255.0F), 0, 255);
+		int rimAlpha = Mth.clamp((int) (0.68F * fade * 255.0F), 0, 255);
+		if (domeAlpha <= 0 && rimAlpha <= 0) {
+			return;
+		}
+
+		float uDrift = ageSeconds * 0.045F + (effect.seed & 0xFF) * 0.0039F;
+		Vec3 rel = effect.start.subtract(camera.pos);
+
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_SMOKE_DOME),
+			(pose, consumer) -> {
+				int segments = 16;
+				int rings = 5;
+				float twoPi = (float) (Math.PI * 2.0);
+				float halfPi = (float) (Math.PI * 0.5);
+
+				// Hemispherical smoky dome (16 azimuth segments x 5 elevation rings)
+				if (domeAlpha > 0) {
+					for (int ring = 0; ring < rings; ring++) {
+						float t0 = (float) ring / rings;
+						float t1 = (float) (ring + 1) / rings;
+						float phi0 = t0 * halfPi;
+						float phi1 = t1 * halfPi;
+						float r0 = radius * Mth.cos(phi0);
+						float r1 = radius * Mth.cos(phi1);
+						float y0 = height * Mth.sin(phi0) + 0.04F;
+						float y1 = height * Mth.sin(phi1) + 0.04F;
+						float v0 = 1.0F - t0;
+						float v1 = 1.0F - t1;
+
+						for (int seg = 0; seg < segments; seg++) {
+							float a0 = twoPi * seg / segments;
+							float a1 = twoPi * (seg + 1) / segments;
+							float c0 = Mth.cos(a0);
+							float s0 = Mth.sin(a0);
+							float c1 = Mth.cos(a1);
+							float s1 = Mth.sin(a1);
+
+							float u0 = (float) seg / segments * 2.0F + uDrift;
+							float u1 = (float) (seg + 1) / segments * 2.0F + uDrift;
+
+							float x00 = c0 * r0, z00 = s0 * r0;
+							float x10 = c1 * r0, z10 = s1 * r0;
+							float x11 = c1 * r1, z11 = s1 * r1;
+							float x01 = c0 * r1, z01 = s0 * r1;
+
+							// Outer face
+							consumer.addVertex(pose, x00, y0, z00).setColor(255, 255, 255, domeAlpha).setUv(u0, v0)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, x01, y1, z01).setColor(255, 255, 255, domeAlpha).setUv(u0, v1)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, x11, y1, z11).setColor(255, 255, 255, domeAlpha).setUv(u1, v1)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, x10, y0, z10).setColor(255, 255, 255, domeAlpha).setUv(u1, v0)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+							// Inner face (double-sided)
+							consumer.addVertex(pose, x10, y0, z10).setColor(255, 255, 255, domeAlpha).setUv(u1, v0)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, x11, y1, z11).setColor(255, 255, 255, domeAlpha).setUv(u1, v1)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, x01, y1, z01).setColor(255, 255, 255, domeAlpha).setUv(u0, v1)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, x00, y0, z00).setColor(255, 255, 255, domeAlpha).setUv(u0, v0)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						}
+					}
+				}
+
+				// Crisp ground-level smoky rim
+				if (rimAlpha > 0) {
+					float innerR = radius * 0.90F;
+					float outerR = radius * 1.02F;
+					float rimY = 0.06F;
+					float rimDrift = -uDrift * 1.4F;
+					for (int seg = 0; seg < segments; seg++) {
+						float a0 = twoPi * seg / segments;
+						float a1 = twoPi * (seg + 1) / segments;
+						float c0 = Mth.cos(a0);
+						float s0 = Mth.sin(a0);
+						float c1 = Mth.cos(a1);
+						float s1 = Mth.sin(a1);
+
+						float u0 = (float) seg / segments * 2.0F + rimDrift;
+						float u1 = (float) (seg + 1) / segments * 2.0F + rimDrift;
+
+						float ix0 = c0 * innerR, iz0 = s0 * innerR;
+						float ix1 = c1 * innerR, iz1 = s1 * innerR;
+						float ox1 = c1 * outerR, oz1 = s1 * outerR;
+						float ox0 = c0 * outerR, oz0 = s0 * outerR;
+
+						// Top face
+						consumer.addVertex(pose, ix0, rimY, iz0).setColor(255, 255, 255, rimAlpha).setUv(u0, 0.87F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox0, rimY, oz0).setColor(255, 255, 255, rimAlpha).setUv(u0, 0.96F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox1, rimY, oz1).setColor(255, 255, 255, rimAlpha).setUv(u1, 0.96F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ix1, rimY, iz1).setColor(255, 255, 255, rimAlpha).setUv(u1, 0.87F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+						// Bottom face (double-sided)
+						consumer.addVertex(pose, ix1, rimY, iz1).setColor(255, 255, 255, rimAlpha).setUv(u1, 0.87F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox1, rimY, oz1).setColor(255, 255, 255, rimAlpha).setUv(u1, 0.96F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox0, rimY, oz0).setColor(255, 255, 255, rimAlpha).setUv(u0, 0.96F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ix0, rimY, iz0).setColor(255, 255, 255, rimAlpha).setUv(u0, 0.87F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					}
+				}
+			}
 		);
 		poseStack.popPose();
 	}

@@ -349,7 +349,10 @@ public final class MobSpells {
 			}
 		}
 		if ("silent_zone".equals(spell) && !foes.isEmpty()) {
-			MagicCirclePayload.sendToNearby(level, "void", point, (float) radius, 0x7A8BFF, 150, MagicCirclePayload.NO_ANCHOR);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_SILENT_DOME, "silent_zone",
+				point, point, (float) radius, 0x3A3F6B, 150, level.getRandom().nextInt()
+			);
 		}
 		if ("sapping_hex".equals(spell) && !foes.isEmpty()) {
 			caster.addEffect(new MobEffectInstance(MobEffects.STRENGTH,

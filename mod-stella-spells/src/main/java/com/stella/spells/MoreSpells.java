@@ -441,8 +441,11 @@ public final class MoreSpells {
 		double radius = (modifiers.awakened() ? 10.0 : SILENT_ZONE_RADIUS) * modifiers.radiusMultiplier();
 		int duration = SpellNumbers.SILENT_ZONE.durationTicks(modifiers);
 		SpellTimers.silentZone(caster, point, radius, duration, modifiers.awakened());
-		MagicCirclePayload.sendToNearby(level, "void", point, (float) radius, 0x7A8BFF, duration, MagicCirclePayload.NO_ANCHOR);
 		int seed = level.getRandom().nextInt();
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SILENT_DOME, "silent_zone",
+			point, point, (float) radius, 0x3A3F6B, duration, seed
+		);
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_PILLAR, "silent_zone",
 			point, point.add(0.0, radius * 1.5, 0.0), (float) radius, 0x7A8BFF, 16, seed
