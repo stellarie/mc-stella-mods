@@ -58,6 +58,9 @@ public final class VeteranMobSkills {
 	private static final int DEFAULT_TELEGRAPH_TICKS = 20;
 	private static final int ENDERMAN_TELEGRAPH_TICKS = 16;
 	private static final int BLAZE_TELEGRAPH_TICKS = 24;
+	private static final int DEFENSIVE_TELEGRAPH_TICKS = 16;
+	private static final int TELEGRAPH_PARTICLE_INTERVAL = 2;
+	private static final int TELEGRAPH_RING_POINTS = 12;
 	private static final int IDLE_CHECK_INTERVAL = 10;
 
 	private static final Map<ServerLevel, Map<UUID, SkillState>> TRACKED = new WeakHashMap<>();
@@ -90,6 +93,7 @@ public final class VeteranMobSkills {
 		int idleCheckCooldown;
 		int telegraphRemaining;
 		int telegraphTotal;
+		boolean telegraphingDefensive;
 		@Nullable Vec3 lockedPos;
 		@Nullable Vec3 lockedDir;
 
@@ -225,8 +229,7 @@ public final class VeteranMobSkills {
 		if (mobLevel >= DEFENSIVE_MIN_LEVEL
 			&& state.defensiveCooldown <= 0
 			&& mob.getHealth() <= mob.getMaxHealth() * DEFENSIVE_HP_THRESHOLD) {
-			triggerDefensiveSkill(level, state, target);
-			state.defensiveCooldown = DEFENSIVE_COOLDOWN;
+			startDefensiveTelegraph(level, state, target);
 			return;
 		}
 
@@ -271,6 +274,7 @@ public final class VeteranMobSkills {
 			case SOLAR_NOVA -> BLAZE_TELEGRAPH_TICKS;
 			default -> DEFAULT_TELEGRAPH_TICKS;
 		};
+		state.telegraphingDefensive = false;
 		state.telegraphTotal = ticks;
 		state.telegraphRemaining = ticks;
 
@@ -289,7 +293,30 @@ public final class VeteranMobSkills {
 			state.lockedPos = target.position();
 		}
 
+		mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, ticks + 2, 0));
 		playTelegraphSound(level, mob, state.offensiveSkill);
+		spawnTelegraphParticles(level, state);
+	}
+
+	private static void startDefensiveTelegraph(final ServerLevel level, final SkillState state, final LivingEntity target) {
+		Mob mob = state.mob;
+		state.telegraphingDefensive = true;
+		state.telegraphTotal = DEFENSIVE_TELEGRAPH_TICKS;
+		state.telegraphRemaining = DEFENSIVE_TELEGRAPH_TICKS;
+		state.lockedPos = target.position();
+		state.lockedDir = null;
+
+		mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, DEFENSIVE_TELEGRAPH_TICKS + 2, 0));
+		playDefensiveTelegraphSound(level, mob, state.defensiveArchetype);
+		spawnTelegraphParticles(level, state);
+	}
+
+	private static void playDefensiveTelegraphSound(final ServerLevel level, final Mob mob, final DefensiveArchetype archetype) {
+		switch (archetype) {
+			case BRUISER -> level.playSound(null, mob.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.HOSTILE, 0.85F, 0.8F);
+			case RANGED_CASTER -> level.playSound(null, mob.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0F, 0.8F);
+			case AGILE -> level.playSound(null, mob.blockPosition(), SoundEvents.SHIELD_BLOCK.value(), SoundSource.HOSTILE, 1.0F, 0.9F);
+		}
 	}
 
 	private static void playTelegraphSound(final ServerLevel level, final Mob mob, final OffensiveSkill skill) {
@@ -311,15 +338,21 @@ public final class VeteranMobSkills {
 		Mob mob = state.mob;
 		state.telegraphRemaining--;
 
-		if (state.telegraphRemaining % 4 == 0) {
+		if (state.telegraphRemaining > 0 && state.telegraphRemaining % TELEGRAPH_PARTICLE_INTERVAL == 0) {
 			spawnTelegraphParticles(level, state);
 		}
 
 		if (state.telegraphRemaining <= 0) {
-			int mobLevel = readMobLevel(mob);
-			double scale = damageScale(mobLevel);
-			executeOffensiveSkill(level, state, scale);
-			state.offensiveCooldown = OFFENSIVE_COOLDOWN_MIN + mob.getRandom().nextInt(OFFENSIVE_COOLDOWN_EXTRA);
+			if (state.telegraphingDefensive) {
+				triggerDefensiveSkill(level, state, mob.getTarget());
+				state.defensiveCooldown = DEFENSIVE_COOLDOWN;
+				state.telegraphingDefensive = false;
+			} else {
+				int mobLevel = readMobLevel(mob);
+				double scale = damageScale(mobLevel);
+				executeOffensiveSkill(level, state, scale);
+				state.offensiveCooldown = OFFENSIVE_COOLDOWN_MIN + mob.getRandom().nextInt(OFFENSIVE_COOLDOWN_EXTRA);
+			}
 			state.lockedPos = null;
 			state.lockedDir = null;
 		}
@@ -328,39 +361,77 @@ public final class VeteranMobSkills {
 	private static void spawnTelegraphParticles(final ServerLevel level, final SkillState state) {
 		Mob mob = state.mob;
 		Vec3 pos = mob.position();
-		switch (state.offensiveSkill) {
-			case GRAVE_SLAM -> {
-				ParticleOptions p = mob.getType() == EntityTypes.DROWNED ? ParticleTypes.SPLASH : ParticleTypes.CRIT;
-				spawnRing(level, p, pos.x, pos.y + 0.2, pos.z, 3.5, 14);
+		double progress = 1.0 - ((double) state.telegraphRemaining / Math.max(1, state.telegraphTotal));
+
+		if (state.telegraphingDefensive) {
+			ParticleOptions accent = defensiveParticleFor(state.defensiveArchetype);
+			double radius = Math.max(0.45, 2.8 * (1.0 - progress * 0.72));
+			spawnRing(level, accent, pos.x, pos.y + 0.15, pos.z, radius, TELEGRAPH_RING_POINTS);
+			spawnRisingColumn(level, mob, accent, progress);
+			return;
+		}
+
+		ParticleOptions accent = offensiveParticleFor(mob, state.offensiveSkill);
+		Vec3 ringCenter = (state.offensiveSkill == OffensiveSkill.SILK_SNARE || state.offensiveSkill == OffensiveSkill.VOID_AMBUSH)
+			&& state.lockedPos != null
+			? state.lockedPos
+			: pos;
+		double maxRadius = switch (state.offensiveSkill) {
+			case GRAVE_SLAM -> 3.5;
+			case SILK_SNARE -> 2.5;
+			case BLIGHT_SURGE -> 4.0;
+			case VOID_AMBUSH -> 2.4;
+			default -> 3.0;
+		};
+		double ringRadius = Math.max(0.45, maxRadius * (1.0 - progress * 0.72));
+		spawnRing(level, accent, ringCenter.x, ringCenter.y + 0.15, ringCenter.z, ringRadius, TELEGRAPH_RING_POINTS);
+		spawnRisingColumn(level, mob, accent, progress);
+
+		if (state.offensiveSkill == OffensiveSkill.GILDED_TREMOR) {
+			Vec3 dir = state.lockedDir != null ? state.lockedDir : new Vec3(0.0, 0.0, 1.0);
+			for (int i = 1; i <= 6; i++) {
+				Vec3 pt = pos.add(dir.scale(i));
+				level.sendParticles(ParticleTypes.FLAME, pt.x, pos.y + 0.25, pt.z, 3, 0.2, 0.1, 0.2, 0.01);
 			}
-			case VOLLEY_BURST -> {
-				ParticleOptions p = mob.getType() == EntityTypes.STRAY ? ParticleTypes.SNOWFLAKE
-					: mob.getType() == EntityTypes.BOGGED ? ParticleTypes.ITEM_SLIME : ParticleTypes.CRIT;
-				level.sendParticles(p, pos.x, mob.getEyeY(), pos.z, 8, 0.4, 0.3, 0.4, 0.04);
-			}
-			case VOLATILE_SURGE -> level.sendParticles(ParticleTypes.ELECTRIC_SPARK, pos.x, pos.y + 0.9, pos.z, 12, 0.45, 0.5, 0.45, 0.08);
-			case SILK_SNARE -> {
-				Vec3 targetPos = state.lockedPos != null ? state.lockedPos : pos;
-				spawnRing(level, ParticleTypes.CLOUD, targetPos.x, targetPos.y + 0.2, targetPos.z, 2.5, 10);
-			}
-			case VOID_AMBUSH -> {
-				Vec3 rift = state.lockedPos != null ? state.lockedPos : pos;
-				level.sendParticles(ParticleTypes.REVERSE_PORTAL, rift.x, rift.y + 1.0, rift.z, 14, 0.35, 0.7, 0.35, 0.04);
-			}
-			case SOLAR_NOVA -> {
-				double progress = 1.0 - ((double) state.telegraphRemaining / Math.max(1, state.telegraphTotal));
-				spawnRing(level, ParticleTypes.FLAME, pos.x, pos.y + 0.3 + progress * 1.6, pos.z, 1.8, 12);
-			}
-			case DREAD_CLEAVE -> level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, pos.x, pos.y + 1.2, pos.z, 10, 0.5, 0.4, 0.5, 0.04);
-			case BREAKER_CHARGE -> level.sendParticles(ParticleTypes.CRIT, pos.x, pos.y + 0.8, pos.z, 10, 0.4, 0.4, 0.4, 0.05);
-			case BLIGHT_SURGE -> spawnRing(level, ParticleTypes.WITCH, pos.x, pos.y + 0.4, pos.z, 4.0, 14);
-			case GILDED_TREMOR -> {
-				Vec3 dir = state.lockedDir != null ? state.lockedDir : new Vec3(0.0, 0.0, 1.0);
-				for (int i = 1; i <= 6; i++) {
-					Vec3 pt = pos.add(dir.scale(i));
-					level.sendParticles(ParticleTypes.FLAME, pt.x, pos.y + 0.25, pt.z, 3, 0.2, 0.1, 0.2, 0.01);
-				}
-			}
+		}
+	}
+
+	private static ParticleOptions offensiveParticleFor(final Mob mob, final OffensiveSkill skill) {
+		return switch (skill) {
+			case GRAVE_SLAM -> mob.getType() == EntityTypes.DROWNED ? ParticleTypes.SPLASH : ParticleTypes.CRIT;
+			case VOLLEY_BURST -> mob.getType() == EntityTypes.STRAY ? ParticleTypes.SNOWFLAKE
+				: mob.getType() == EntityTypes.BOGGED ? ParticleTypes.ITEM_SLIME : ParticleTypes.CRIT;
+			case VOLATILE_SURGE -> ParticleTypes.ELECTRIC_SPARK;
+			case SILK_SNARE -> ParticleTypes.CLOUD;
+			case VOID_AMBUSH -> ParticleTypes.REVERSE_PORTAL;
+			case SOLAR_NOVA -> ParticleTypes.FLAME;
+			case DREAD_CLEAVE -> ParticleTypes.SOUL_FIRE_FLAME;
+			case BREAKER_CHARGE -> ParticleTypes.CRIT;
+			case BLIGHT_SURGE -> ParticleTypes.WITCH;
+			case GILDED_TREMOR -> ParticleTypes.FLAME;
+		};
+	}
+
+	private static ParticleOptions defensiveParticleFor(final DefensiveArchetype archetype) {
+		return switch (archetype) {
+			case BRUISER -> ParticleTypes.TOTEM_OF_UNDYING;
+			case RANGED_CASTER -> ParticleTypes.REVERSE_PORTAL;
+			case AGILE -> ParticleTypes.ELECTRIC_SPARK;
+		};
+	}
+
+	private static void spawnRisingColumn(
+		final ServerLevel level,
+		final Mob mob,
+		final ParticleOptions accent,
+		final double progress
+	) {
+		double baseY = mob.getY() + mob.getBbHeight() + 0.2;
+		double span = 0.6 + progress * 2.2;
+		for (int i = 0; i < 3; i++) {
+			double y = baseY + (span * i) / 2.0;
+			level.sendParticles(ParticleTypes.END_ROD, mob.getX(), y, mob.getZ(), 1, 0.12, 0.05, 0.12, 0.02);
+			level.sendParticles(accent, mob.getX(), y, mob.getZ(), 2, 0.18, 0.08, 0.18, 0.03);
 		}
 	}
 
@@ -596,7 +667,7 @@ public final class VeteranMobSkills {
 		}
 	}
 
-	private static void triggerDefensiveSkill(final ServerLevel level, final SkillState state, final LivingEntity target) {
+	private static void triggerDefensiveSkill(final ServerLevel level, final SkillState state, final @Nullable LivingEntity target) {
 		Mob mob = state.mob;
 		mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, 40, 0));
 
@@ -609,7 +680,8 @@ public final class VeteranMobSkills {
 			}
 			case RANGED_CASTER -> {
 				mob.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 60, 1));
-				Vec3 away = mob.position().subtract(target.position());
+				Vec3 threatPos = target != null ? target.position() : state.lockedPos;
+				Vec3 away = threatPos != null ? mob.position().subtract(threatPos) : Vec3.ZERO;
 				Vec3 flat = new Vec3(away.x, 0.0, away.z);
 				Vec3 dir = flat.lengthSqr() > 1.0E-4 ? flat.normalize() : Vec3.directionFromRotation(0.0F, mob.getYRot()).scale(-1.0);
 				Vec3 desired = mob.position().add(dir.scale(5.0));
