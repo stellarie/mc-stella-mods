@@ -247,10 +247,10 @@ public final class TomeOfKnowledge extends Item {
 			return null;
 		}
 		return switch (job.toLowerCase(Locale.ROOT)) {
-			case "mage" -> School.MAGE;
-			case "fighter" -> School.FIGHTER;
-			case "archer" -> School.ARCHER;
-			case "priest" -> School.PRIEST;
+			case "mage", "archmage" -> School.MAGE;
+			case "fighter", "warlord" -> School.FIGHTER;
+			case "archer", "deadeye" -> School.ARCHER;
+			case "priest", "seraph" -> School.PRIEST;
 			default -> null;
 		};
 	}
