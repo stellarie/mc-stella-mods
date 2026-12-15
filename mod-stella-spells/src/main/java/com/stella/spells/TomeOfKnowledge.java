@@ -49,6 +49,11 @@ public final class TomeOfKnowledge extends Item {
 		builder -> builder.persistent(Codec.BOOL).copyOnDeath()
 	);
 
+	public static final AttachmentType<Boolean> REFUNDED_V2 = AttachmentRegistry.create(
+		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "tome_refunded_v2"),
+		builder -> builder.persistent(Codec.BOOL).copyOnDeath()
+	);
+
 	public TomeOfKnowledge(final Properties properties) {
 		super(properties);
 	}
@@ -63,9 +68,11 @@ public final class TomeOfKnowledge extends Item {
 		}
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			int lastMilestone = player.getAttachedOrElse(MILESTONE, 0);
-			if (lastMilestone > 0 && !player.getAttachedOrElse(REFUNDED_V1, false)) {
+			if (lastMilestone > 0 && !player.getAttachedOrElse(REFUNDED_V2, false)) {
 				player.setAttached(REFUNDED_V1, true);
+				player.setAttached(REFUNDED_V2, true);
 				giveOrDrop(player, new ItemStack(Spellbooks.TOME_OF_KNOWLEDGE, 1));
+				player.inventoryMenu.broadcastChanges();
 				player.sendSystemMessage(
 					Component.literal("✦ Refunded 1 Tome of Knowledge!").withStyle(ChatFormatting.GOLD)
 				);
@@ -124,11 +131,6 @@ public final class TomeOfKnowledge extends Item {
 		List<SpellbookItem> candidates = unowned.isEmpty() ? pool : unowned;
 		SpellbookItem chosen = candidates.get(serverPlayer.getRandom().nextInt(candidates.size()));
 
-		ItemStack held = serverPlayer.getItemInHand(hand);
-		if (!serverPlayer.getAbilities().instabuild) {
-			held.consume(1, serverPlayer);
-		}
-
 		ItemStack reward = new ItemStack(chosen);
 		boolean jackpot = serverPlayer.getRandom().nextDouble() < AWAKENED_JACKPOT_CHANCE;
 		if (jackpot) {
@@ -137,7 +139,20 @@ public final class TomeOfKnowledge extends Item {
 			reward.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 		}
 		Component rewardName = reward.getHoverName().copy();
-		giveOrDrop(serverPlayer, reward);
+
+		ItemStack held = serverPlayer.getItemInHand(hand);
+		InteractionResult result;
+		if (!serverPlayer.getAbilities().instabuild && held.getCount() == 1) {
+			// Replace the single held tome directly so ServerPlayerGameMode.useItem never overwrites the reward with EMPTY.
+			result = InteractionResult.SUCCESS.heldItemTransformedTo(reward);
+		} else {
+			if (!serverPlayer.getAbilities().instabuild) {
+				held.consume(1, serverPlayer);
+			}
+			giveOrDrop(serverPlayer, reward);
+			result = InteractionResult.SUCCESS;
+		}
+		serverPlayer.inventoryMenu.broadcastChanges();
 		if (jackpot) {
 			ServerLevel serverLevel = serverPlayer.level();
 			Vec3 base = serverPlayer.position();
@@ -172,7 +187,7 @@ public final class TomeOfKnowledge extends Item {
 					.append(rewardName.copy().withStyle(ChatFormatting.GOLD))
 			);
 		}
-		return InteractionResult.SUCCESS;
+		return result;
 	}
 
 	private static boolean hasItem(final ServerPlayer player, final Item item) {
