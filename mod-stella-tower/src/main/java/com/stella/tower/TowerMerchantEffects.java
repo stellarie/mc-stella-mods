@@ -36,8 +36,8 @@ public final class TowerMerchantEffects {
 	public static final float OVERDRIVE_DAMAGE_BONUS = 0.20F;
 
 	public static final float GAMBLER_MIN_MULT = 0.25F;
-	public static final float GAMBLER_MAX_MULT = 3.5F;
-	public static final float GAMBLER_JACKPOT_THRESHOLD = 2.5F;
+	public static final float GAMBLER_MAX_MULT = 2.60F;
+	public static final float GAMBLER_JACKPOT_THRESHOLD = 2.15F;
 
 	public static final double GRAVITY_PULL_RADIUS = 4.5;
 	public static final double GRAVITY_PULL_STRENGTH = 0.75;
@@ -45,6 +45,7 @@ public final class TowerMerchantEffects {
 
 	public static final float GRIMOIRE_DAMAGE_BONUS = 0.20F;
 	public static final float VAMPIRIC_LEECH_RATIO = 0.08F;
+	public static final float VAMPIRIC_MAX_HEAL_RATIO = 0.15F;
 	public static final double PHANTOM_DODGE_CHANCE = 0.18;
 	public static final float GLASS_CANNON_OUTGOING_BONUS = 0.35F;
 	public static final float GLASS_CANNON_INCOMING_BONUS = 0.25F;
@@ -153,7 +154,8 @@ public final class TowerMerchantEffects {
 			return;
 		}
 		if (attacker.getOffhandItem().is(MerchantItems.VAMPIRIC_CHALICE)) {
-			attacker.heal(taken * VAMPIRIC_LEECH_RATIO);
+			float heal = Math.min(taken * VAMPIRIC_LEECH_RATIO, attacker.getMaxHealth() * VAMPIRIC_MAX_HEAL_RATIO);
+			attacker.heal(heal);
 		}
 		if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MerchantItems.GRAVITY_HAMMER)) {
 			applyGravityHammer(attacker, entity);
@@ -194,7 +196,8 @@ public final class TowerMerchantEffects {
 		float scaled = amount;
 		if (source.getEntity() instanceof ServerPlayer attacker && attacker != target) {
 			if (source.getDirectEntity() == attacker && attacker.getMainHandItem().is(MerchantItems.GAMBLERS_BLADE)) {
-				float mult = GAMBLER_MIN_MULT + attacker.getRandom().nextFloat() * (GAMBLER_MAX_MULT - GAMBLER_MIN_MULT);
+				float r = attacker.getRandom().nextFloat();
+				float mult = GAMBLER_MIN_MULT + (GAMBLER_MAX_MULT - GAMBLER_MIN_MULT) * (r * r);
 				scaled *= mult;
 				if (mult >= GAMBLER_JACKPOT_THRESHOLD && target.level() instanceof ServerLevel level) {
 					level.playSound(null, target.blockPosition(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.4F);
