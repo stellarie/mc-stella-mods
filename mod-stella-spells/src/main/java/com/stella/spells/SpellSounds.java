@@ -95,6 +95,112 @@ public final class SpellSounds {
 		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.25F, 1.30F)
 	};
 
+	// Projectile travel SFX
+	private static final Layer[] TRAVEL_SOUL_ASCENT = {
+		new Layer(SoundEvents.SOUL_ESCAPE.value(), 0.15F, 1.45F)
+	};
+	private static final Layer[] TRAVEL_SOUL_DIVE = {
+		new Layer(SoundEvents.BREEZE_SLIDE, 0.18F, 1.55F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.15F, 1.65F)
+	};
+	private static final Layer[] TRAVEL_FIRE_BOLT = {
+		new Layer(SoundEvents.CANDLE_EXTINGUISH, 0.16F, 1.45F)
+	};
+	private static final Layer[] TRAVEL_ICE_BOLT = {
+		new Layer(SoundEvents.AMETHYST_BLOCK_HIT, 0.15F, 1.65F)
+	};
+	private static final Layer[] TRAVEL_ARCANE_BOLT = {
+		new Layer(SoundEvents.WIND_CHARGE_THROW, 0.17F, 1.55F)
+	};
+	private static final Layer[] TRAVEL_DRAGONFALL = {
+		new Layer(SoundEvents.BREEZE_SLIDE, 0.22F, 1.40F)
+	};
+	private static final Layer[] TRAVEL_STAFF_BOLT = {
+		new Layer(SoundEvents.PLAYER_ATTACK_SWEEP, 0.15F, 1.75F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_HIT, 0.15F, 1.55F)
+	};
+
+	// Projectile & spell impact SFX
+	private static final Layer[] IMPACT_SOUL_VULCAN = {
+		new Layer(SoundEvents.SCULK_BLOCK_HIT, 0.17F, 1.35F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_HIT, 0.15F, 1.50F)
+	};
+	private static final Layer[] IMPACT_SOUL_VULCAN_FINISHER = {
+		new Layer(SoundEvents.AMETHYST_CLUSTER_BREAK, 0.32F, 1.25F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.22F, 0.90F)
+	};
+	private static final Layer[] IMPACT_SPARK_SHOT = {
+		new Layer(SoundEvents.FIRE_EXTINGUISH, 0.24F, 1.50F),
+		new Layer(SoundEvents.CANDLE_EXTINGUISH, 0.16F, 1.20F)
+	};
+	private static final Layer[] IMPACT_EMBER_BRAND = {
+		new Layer(SoundEvents.FIRECHARGE_USE, 0.22F, 0.90F),
+		new Layer(SoundEvents.FIRE_EXTINGUISH, 0.18F, 1.10F)
+	};
+	private static final Layer[] IMPACT_DRAGONFALL = {
+		new Layer(SoundEvents.GENERIC_EXPLODE.value(), 0.40F, 0.75F),
+		new Layer(SoundEvents.FIRE_EXTINGUISH, 0.30F, 0.85F)
+	};
+	private static final Layer[] IMPACT_ICE_LANCE = {
+		new Layer(SoundEvents.GLASS_BREAK, 0.25F, 1.45F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_HIT, 0.18F, 1.65F)
+	};
+	private static final Layer[] IMPACT_FROSTBIND = {
+		new Layer(SoundEvents.SNOW_BREAK, 0.28F, 0.85F),
+		new Layer(SoundEvents.AMETHYST_CLUSTER_BREAK, 0.20F, 1.10F)
+	};
+	private static final Layer[] IMPACT_STATIC_LASH = {
+		new Layer(SoundEvents.COPPER_BULB_TURN_ON, 0.25F, 1.65F),
+		new Layer(SoundEvents.TRIDENT_HIT, 0.18F, 1.50F)
+	};
+	private static final Layer[] IMPACT_CHAINSTORM = {
+		new Layer(SoundEvents.COPPER_BULB_TURN_ON, 0.20F, 1.45F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_HIT, 0.15F, 1.75F)
+	};
+	private static final Layer[] IMPACT_VOID = {
+		new Layer(SoundEvents.RESPAWN_ANCHOR_DEPLETE.value(), 0.28F, 0.75F),
+		new Layer(SoundEvents.SCULK_BLOCK_HIT, 0.20F, 0.65F)
+	};
+	private static final Layer[] IMPACT_TIME_LOCK = {
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.22F, 0.65F),
+		new Layer(SoundEvents.SCULK_BLOCK_HIT, 0.18F, 0.80F)
+	};
+	private static final Layer[] IMPACT_SOUL_SIPHON = {
+		new Layer(SoundEvents.SOUL_ESCAPE.value(), 0.25F, 0.80F),
+		new Layer(SoundEvents.SCULK_BLOCK_HIT, 0.18F, 0.90F)
+	};
+	private static final Layer[] IMPACT_VENOM_DART = {
+		new Layer(SoundEvents.SLIME_SQUISH_SMALL, 0.22F, 1.40F),
+		new Layer(SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, 0.16F, 1.25F)
+	};
+	private static final Layer[] IMPACT_WITHER_SEAL = {
+		new Layer(SoundEvents.SCULK_CATALYST_BLOOM, 0.25F, 0.75F),
+		new Layer(SoundEvents.SLIME_SQUISH_SMALL, 0.15F, 0.80F)
+	};
+	private static final Layer[] IMPACT_SMITE = {
+		new Layer(SoundEvents.TRIDENT_HIT, 0.28F, 1.20F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.23F, 1.45F)
+	};
+	private static final Layer[] IMPACT_BLINDING_FLASH = {
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.25F, 1.70F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.17F, 1.40F)
+	};
+	private static final Layer[] IMPACT_ARROW_RAIN = {
+		new Layer(SoundEvents.ARROW_HIT, 0.20F, 1.20F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.15F, 1.55F)
+	};
+	private static final Layer[] IMPACT_RAPID_FIRE = {
+		new Layer(SoundEvents.ARROW_HIT, 0.18F, 1.35F)
+	};
+	private static final Layer[] IMPACT_ARROW_REPEL = {
+		new Layer(SoundEvents.ARROW_HIT, 0.24F, 0.95F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.20F, 1.15F)
+	};
+	private static final Layer[] IMPACT_PIERCING_SHOT = {
+		new Layer(SoundEvents.TRIDENT_HIT, 0.25F, 1.40F),
+		new Layer(SoundEvents.ARROW_HIT, 0.18F, 1.15F)
+	};
+
 	private SpellSounds() {
 	}
 
@@ -103,8 +209,73 @@ public final class SpellSounds {
 	}
 
 	public static void playForSpell(final ServerLevel level, final Vec3 pos, final String spellId) {
+		playLayers(level, pos, layersForSpell(spellId));
+	}
+
+	public static void playTravel(final ServerLevel level, final Vec3 pos, final String kind) {
+		if (kind == null) {
+			return;
+		}
+		Layer[] layers = switch (kind) {
+			case "soul_ascent" -> TRAVEL_SOUL_ASCENT;
+			case "soul_dive" -> TRAVEL_SOUL_DIVE;
+			case "fire_bolt" -> TRAVEL_FIRE_BOLT;
+			case "ice_bolt" -> TRAVEL_ICE_BOLT;
+			case "arcane_bolt" -> TRAVEL_ARCANE_BOLT;
+			case "dragonfall" -> TRAVEL_DRAGONFALL;
+			case "staff_bolt" -> TRAVEL_STAFF_BOLT;
+			default -> null;
+		};
+		playLayers(level, pos, layers);
+	}
+
+	public static void playDragonfallTravel(final ServerLevel level, final Vec3 pos, final float progress) {
+		float clamped = Math.max(0.0F, Math.min(1.0F, progress));
+		float pitch = 1.40F - 0.55F * clamped;
 		float variation = 0.97F + level.getRandom().nextFloat() * 0.06F;
-		for (Layer layer : layersForSpell(spellId)) {
+		level.playSound(
+			null, pos.x, pos.y, pos.z,
+			SoundEvents.BREEZE_SLIDE, SoundSource.PLAYERS,
+			0.22F, pitch * variation
+		);
+	}
+
+	public static void playImpact(final ServerLevel level, final Vec3 pos, final String spellId) {
+		if (spellId == null) {
+			return;
+		}
+		Layer[] layers = switch (spellId) {
+			case "soul_vulcan" -> IMPACT_SOUL_VULCAN;
+			case "soul_vulcan_finisher" -> IMPACT_SOUL_VULCAN_FINISHER;
+			case "spark_shot" -> IMPACT_SPARK_SHOT;
+			case "ember_brand" -> IMPACT_EMBER_BRAND;
+			case "dragonfall" -> IMPACT_DRAGONFALL;
+			case "ice_lance" -> IMPACT_ICE_LANCE;
+			case "frostbind" -> IMPACT_FROSTBIND;
+			case "static_lash" -> IMPACT_STATIC_LASH;
+			case "chainstorm" -> IMPACT_CHAINSTORM;
+			case "void_well", "gravity" -> IMPACT_VOID;
+			case "time_lock" -> IMPACT_TIME_LOCK;
+			case "soul_siphon" -> IMPACT_SOUL_SIPHON;
+			case "venom_dart" -> IMPACT_VENOM_DART;
+			case "wither_seal" -> IMPACT_WITHER_SEAL;
+			case "smite" -> IMPACT_SMITE;
+			case "blinding_flash" -> IMPACT_BLINDING_FLASH;
+			case "arrow_rain" -> IMPACT_ARROW_RAIN;
+			case "rapid_fire" -> IMPACT_RAPID_FIRE;
+			case "arrow_repel" -> IMPACT_ARROW_REPEL;
+			case "piercing_shot" -> IMPACT_PIERCING_SHOT;
+			default -> null;
+		};
+		playLayers(level, pos, layers);
+	}
+
+	private static void playLayers(final ServerLevel level, final Vec3 pos, final Layer[] layers) {
+		if (layers == null || layers.length == 0) {
+			return;
+		}
+		float variation = 0.97F + level.getRandom().nextFloat() * 0.06F;
+		for (Layer layer : layers) {
 			level.playSound(
 				null, pos.x, pos.y, pos.z,
 				layer.sound(), SoundSource.PLAYERS,

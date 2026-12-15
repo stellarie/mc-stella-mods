@@ -155,6 +155,9 @@ final class DragonCharge {
 				falling.level.sendParticles(ParticleTypes.FLAME, centre.x, centre.y, centre.z, 6, 0.5, 0.5, 0.5, 0.02);
 				falling.level.sendParticles(ParticleTypes.SMOKE, centre.x, centre.y + 0.6, centre.z, 3, 0.4, 0.3, 0.4, 0.01);
 				falling.level.sendParticles(ParticleTypes.LAVA, centre.x, centre.y, centre.z, 1, 0.4, 0.4, 0.4, 0.0);
+				if (age % 6 == 1) {
+					SpellSounds.playDragonfallTravel(falling.level, centre, (float) fallen);
+				}
 			}
 			if (age >= 1 + FALL_TICKS) {
 				FALLING.remove(falling);

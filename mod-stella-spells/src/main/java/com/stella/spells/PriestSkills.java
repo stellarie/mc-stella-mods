@@ -367,6 +367,7 @@ public final class PriestSkills {
 			level, SpellEffectPayload.KIND_SHOCKWAVE, "smite", base, base,
 			(float) SMITE_SPLASH_RADIUS, 0xFFF3B0, 12, level.getRandom().nextInt()
 		);
+		SpellSounds.playImpact(level, base, "smite");
 	}
 
 	/** One Judgment Pillar: holy hit on center + 3-block holy splash around it, with pillar and shockwave visuals. */
@@ -390,6 +391,7 @@ public final class PriestSkills {
 				level, SpellEffectPayload.KIND_SHOCKWAVE, "smite", base, base,
 				(float) SMITE_SPLASH_RADIUS, 0xFFF3B0, 12, level.getRandom().nextInt()
 			);
+			SpellSounds.playImpact(level, base, "smite");
 		}
 	}
 

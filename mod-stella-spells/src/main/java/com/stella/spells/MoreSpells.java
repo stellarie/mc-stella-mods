@@ -153,6 +153,7 @@ public final class MoreSpells {
 			puffs++;
 		}
 		trailRecorder.trail(caster, puffs);
+		SpellSounds.playImpact(level, aim, "ice_lance");
 		return true;
 	}
 
@@ -202,6 +203,7 @@ public final class MoreSpells {
 				center, casterCenter, 0.35F, 0xA64DFF, 12, level.getRandom().nextInt()
 			);
 		}
+		SpellSounds.playImpact(level, center, "soul_siphon");
 		return true;
 	}
 
@@ -213,6 +215,7 @@ public final class MoreSpells {
 		float damage = RpgBridge.damage(caster, Math.max(VENOM_DAMAGE, 4.0F), modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
 		hurt(caster, target, damage);
 		target.addEffect(new MobEffectInstance(MobEffects.POISON, SpellNumbers.VENOM_DART.durationTicks(modifiers), VENOM_AMPLIFIER), caster);
+		SpellSounds.playImpact(caster.level(), target.getBoundingBox().getCenter(), "venom_dart");
 		return true;
 	}
 
@@ -239,6 +242,7 @@ public final class MoreSpells {
 			mob.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, GRAVITY_SLOW_AMPLIFIER), caster);
 			SpellTimers.ground(mob, ticks);
 		}
+		SpellSounds.playImpact(caster.level(), caster.position(), "gravity");
 		return true;
 	}
 
@@ -267,6 +271,7 @@ public final class MoreSpells {
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_FLARE, "blinding_flash", center, center, (float) radius, 0xFFF2A6, 14, seed);
 		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_SHOCKWAVE, "blinding_flash", center, center, (float) radius, 0xFFF2A6, 14, seed);
+		SpellSounds.playImpact(level, center, "blinding_flash");
 		return true;
 	}
 
@@ -298,6 +303,7 @@ public final class MoreSpells {
 			level, SpellEffectPayload.KIND_SHOCKWAVE, "ember_brand",
 			center, center, (float) radius, 0xFF6B2B, 14, level.getRandom().nextInt()
 		);
+		SpellSounds.playImpact(level, center, "ember_brand");
 		return true;
 	}
 
