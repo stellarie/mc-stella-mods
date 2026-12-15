@@ -15,6 +15,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,13 +31,17 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -71,6 +76,30 @@ public final class TowerMerchantEffects {
 	public static final float RESONANCE_ORB_DAMAGE_BONUS = 0.10F;
 	public static final float RESONANCE_ORB_RUNE_BONUS = 0.20F;
 
+	public static final int PHOENIX_HEART_COOLDOWN_TICKS = 3 * 60 * 20;
+	public static final float PHOENIX_HEART_HEALTH_SHARE = 0.50F;
+	public static final int PHOENIX_HEART_FIRE_RES_TICKS = 60 * 20;
+	public static final int AEGIS_PRISM_PERIOD_TICKS = 12 * 20;
+	public static final double ASTRAL_MAGNET_RADIUS = 10.0;
+	public static final double MINERS_CHARM_MAX_Y = 50.0;
+	public static final double CHRONO_COOLDOWN_SCALE = 0.80;
+	public static final float REAPERS_SCYTHE_EXECUTE_BONUS = 0.15F;
+	public static final float REAPERS_SCYTHE_KILL_HEAL_RATIO = 0.05F;
+	public static final float SOVEREIGNS_SIGNET_DAMAGE_BONUS = 0.18F;
+	public static final double SOVEREIGNS_SIGNET_TOUGHNESS = 4.0;
+	public static final float TITANS_CORE_DAMAGE_BONUS = 0.10F;
+	public static final double TITANS_CORE_MAX_HP_BONUS = 0.25;
+	public static final float ASTRAL_CROWN_DAMAGE_BONUS = 0.25F;
+	public static final double ASTRAL_CROWN_SPEED_BONUS = 0.15;
+	public static final int OMNISCIENCE_TICKS = 20 * 20;
+	public static final float OMNISCIENCE_DAMAGE_BONUS = 0.30F;
+
+	public static final String CHRONO_COOLDOWN_MULTIPLIER_SHARE = "mod-stella-tower:chrono_cooldown_multiplier";
+	private static final Identifier SIGNET_TOUGHNESS_MOD_ID = StellaTower.id("sovereigns_signet_toughness");
+	private static final Identifier TITANS_HP_MOD_ID = StellaTower.id("titans_core_max_hp");
+	private static final Identifier TITANS_KB_MOD_ID = StellaTower.id("titans_core_kb_resist");
+	private static final Identifier CROWN_SPEED_MOD_ID = StellaTower.id("astral_crown_speed");
+
 	public static final String TOWER_WARDEN_TAG = "mod-stella-tower.tower_warden";
 	public static final String MERCHANT_DAMAGE_MULTIPLIER_SHARE = "mod-stella-tower:merchant_damage_multiplier";
 	public static final String JOBS_SHARE_KEY = "mod-stella-rpg:jobs";
@@ -85,6 +114,7 @@ public final class TowerMerchantEffects {
 	public static final float DAWNBLADE_UNDEAD_BOSS_BONUS = 0.40F;
 
 	private static final Map<UUID, Integer> OVERDRIVE_REMAINING = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> OMNISCIENCE_REMAINING = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> WORLDBREAKER_HITS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Long> LAST_CLASS_WARNING_TICK = new ConcurrentHashMap<>();
 	private static final List<PendingCalamity> PENDING_CALAMITIES = new ArrayList<>();
@@ -111,8 +141,11 @@ public final class TowerMerchantEffects {
 	public static void register() {
 		FabricLoader.getInstance().getObjectShare().put(MERCHANT_DAMAGE_MULTIPLIER_SHARE,
 			(java.util.function.Function<Player, Double>) TowerMerchantEffects::outgoingMultiplier);
+		FabricLoader.getInstance().getObjectShare().put(CHRONO_COOLDOWN_MULTIPLIER_SHARE,
+			(java.util.function.Function<Player, Double>) TowerMerchantEffects::cooldownMultiplier);
 		ServerTickEvents.END_SERVER_TICK.register(TowerMerchantEffects::tick);
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register(TowerMerchantEffects::allowDamage);
+		ServerLivingEntityEvents.ALLOW_DEATH.register(TowerMerchantEffects::allowDeath);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(TowerMerchantEffects::afterDamage);
 		ServerLivingEntityEvents.AFTER_DEATH.register(TowerMerchantEffects::afterDeath);
 		LootTableEvents.MODIFY_DROPS.register((table, context, drops) -> {
@@ -149,6 +182,50 @@ public final class TowerMerchantEffects {
 		return OVERDRIVE_REMAINING.getOrDefault(player.getUUID(), 0) > 0;
 	}
 
+	public static void activateOmniscience(final ServerPlayer player) {
+		OMNISCIENCE_REMAINING.put(player.getUUID(), OMNISCIENCE_TICKS);
+	}
+
+	public static boolean hasOmniscience(final Player player) {
+		return OMNISCIENCE_REMAINING.getOrDefault(player.getUUID(), 0) > 0;
+	}
+
+	public static double cooldownMultiplier(final Player player) {
+		if (player != null && player.getOffhandItem().is(MerchantItems.CHRONO_HOURGLASS)) {
+			return CHRONO_COOLDOWN_SCALE;
+		}
+		return 1.0;
+	}
+
+	public static int adjustCooldown(final Player player, final int ticks) {
+		return Math.max(1, (int) Math.round(ticks * cooldownMultiplier(player)));
+	}
+
+	public static boolean hasInInventory(final Player player, final Item item) {
+		if (player.getOffhandItem().is(item) || player.getMainHandItem().is(item)) {
+			return true;
+		}
+		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+			if (player.getInventory().getItem(slot).is(item)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static @Nullable ItemStack findInInventory(final Player player, final Item item) {
+		if (player.getOffhandItem().is(item)) {
+			return player.getOffhandItem();
+		}
+		for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+			ItemStack stack = player.getInventory().getItem(slot);
+			if (stack.is(item)) {
+				return stack;
+			}
+		}
+		return null;
+	}
+
 	public static boolean hasResonanceOrb(final Player player) {
 		return player.getOffhandItem().is(MerchantItems.RUNIC_RESONANCE_ORB);
 	}
@@ -173,12 +250,22 @@ public final class TowerMerchantEffects {
 		if (hasOverdrive(player)) {
 			mult *= (1.0 + OVERDRIVE_DAMAGE_BONUS);
 		}
+		if (hasOmniscience(player)) {
+			mult *= (1.0 + OMNISCIENCE_DAMAGE_BONUS);
+		}
 		if (offhand.is(MerchantItems.ASTRAL_GRIMOIRE_FOCUS)) {
 			mult *= (1.0 + GRIMOIRE_DAMAGE_BONUS);
 		} else if (offhand.is(MerchantItems.GLASS_CANNON_PRISM)) {
 			mult *= (1.0 + GLASS_CANNON_OUTGOING_BONUS);
 		} else if (offhand.is(MerchantItems.RUNIC_RESONANCE_ORB)) {
 			mult *= (1.0 + RESONANCE_ORB_DAMAGE_BONUS);
+		} else if (offhand.is(MerchantItems.SOVEREIGNS_SIGNET)) {
+			mult *= (1.0 + SOVEREIGNS_SIGNET_DAMAGE_BONUS);
+		} else if (offhand.is(MerchantItems.TITANS_CORE)) {
+			mult *= (1.0 + TITANS_CORE_DAMAGE_BONUS);
+		}
+		if (hasInInventory(player, MerchantItems.ASTRAL_CROWN)) {
+			mult *= (1.0 + ASTRAL_CROWN_DAMAGE_BONUS);
 		}
 		return mult;
 	}
@@ -195,12 +282,56 @@ public final class TowerMerchantEffects {
 			}
 		}
 
+		Iterator<Map.Entry<UUID, Integer>> omniIt = OMNISCIENCE_REMAINING.entrySet().iterator();
+		while (omniIt.hasNext()) {
+			Map.Entry<UUID, Integer> entry = omniIt.next();
+			int next = entry.getValue() - 1;
+			if (next <= 0) {
+				omniIt.remove();
+			} else {
+				entry.setValue(next);
+			}
+		}
+
+		int serverTick = server.getTickCount();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			if (!player.isAlive() || player.isSpectator()) {
 				continue;
 			}
-			if (player.getOffhandItem().is(MerchantItems.MERCHANTS_LUCKY_COIN)) {
+			ItemStack offhand = player.getOffhandItem();
+			if (offhand.is(MerchantItems.MERCHANTS_LUCKY_COIN)) {
 				pullEmeralds(player);
+			}
+			if (hasInInventory(player, MerchantItems.ASTRAL_MAGNET)) {
+				pullItemsAndXp(player);
+			}
+			if (offhand.is(MerchantItems.CHRONO_HOURGLASS) && serverTick % 4 == 0) {
+				player.getCooldowns().tick();
+			}
+			if (offhand.is(MerchantItems.AEGIS_PRISM) && serverTick % AEGIS_PRISM_PERIOD_TICKS == 0) {
+				player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, AEGIS_PRISM_PERIOD_TICKS + 20, 2, true, false, true));
+			}
+			if (serverTick % 20 == 0) {
+				if (hasInInventory(player, MerchantItems.MINERS_RESONANCE_CHARM) && player.getY() < MINERS_CHARM_MAX_Y) {
+					player.addEffect(new MobEffectInstance(MobEffects.HASTE, 60, 1, true, false, true));
+					player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 260, 0, true, false, true));
+				}
+				if (hasInInventory(player, MerchantItems.WORLDWALKER_CHARM)) {
+					player.addEffect(new MobEffectInstance(MobEffects.SPEED, 60, 0, true, false, true));
+					player.addEffect(new MobEffectInstance(MobEffects.JUMP_BOOST, 60, 0, true, false, true));
+				}
+				if (hasInInventory(player, MerchantItems.ASTRAL_CROWN)) {
+					player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0, true, false, true));
+				}
+				syncTransientAttribute(player.getAttribute(Attributes.ARMOR_TOUGHNESS), SIGNET_TOUGHNESS_MOD_ID,
+					offhand.is(MerchantItems.SOVEREIGNS_SIGNET), SOVEREIGNS_SIGNET_TOUGHNESS, AttributeModifier.Operation.ADD_VALUE);
+				boolean hasTitan = offhand.is(MerchantItems.TITANS_CORE);
+				syncTransientAttribute(player.getAttribute(Attributes.MAX_HEALTH), TITANS_HP_MOD_ID,
+					hasTitan, TITANS_CORE_MAX_HP_BONUS, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
+				syncTransientAttribute(player.getAttribute(Attributes.KNOCKBACK_RESISTANCE), TITANS_KB_MOD_ID,
+					hasTitan, 1.0, AttributeModifier.Operation.ADD_VALUE);
+				syncTransientAttribute(player.getAttribute(Attributes.MOVEMENT_SPEED), CROWN_SPEED_MOD_ID,
+					hasInInventory(player, MerchantItems.ASTRAL_CROWN), ASTRAL_CROWN_SPEED_BONUS, AttributeModifier.Operation.ADD_MULTIPLIED_BASE);
 			}
 			if (player.getMainHandItem().is(MerchantItems.ASTRAL_SINGULARITY_STAFF) && hasTier2Class(player, "archmage")) {
 				player.addEffect(new MobEffectInstance(MobEffects.HASTE, 30, 0, true, false, true));
@@ -224,9 +355,68 @@ public final class TowerMerchantEffects {
 		}
 	}
 
+	private static void syncTransientAttribute(final @Nullable AttributeInstance attr, final Identifier id, final boolean active,
+		final double amount, final AttributeModifier.Operation op) {
+		if (attr == null) {
+			return;
+		}
+		if (active) {
+			if (!attr.hasModifier(id)) {
+				attr.addTransientModifier(new AttributeModifier(id, amount, op));
+			}
+		} else if (attr.hasModifier(id)) {
+			attr.removeModifier(id);
+		}
+	}
+
+	private static void pullItemsAndXp(final ServerPlayer player) {
+		AABB box = player.getBoundingBox().inflate(ASTRAL_MAGNET_RADIUS);
+		Vec3 target = player.position().add(0.0, 0.5, 0.0);
+		for (ItemEntity item : player.level().getEntitiesOfClass(ItemEntity.class, box, Entity::isAlive)) {
+			Vec3 delta = target.subtract(item.position());
+			double dist = delta.length();
+			if (dist > 0.25 && dist <= ASTRAL_MAGNET_RADIUS) {
+				item.setDeltaMovement(delta.normalize().scale(0.42));
+				item.needsSync = true;
+			}
+		}
+		for (ExperienceOrb orb : player.level().getEntitiesOfClass(ExperienceOrb.class, box, Entity::isAlive)) {
+			Vec3 delta = target.subtract(orb.position());
+			double dist = delta.length();
+			if (dist > 0.25 && dist <= ASTRAL_MAGNET_RADIUS) {
+				orb.setDeltaMovement(delta.normalize().scale(0.45));
+				orb.needsSync = true;
+			}
+		}
+	}
+
+	private static boolean allowDeath(final LivingEntity entity, final DamageSource source, final float amount) {
+		if (!(entity instanceof ServerPlayer player) || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			return true;
+		}
+		ItemStack heart = findInInventory(player, MerchantItems.PHOENIX_HEART);
+		if (heart == null || player.getCooldowns().isOnCooldown(heart)) {
+			return true;
+		}
+		player.getCooldowns().addCooldown(heart, adjustCooldown(player, PHOENIX_HEART_COOLDOWN_TICKS));
+		player.setHealth(Math.max(1.0F, player.getMaxHealth() * PHOENIX_HEART_HEALTH_SHARE));
+		player.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, PHOENIX_HEART_FIRE_RES_TICKS, 0));
+		player.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 5 * 20, 1));
+		if (player.level() instanceof ServerLevel level) {
+			level.sendParticles(ParticleTypes.FLAME, player.getX(), player.getY() + 1.0, player.getZ(), 40, 0.5, 0.8, 0.5, 0.08);
+			level.playSound(null, player.blockPosition(), SoundEvents.TOTEM_USE, SoundSource.PLAYERS, 0.9F, 1.25F);
+		}
+		return false;
+	}
+
 	private static boolean allowDamage(final LivingEntity entity, final DamageSource source, final float amount) {
 		if (amount <= 0.0F || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
 			return true;
+		}
+		if (entity instanceof ServerPlayer player && source.is(DamageTypeTags.IS_FALL)
+			&& hasInInventory(player, MerchantItems.WORLDWALKER_CHARM)) {
+			player.resetFallDistance();
+			return false;
 		}
 		if (entity instanceof ServerPlayer player && player.getOffhandItem().is(MerchantItems.PHANTOM_CLOAK_CLASP)) {
 			if (player.getRandom().nextDouble() < PHANTOM_DODGE_CHANCE) {
@@ -341,12 +531,24 @@ public final class TowerMerchantEffects {
 			if (hasOverdrive(attacker)) {
 				scaled *= (1.0F + OVERDRIVE_DAMAGE_BONUS);
 			}
+			if (hasOmniscience(attacker)) {
+				scaled *= (1.0F + OMNISCIENCE_DAMAGE_BONUS);
+			}
 			if (offhand.is(MerchantItems.ASTRAL_GRIMOIRE_FOCUS)) {
 				scaled *= (1.0F + GRIMOIRE_DAMAGE_BONUS);
 			} else if (offhand.is(MerchantItems.GLASS_CANNON_PRISM)) {
 				scaled *= (1.0F + GLASS_CANNON_OUTGOING_BONUS);
 			} else if (offhand.is(MerchantItems.RUNIC_RESONANCE_ORB)) {
 				scaled *= (1.0F + RESONANCE_ORB_DAMAGE_BONUS);
+			} else if (offhand.is(MerchantItems.SOVEREIGNS_SIGNET)) {
+				scaled *= (1.0F + SOVEREIGNS_SIGNET_DAMAGE_BONUS);
+			} else if (offhand.is(MerchantItems.TITANS_CORE)) {
+				scaled *= (1.0F + TITANS_CORE_DAMAGE_BONUS);
+			} else if (offhand.is(MerchantItems.REAPERS_SCYTHE_CHARM) && target.getHealth() <= target.getMaxHealth() * 0.5F) {
+				scaled *= (1.0F + REAPERS_SCYTHE_EXECUTE_BONUS);
+			}
+			if (hasInInventory(attacker, MerchantItems.ASTRAL_CROWN)) {
+				scaled *= (1.0F + ASTRAL_CROWN_DAMAGE_BONUS);
 			}
 		}
 		if (target instanceof ServerPlayer defender && defender.getOffhandItem().is(MerchantItems.GLASS_CANNON_PRISM)) {
@@ -665,6 +867,10 @@ public final class TowerMerchantEffects {
 	private static void afterDeath(final LivingEntity entity, final DamageSource source) {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			return;
+		}
+		if (source.getEntity() instanceof ServerPlayer killer && killer != entity
+			&& killer.getOffhandItem().is(MerchantItems.REAPERS_SCYTHE_CHARM)) {
+			killer.heal(Math.max(1.0F, killer.getMaxHealth() * REAPERS_SCYTHE_KILL_HEAL_RATIO));
 		}
 		RandomSource random = level.getRandom();
 		if (entity.entityTags().contains(CalamityBellItem.CALAMITY_BOSS_TAG)) {

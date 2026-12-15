@@ -112,7 +112,7 @@ public final class TowerElementalSkills {
 	private static final double ICE_BUFF_TOUGHNESS = 6.0;
 	private static final double LIGHTNING_BUFF_SPEED = 0.35;
 	private static final double LIGHTNING_BUFF_DAMAGE = 0.25;
-	private static final float EARTH_BUFF_HEAL_RATIO = 0.15F;
+	private static final float EARTH_BUFF_HEAL_RATIO = 0.05F;
 	private static final double EARTH_BUFF_DAMAGE = 0.25;
 	private static final double EARTH_BUFF_KB_RESIST = 1.0;
 	private static final double SHADOW_BUFF_DAMAGE = 0.30;

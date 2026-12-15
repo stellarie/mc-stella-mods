@@ -1,9 +1,12 @@
 package com.stella.tower;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
@@ -56,6 +59,8 @@ public final class TowerAuras {
 	public static final int HOLY_INTERVAL_TICKS = 20;
 	public static final double HOLY_RADIUS = 6.0;
 	public static final double HOLY_HEAL_SHARE = 0.01;
+	/** Maximum cumulative Holy aura healing any single mob can receive per interval (5% Max HP/s), even with stacked Holy mobs. */
+	public static final double HOLY_MAX_HEAL_SHARE = 0.05;
 
 	public static final float FIRE_SECONDS = 3.0F;
 	public static final double WATER_KNOCKBACK = 0.4;
@@ -160,6 +165,7 @@ public final class TowerAuras {
 	/** One pulse of one floor, at the given tick: every element's ambient work. */
 	public static void pulse(final ServerLevel tower, final int floor, final int now) {
 		List<Mob> mobs = tower.getEntitiesOfClass(Mob.class, TowerMobs.room(floor), mob -> mob.isAlive() && elementOf(mob) != null);
+		Map<UUID, Float> holyHealed = null;
 		for (Mob mob : mobs) {
 			switch (elementOf(mob)) {
 				case ICE -> chill(tower, floor, mob);
@@ -170,7 +176,10 @@ public final class TowerAuras {
 				}
 				case HOLY -> {
 					if (now % HOLY_INTERVAL_TICKS == 0) {
-						mend(tower, floor, mob);
+						if (holyHealed == null) {
+							holyHealed = new HashMap<>();
+						}
+						mend(tower, floor, mob, holyHealed);
 					}
 				}
 				case LIGHTNING -> quicken(tower, mob);
@@ -226,14 +235,26 @@ public final class TowerAuras {
 
 	// ---- holy ----
 
-	/** Mends the Holy mob and every hurt tower mob within reach, whatever the Holy mob is doing. */
+	/** Mends the Holy mob and every hurt tower mob within reach, capped at {@link #HOLY_MAX_HEAL_SHARE} of each target's max health per interval. */
 	static void mend(final ServerLevel tower, final int floor, final Mob healer) {
+		mend(tower, floor, healer, new HashMap<>());
+	}
+
+	static void mend(final ServerLevel tower, final int floor, final Mob healer, final Map<UUID, Float> healedThisPulse) {
 		AABB box = healer.getBoundingBox().inflate(HOLY_RADIUS);
 		List<LivingEntity> hurt = new ArrayList<>(tower.getEntitiesOfClass(LivingEntity.class, box,
 			entity -> entity.isAlive() && entity.getHealth() < entity.getMaxHealth() && entity.distanceToSqr(healer) <= HOLY_RADIUS * HOLY_RADIUS
 				&& TowerMobs.stateOf(entity) != null && !(entity instanceof Ghostly)));
 		for (LivingEntity target : hurt) {
-			target.heal((float) (target.getMaxHealth() * HOLY_HEAL_SHARE));
+			float maxPerInterval = (float) (target.getMaxHealth() * HOLY_MAX_HEAL_SHARE);
+			float alreadyHealed = healedThisPulse.getOrDefault(target.getUUID(), 0.0F);
+			float remainingCap = maxPerInterval - alreadyHealed;
+			if (remainingCap <= 0.0F) {
+				continue;
+			}
+			float healAmount = Math.min((float) (target.getMaxHealth() * HOLY_HEAL_SHARE), remainingCap);
+			target.heal(healAmount);
+			healedThisPulse.put(target.getUUID(), alreadyHealed + healAmount);
 			particles(tower, ParticleTypes.END_ROD, target, 3);
 			particles(tower, ParticleTypes.WAX_ON, target, 2);
 		}

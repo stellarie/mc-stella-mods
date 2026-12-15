@@ -74,8 +74,8 @@ public final class TowerElites {
 				// The rest runs from the death itself.
 				data.set(state.floor(), state.rank(), new GuardianData.Post(Optional.empty(), data.ticks() + respawnTicks(state.floor())));
 			}
-			// A lost room's boss drops no key.
-			if (state.rank() == TowerRank.BOSS && !LostRooms.isLostMob(entity) && entity.getLastHurtByPlayer() != null
+			// A lost room's boss or a non-boss floor mini-boss drops no key.
+			if (state.rank() == TowerRank.BOSS && keepsBoss(state.floor()) && !LostRooms.isLostMob(entity) && entity.getLastHurtByPlayer() != null
 				&& level.getGameRules().get(GameRules.MOB_DROPS)) {
 				entity.spawnAtLocation(level, FloorKeyItem.forFloor(state.floor()));
 			}
@@ -292,10 +292,18 @@ public final class TowerElites {
 	/** Raises the floor's elite or boss in front of its portal, kept near it. */
 	public static @Nullable Mob rise(final ServerLevel tower, final int floor, final TowerRank rank) {
 		RandomSource random = tower.getRandom();
-		TowerBosses.Raised sovereign = rank == TowerRank.BOSS && TowerBosses.sovereignFloor(floor) ? TowerBosses.create(tower, floor) : null;
+		BlockPos front = post(tower, floor);
+		TowerBosses.Raised raisedBoss = null;
+		if (rank == TowerRank.BOSS) {
+			if (TowerBosses.sovereignFloor(floor)) {
+				raisedBoss = TowerBosses.create(tower, floor);
+			} else if (!PINNED_KIND.containsKey(floor)) {
+				raisedBoss = TowerBosses.createFloorBoss(tower, floor, Vec3.atBottomCenterOf(front));
+			}
+		}
 		Mob mob;
-		if (sovereign != null) {
-			mob = sovereign.mob();
+		if (raisedBoss != null) {
+			mob = raisedBoss.mob();
 		} else {
 			List<EntityType<? extends Mob>> pool = guardianPool(tower, floor);
 			EntityType<? extends Mob> kind = PINNED_KIND.getOrDefault(floor, pool.get(random.nextInt(pool.size())));
@@ -304,9 +312,10 @@ public final class TowerElites {
 		if (mob == null) {
 			return null;
 		}
-		BlockPos front = post(tower, floor);
 		mob.snapTo(Vec3.atBottomCenterOf(front));
-		mob.finalizeSpawn(tower, tower.getCurrentDifficultyAt(front), EntitySpawnReason.EVENT, null);
+		if (raisedBoss == null || !raisedBoss.sovereign()) {
+			mob.finalizeSpawn(tower, tower.getCurrentDifficultyAt(front), EntitySpawnReason.EVENT, null);
+		}
 		TowerMobs.settle(mob);
 		for (int attempt = 0; attempt < PLACE_TRIES; attempt++) {
 			BlockPos feet = front.offset(random.nextInt(5) - 2, 0, random.nextInt(7) - 3);
@@ -315,12 +324,12 @@ public final class TowerElites {
 				continue;
 			}
 			TowerElement element = TowerElement.values()[random.nextInt(TowerElement.values().length)];
-			if (sovereign != null) {
-				TowerBosses.settle(sovereign, floor, element);
+			if (raisedBoss != null) {
+				TowerBosses.settle(raisedBoss, floor, element);
 			} else {
 				TowerMobs.makeTowerMob(mob, floor, element, rank);
 			}
-			if (!tower.addFreshEntity(mob)) {
+			if (tower.getEntity(mob.getUUID()) == null && !tower.addFreshEntity(mob)) {
 				return null;
 			}
 			FloorCombat.trackIfEligible(mob);
