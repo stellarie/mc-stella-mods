@@ -1,6 +1,6 @@
 package com.stella.mobs;
 
-import com.stella.mobs.behavior.KeepDistanceGoal;
+import com.stella.mobs.behavior.TacticalCombatGoal;
 import com.stella.mobs.behavior.RangedReach;
 import com.stella.mobs.behavior.ReactiveState;
 import com.stella.mobs.behavior.ShieldUseGoal;
@@ -298,7 +298,7 @@ public class GearRollGameTest {
 			helper.assertTrue(caster.getMainHandItem().is(Items.IRON_SWORD), "the evoker did not hold the sword");
 			helper.assertValueEqual(ReactiveState.get(caster).getRole(), CombatRole.MAGIC, "the casting evoker role");
 			helper.assertTrue(
-				hasGoal(caster, KeepDistanceGoal.class), "the magic unit has no distance goal"
+				hasGoal(caster, TacticalCombatGoal.class), "the magic unit has no tactical combat goal"
 			);
 			helper.succeed();
 		});

@@ -1,12 +1,14 @@
 package com.stella.learn;
 
-import com.stella.mobs.StellaMobs;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.Monster;
 
-/** Adds this mod's goals to every monster the mobs mod drives. */
+/**
+ * Legacy learn goal installation hook.
+ *
+ * <p>All competing movement, tactic, and formation goals are unhooked so spawned monsters run
+ * only the Frozen Core tactical arbiter from {@code mod-stella-mobs}. Entrypoints remain as
+ * no-ops for caller compatibility.
+ */
 public final class LearnGoals {
 	/** Flagless goals only ask to run, so any rank works; the mobs mod's own ranks are 0 to 8. */
 	static final int PRIORITY = 9;
@@ -23,26 +25,10 @@ public final class LearnGoals {
 	}
 
 	public static void register() {
-		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> install(entity));
+		// Intentional no-op: legacy learn goals are unhooked in favor of the Frozen Core arbiter.
 	}
 
 	static void install(final Entity entity) {
-		if (!(entity instanceof Monster monster) || monster.entityTags().contains(StellaMobs.NO_BEHAVIOR_TAG)) {
-			return;
-		}
-
-		Mob mob = monster;
-		mob.getGoalSelector().addGoal(PRIORITY, new LearnedBandGoal(mob));
-		mob.getGoalSelector().addGoal(TACTIC_PRIORITY, new TacticGoal(mob));
-		mob.getGoalSelector().addGoal(MELEE_WAIT_PRIORITY, new WaitOutShieldGoal(mob, true));
-		mob.getGoalSelector().addGoal(RANGED_WAIT_PRIORITY, new WaitOutShieldGoal(mob, false));
-		mob.getGoalSelector().addGoal(MELEE_WAIT_PRIORITY, new AnswerRallyGoal(mob, true));
-		mob.getGoalSelector().addGoal(MELEE_WAIT_PRIORITY, new TakeCoverGoal(mob));
-		mob.getGoalSelector().addGoal(MELEE_WAIT_PRIORITY, new HoldAtChokeGoal(mob));
-		mob.getGoalSelector().addGoal(MELEE_WAIT_PRIORITY, new InterceptGoal(mob));
-		mob.getGoalSelector().addGoal(MELEE_WAIT_PRIORITY, new DodgeCritGoal(mob));
-		mob.getGoalSelector().addGoal(RANGED_WAIT_PRIORITY, new AnswerRallyGoal(mob, false));
-		// Last of the rank: a tie never preempts, so a tactic of the goals above wins when both want to start.
-		mob.getGoalSelector().addGoal(FORMATION_PRIORITY, new FormationGoal(mob));
+		// Intentional no-op: all 11 competing movement/tactic/formation goals are unhooked.
 	}
 }
