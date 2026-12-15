@@ -219,7 +219,7 @@ public final class MoreSpells {
 	static boolean applySappingHex(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		List<Mob> hexed = hostiles(caster.level(), caster.position(), HEX_RADIUS * modifiers.radiusMultiplier());
 		if (hexed.isEmpty()) {
-			return false;
+			return true;
 		}
 		SpellNumbers numbers = SpellNumbers.SAPPING_HEX;
 		int ticks = Math.min(HEX_MAX_TICKS, HEX_TICKS_PER_FOE * hexed.size());

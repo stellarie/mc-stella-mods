@@ -245,7 +245,12 @@ public final class SpellCasting {
 					point = target.position();
 				}
 			}
-			case BLOCK -> point = findBlockTarget(caster, reach);
+			case BLOCK -> {
+				point = findBlockTarget(caster, reach);
+				if (point == null) {
+					point = findAimPoint(caster, reach);
+				}
+			}
 			case SAFE_TELEPORT -> point = findRiftwalkDestination(caster, modifiers.targetRangeBlocks());
 			case ALLY -> ally = findAlly(caster, modifiers.targetRangeBlocks());
 		}

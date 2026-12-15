@@ -229,7 +229,7 @@ public final class FighterSkills {
 			hit(caster, foe, numbers.damage(), modifiers);
 			bleed(caster, foe, numbers.durationTicks(modifiers), modifiers.awakened() ? CLEAVE_BLEED_LEVELS : 0);
 		}
-		return !struck.isEmpty();
+		return true;
 	}
 
 	private static void bleed(final ServerPlayer caster, final Mob foe, final int ticks, final int maxAmplifier) {
@@ -470,7 +470,7 @@ public final class FighterSkills {
 			hit(caster, foe, numbers.damage(), modifiers);
 			pushUp(caster, foe, EARTHSPLITTER_UP);
 		}
-		return !struck.isEmpty();
+		return true;
 	}
 
 	// ---- shared helpers ----

@@ -83,10 +83,6 @@ final class SoulVulcan {
 	}
 
 	static boolean apply(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (!StaffPower.isStaff(caster.getMainHandItem())) {
-			caster.sendSystemMessage(Component.translatable("spellbook." + Spellbooks.MOD_ID + ".needs_staff"), true);
-			return false;
-		}
 		int now = caster.level().getServer().getTickCount();
 		ENDS_AT.put(caster.getUUID(), now + SpellNumbers.SOUL_VULCAN.durationTicks(modifiers));
 		return true;
