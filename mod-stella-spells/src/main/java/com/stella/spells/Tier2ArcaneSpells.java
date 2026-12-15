@@ -488,8 +488,8 @@ public final class Tier2ArcaneSpells {
 		ServerLevel level = caster.level();
 		Vec3 center = resolvePoint(caster, target, point, 8.0);
 		double radius = 5.0 * modifiers.radiusMultiplier();
-		float baseDamage = matkDamage(caster, 10.0F, modifiers);
-		float healAmount = holyHeal(caster, 6.0F, modifiers);
+		float baseDamage = priestPower(caster, SpellNumbers.JUDGMENT_PILLAR.damage(), modifiers);
+		float healAmount = priestPower(caster, SpellNumbers.JUDGMENT_PILLAR.heal(), modifiers);
 		for (Mob foe : MoreSpells.hostiles(level, center, radius)) {
 			float dmg = foe.is(EntityTypeTags.UNDEAD) ? baseDamage * 1.6F : baseDamage;
 			MoreSpells.hurt(caster, foe, dmg);
@@ -551,7 +551,7 @@ public final class Tier2ArcaneSpells {
 		Vec3 center = caster.position();
 		double radius = 8.0 * modifiers.radiusMultiplier();
 		int ticks = Math.max(200, (int) Math.round(200 * modifiers.durationMultiplier()));
-		float healAmount = holyHeal(caster, 7.0F, modifiers);
+		float healAmount = priestPower(caster, SpellNumbers.RADIANT_CHOIR.heal(), modifiers);
 		for (LivingEntity ally : alliesIncludingCaster(level, caster, radius)) {
 			cleanseHarmful(ally);
 			CastHits.heal(caster, ally, healAmount);
@@ -583,7 +583,7 @@ public final class Tier2ArcaneSpells {
 		caster.needsSync = true;
 		caster.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, ticks, 0), caster);
 		caster.addEffect(new MobEffectInstance(MobEffects.SPEED, ticks, 1), caster);
-		float healAmount = holyHeal(caster, 6.0F, modifiers);
+		float healAmount = priestPower(caster, SpellNumbers.SERAPHIC_WINGS.heal(), modifiers);
 		for (LivingEntity ally : alliesIncludingCaster(level, caster, radius)) {
 			CastHits.heal(caster, ally, healAmount);
 		}
@@ -613,8 +613,8 @@ public final class Tier2ArcaneSpells {
 		Vec3 dir = resolveDirection(caster, target, point, from);
 		Vec3 to = from.add(dir.scale(range));
 		double width = modifiers.awakened() ? 1.8 : 1.3;
-		float damage = matkDamage(caster, 11.5F, modifiers);
-		float healAmount = holyHeal(caster, 6.5F, modifiers);
+		float damage = priestPower(caster, SpellNumbers.HOLY_LANCE.damage(), modifiers);
+		float healAmount = priestPower(caster, SpellNumbers.HOLY_LANCE.heal(), modifiers);
 		for (Mob foe : foesAlongSegment(level, from, to, width)) {
 			float dmg = foe.is(EntityTypeTags.UNDEAD) ? damage * 1.5F : damage;
 			MoreSpells.hurt(caster, foe, dmg);
@@ -666,7 +666,7 @@ public final class Tier2ArcaneSpells {
 		ServerLevel level = caster.level();
 		Vec3 center = resolvePoint(caster, target, point, 8.0);
 		double radius = 7.0 * modifiers.radiusMultiplier();
-		float baseDamage = matkDamage(caster, 10.0F, modifiers);
+		float baseDamage = priestPower(caster, SpellNumbers.PURGING_FLAME.damage(), modifiers);
 		for (Mob foe : MoreSpells.hostiles(level, center, radius)) {
 			boolean unholy = foe.is(EntityTypeTags.UNDEAD) || "witch".equals(foe.getType().toShortString());
 			MoreSpells.hurt(caster, foe, unholy ? baseDamage * 1.75F : baseDamage);
@@ -699,7 +699,7 @@ public final class Tier2ArcaneSpells {
 		int ticks = Math.max(200, (int) Math.round(200 * modifiers.durationMultiplier()));
 		caster.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, ticks, 0), caster);
 		caster.addEffect(new MobEffectInstance(MobEffects.REGENERATION, ticks, 0), caster);
-		float damage = matkDamage(caster, 9.5F, modifiers);
+		float damage = priestPower(caster, SpellNumbers.HALO_OF_RETRIBUTION.damage(), modifiers);
 		for (Mob foe : MoreSpells.hostiles(level, center, radius)) {
 			MoreSpells.hurt(caster, foe, damage);
 		}
@@ -727,8 +727,8 @@ public final class Tier2ArcaneSpells {
 		Vec3 center = caster.position();
 		double radius = 9.0 * modifiers.radiusMultiplier();
 		int ccTicks = Math.max(80, (int) Math.round(80 * modifiers.durationMultiplier()));
-		float damage = matkDamage(caster, 7.0F, modifiers);
-		float healAmount = holyHeal(caster, 6.5F, modifiers);
+		float damage = priestPower(caster, SpellNumbers.CELESTIAL_BELL.damage(), modifiers);
+		float healAmount = priestPower(caster, SpellNumbers.CELESTIAL_BELL.heal(), modifiers);
 		for (Mob foe : MoreSpells.hostiles(level, center, radius)) {
 			MoreSpells.hurt(caster, foe, damage);
 			foe.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ccTicks, 4), caster);
@@ -757,7 +757,7 @@ public final class Tier2ArcaneSpells {
 		Vec3 origin = caster.getBoundingBox().getCenter();
 		double radius = 10.0 * modifiers.radiusMultiplier();
 		int ticks = Math.max(200, (int) Math.round(200 * modifiers.durationMultiplier()));
-		float healAmount = holyHeal(caster, 7.5F, modifiers);
+		float healAmount = priestPower(caster, SpellNumbers.DIVINE_TETHER.heal(), modifiers);
 		int seed = level.getRandom().nextInt();
 		int idx = 0;
 		for (LivingEntity ally : alliesIncludingCaster(level, caster, radius)) {
@@ -789,7 +789,7 @@ public final class Tier2ArcaneSpells {
 		ServerLevel level = caster.level();
 		Vec3 center = resolvePoint(caster, target, point, 8.0);
 		double radius = 7.0 * modifiers.radiusMultiplier();
-		float damage = matkDamage(caster, 12.5F, modifiers);
+		float damage = priestPower(caster, SpellNumbers.DAWNBREAKER.damage(), modifiers);
 		int ccTicks = Math.max(80, (int) Math.round(80 * modifiers.durationMultiplier()));
 		for (Mob foe : MoreSpells.hostiles(level, center, radius)) {
 			float dmg = foe.is(EntityTypeTags.UNDEAD) ? damage * 1.5F : damage;
@@ -849,15 +849,13 @@ public final class Tier2ArcaneSpells {
 	private static float matkDamage(
 		final ServerPlayer caster, final float baseFlat, final SpellModifiers.CastModifiers modifiers
 	) {
-		return RpgBridge.damage(caster, baseFlat, modifiers.powerMultiplier())
-			* (modifiers.awakened() ? 1.3F : 1.0F);
+		return RpgBridge.damage(caster, baseFlat, modifiers.powerMultiplier());
 	}
 
-	private static float holyHeal(
+	private static float priestPower(
 		final ServerPlayer caster, final float baseFlat, final SpellModifiers.CastModifiers modifiers
 	) {
-		return RpgBridge.heal(caster, baseFlat, modifiers.powerMultiplier())
-			* (modifiers.awakened() ? 1.3F : 1.0F);
+		return RpgBridge.skillHeal(caster, School.PRIEST, baseFlat, modifiers.powerMultiplier());
 	}
 
 	private static Vec3 resolvePoint(
