@@ -15,9 +15,11 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
-/** Renders active 3D spell VFX (beams, chains, flares, pillars, shockwaves) as illuminated geometry. */
+/** Renders active 3D spell VFX (beams, chains, flares, pillars, shockwaves, soul orbs, crescents) as illuminated geometry. */
 final class SpellEffectRenderer {
 	private static final int CORE_IVORY = 0xFFF7E2;
+	private static final int ORB_CORE_IVORY = 0xFFFDF2;
+	private static final int ORB_SHELL_PEARL = 0xDCEBFF;
 	private static final double CHAIN_MAX_DISPLACEMENT = 0.35;
 
 	private static final Identifier TEX_BEAM_CORE = tex("textures/effect/vfx/beam_core.png");
@@ -27,6 +29,8 @@ final class SpellEffectRenderer {
 	private static final Identifier TEX_STAR_FLARE = tex("textures/effect/vfx/star_flare.png");
 	private static final Identifier TEX_RUNE_PILLAR = tex("textures/effect/vfx/rune_pillar.png");
 	private static final Identifier TEX_SHOCKWAVE_RING = tex("textures/effect/vfx/shockwave_ring.png");
+	private static final Identifier TEX_SOUL_ORB = tex("textures/effect/vfx/soul_orb.png");
+	private static final Identifier TEX_CRESCENT = tex("textures/effect/vfx/crescent_blade.png");
 
 	private SpellEffectRenderer() {
 	}
@@ -66,6 +70,10 @@ final class SpellEffectRenderer {
 					renderPillar(poseStack, collector, camera, effect, progress);
 				case SpellEffectPayload.KIND_SHOCKWAVE ->
 					renderShockwave(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_SOUL_ORB ->
+					renderSoulOrb(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_CRESCENT ->
+					renderCrescent(poseStack, collector, camera, effect, progress);
 				default -> {
 				}
 			}
@@ -271,6 +279,207 @@ final class SpellEffectRenderer {
 			(pose, consumer) -> emitHorizontalQuad(pose, consumer, halfSize, r, g, b, a)
 		);
 		poseStack.popPose();
+	}
+
+	private static void renderSoulOrb(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		Vec3 p0 = effect.start;
+		Vec3 p3 = effect.end;
+		Vec3 horiz = new Vec3(p3.x - p0.x, 0.0, p3.z - p0.z);
+		Vec3 forward = horiz.lengthSqr() > 1.0E-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
+		Vec3 lateral = new Vec3(-forward.z, 0.0, forward.x);
+
+		double sideSign = (effect.seed & 1) == 0 ? 1.0 : -1.0;
+		int varBits = (effect.seed >>> 1) & 7;
+		double lateralArc = (2.5 + 1.5 * (varBits / 7.0)) * sideSign;
+		double upwardArc = 1.2 + 0.8 * (((varBits * 5) & 7) / 7.0);
+
+		Vec3 p1 = p0.lerp(p3, 0.30).add(lateral.scale(lateralArc)).add(0.0, upwardArc, 0.0);
+		Vec3 p2 = p0.lerp(p3, 0.72).add(lateral.scale(lateralArc * 0.45)).add(0.0, upwardArc * 0.65, 0.0);
+
+		float popIn = Mth.clamp(progress / 0.08F, 0.0F, 1.0F);
+		float endFade = progress > 0.90F ? Mth.clamp((1.0F - progress) / 0.10F, 0.0F, 1.0F) : 1.0F;
+		float orbFade = popIn * endFade;
+
+		// Tapered 8-segment luminous ribbon trail along the Bezier curve
+		int segments = 8;
+		double trailSpan = 0.38;
+		double tStart = Math.max(0.0, progress - trailSpan);
+		Vec3[] trailPts = new Vec3[segments + 1];
+		for (int i = 0; i <= segments; i++) {
+			double t = Mth.lerp((double) i / segments, tStart, progress);
+			trailPts[i] = cubicBezier(p0, p1, p2, p3, t).subtract(camera.pos);
+		}
+
+		int haloR = (effect.color >> 16) & 0xFF;
+		int haloG = (effect.color >> 8) & 0xFF;
+		int haloB = effect.color & 0xFF;
+		int coreR = (CORE_IVORY >> 16) & 0xFF;
+		int coreG = (CORE_IVORY >> 8) & 0xFF;
+		int coreB = CORE_IVORY & 0xFF;
+
+		if (orbFade > 0.01F && progress > 0.01F) {
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_HALO),
+				(pose, consumer) -> {
+					for (int i = 0; i < segments; i++) {
+						Vec3 seg0 = trailPts[i];
+						Vec3 seg1 = trailPts[i + 1];
+						Vec3 segDelta = seg1.subtract(seg0);
+						double segLen = segDelta.length();
+						if (segLen < 1.0E-4) {
+							continue;
+						}
+						float frac = (float) (i + 1) / segments;
+						Vec3 side = cameraSide(segDelta.scale(1.0 / segLen), seg0.add(segDelta.scale(0.5)));
+						float halfW = 0.42F * effect.radius * frac;
+						int a = Mth.clamp((int) (0.48F * frac * orbFade * 255.0F), 0, 255);
+						if (a > 0) {
+							emitDoubleSidedRibbon(pose, consumer, seg0, seg1, side, halfW, haloR, haloG, haloB, a, 0.0F, 1.0F);
+						}
+					}
+				}
+			);
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+				(pose, consumer) -> {
+					for (int i = 0; i < segments; i++) {
+						Vec3 seg0 = trailPts[i];
+						Vec3 seg1 = trailPts[i + 1];
+						Vec3 segDelta = seg1.subtract(seg0);
+						double segLen = segDelta.length();
+						if (segLen < 1.0E-4) {
+							continue;
+						}
+						float frac = (float) (i + 1) / segments;
+						Vec3 side = cameraSide(segDelta.scale(1.0 / segLen), seg0.add(segDelta.scale(0.5)));
+						float halfW = 0.18F * effect.radius * frac;
+						int a = Mth.clamp((int) (0.88F * frac * orbFade * 255.0F), 0, 255);
+						if (a > 0) {
+							emitDoubleSidedRibbon(pose, consumer, seg0, seg1, side, halfW, coreR, coreG, coreB, a, 0.0F, 1.0F);
+						}
+					}
+				}
+			);
+		}
+
+		// Huge glowing white orb (0.85 * radius ivory core + 1.35 * radius pearl-blue outer shell)
+		Vec3 orbRel = trailPts[segments];
+		if (orbFade > 0.01F) {
+			Vec3 look = orbRel.lengthSqr() > 1.0E-6 ? orbRel.normalize() : new Vec3(0.0, 0.0, 1.0);
+			Vec3 right = arbitraryPerp(look);
+			Vec3 up = look.cross(right).normalize();
+			float diag = 0.70710678F;
+			Vec3 dRight = right.scale(diag).add(up.scale(diag));
+			Vec3 dUp = up.scale(diag).subtract(right.scale(diag));
+
+			float coreRadius = 0.85F * effect.radius * (0.6F + 0.4F * popIn);
+			float shellRadius = 1.35F * effect.radius * (0.6F + 0.4F * popIn);
+			int coreAlpha = Mth.clamp((int) (0.98F * orbFade * 255.0F), 0, 255);
+			int shellAlpha = Mth.clamp((int) (0.72F * orbFade * 255.0F), 0, 255);
+
+			int cr = (ORB_CORE_IVORY >> 16) & 0xFF;
+			int cg = (ORB_CORE_IVORY >> 8) & 0xFF;
+			int cb = ORB_CORE_IVORY & 0xFF;
+			int sr = (ORB_SHELL_PEARL >> 16) & 0xFF;
+			int sg = (ORB_SHELL_PEARL >> 8) & 0xFF;
+			int sb = ORB_SHELL_PEARL & 0xFF;
+
+			poseStack.pushPose();
+			poseStack.translate(orbRel.x, orbRel.y, orbRel.z);
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_SOUL_ORB),
+				(pose, consumer) -> {
+					emitCrossedQuad(
+						pose, consumer, shellRadius, sr, sg, sb, shellAlpha,
+						(float) right.x, (float) right.y, (float) right.z,
+						(float) up.x, (float) up.y, (float) up.z
+					);
+					emitCrossedQuad(
+						pose, consumer, shellRadius, sr, sg, sb, shellAlpha,
+						(float) dRight.x, (float) dRight.y, (float) dRight.z,
+						(float) dUp.x, (float) dUp.y, (float) dUp.z
+					);
+					emitCrossedQuad(
+						pose, consumer, coreRadius, cr, cg, cb, coreAlpha,
+						(float) right.x, (float) right.y, (float) right.z,
+						(float) up.x, (float) up.y, (float) up.z
+					);
+					emitCrossedQuad(
+						pose, consumer, coreRadius, cr, cg, cb, coreAlpha,
+						(float) dRight.x, (float) dRight.y, (float) dRight.z,
+						(float) dUp.x, (float) dUp.y, (float) dUp.z
+					);
+				}
+			);
+			poseStack.popPose();
+		}
+
+		// Crisp star-flare impact pop at end when progress >= 0.88F
+		if (progress >= 0.88F) {
+			float impactProgress = Mth.clamp((progress - 0.88F) / 0.12F, 0.0F, 1.0F);
+			renderFlare(poseStack, collector, camera, effect.end, effect.radius * 1.4F, effect.color, impactProgress);
+		}
+	}
+
+	private static void renderCrescent(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		float fadeIn = Mth.clamp(progress / 0.12F, 0.0F, 1.0F);
+		float fadeOut = Mth.clamp((1.0F - progress) / 0.55F, 0.0F, 1.0F);
+		int a = Mth.clamp((int) (fadeIn * fadeOut * 240.0F), 0, 255);
+		float halfSize = effect.radius * (0.75F + 0.35F * Mth.clamp(progress / 0.3F, 0.0F, 1.0F));
+		if (a <= 0 || halfSize <= 0.01F) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+
+		Vec3 delta = effect.end.subtract(effect.start);
+		double baseYaw = (delta.x * delta.x + delta.z * delta.z) > 1.0E-6 ? Math.atan2(delta.x, delta.z) : 0.0;
+		double spinSign = (effect.seed & 1) == 0 ? 1.0 : -1.0;
+		double angle = baseYaw + spinSign * (-0.75 + progress * Math.PI * 2.25);
+		float cos = (float) Math.cos(angle);
+		float sin = (float) Math.sin(angle);
+
+		Vec3 rel = effect.start.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_CRESCENT),
+			(pose, consumer) -> emitCrossedQuad(
+				pose, consumer, halfSize, r, g, b, a,
+				cos, 0.0F, -sin,
+				sin, 0.0F, cos
+			)
+		);
+		poseStack.popPose();
+	}
+
+	private static Vec3 cubicBezier(final Vec3 p0, final Vec3 p1, final Vec3 p2, final Vec3 p3, final double t) {
+		double u = 1.0 - t;
+		double tt = t * t;
+		double uu = u * u;
+		double uuu = uu * u;
+		double ttt = tt * t;
+		return p0.scale(uuu)
+			.add(p1.scale(3.0 * uu * t))
+			.add(p2.scale(3.0 * u * tt))
+			.add(p3.scale(ttt));
 	}
 
 	private static void submitRibbon(

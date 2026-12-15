@@ -339,7 +339,7 @@ public final class SpellVisuals {
 				flyBolt(level, caster, spell, center, modifiers);
 				if (radius > 0.0) {
 					animationCenter = groundPos;
-					magicCircle(level, caster, spell, circleColor, animationCenter, radius);
+					magicCircle(level, caster, spell, circleColor, animationCenter, radius, modifiers);
 				} else {
 					animationCenter = center;
 				}
@@ -347,7 +347,7 @@ public final class SpellVisuals {
 			case SELF -> {
 				animationCenter = departure;
 				if (radius > 0.0) {
-					magicCircle(level, caster, spell, circleColor, departure, radius);
+					magicCircle(level, caster, spell, circleColor, departure, radius, modifiers);
 					burst(level, caster, spell, visual.primary(), departure.add(0.0, 0.2, 0.0), 0.4);
 					burst(level, caster, spell, visual.secondary(), departure.add(0.0, 1.0, 0.0), radius);
 				} else {
@@ -358,7 +358,7 @@ public final class SpellVisuals {
 			case BLOCK -> {
 				animationCenter = point;
 				if (radius > 0.0) {
-					magicCircle(level, caster, spell, circleColor, point, radius);
+					magicCircle(level, caster, spell, circleColor, point, radius, modifiers);
 				}
 				burst(level, caster, spell, visual.primary(), point, 0.5);
 				burst(level, caster, spell, visual.secondary(), point.add(0.0, 0.5, 0.0), Math.max(0.5, radius / 2.0));
@@ -606,6 +606,10 @@ public final class SpellVisuals {
 			case "cleave" -> {
 				Vec3 hit = targetCenter != null ? targetCenter : departure.add(caster.getLookAngle().scale(2.2)).add(0.0, 1.0, 0.0);
 				SpellEffectPayload.sendToNearby(
+					level, (byte) 6, "cleave", departure.add(0.0, 1.0, 0.0), hit,
+					2.4F, 0xB33A3A, 10, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
 					level, SpellEffectPayload.KIND_SHOCKWAVE, "cleave", hit, hit,
 					2.4F, 0xB33A3A, 12, level.getRandom().nextInt()
 				);
@@ -626,10 +630,18 @@ public final class SpellVisuals {
 					r, 0xB33A3A, 14, level.getRandom().nextInt()
 				);
 			}
-			case "whirlwind" -> SpellEffectPayload.sendToNearby(
-				level, SpellEffectPayload.KIND_SHOCKWAVE, "whirlwind", departure, departure,
-				(float) Math.max(2.0, radius), PALETTE_GOLD, 14, level.getRandom().nextInt()
-			);
+			case "whirlwind" -> {
+				float r = (float) Math.max(2.0, radius);
+				Vec3 spinCenter = departure.add(0.0, 1.0, 0.0);
+				SpellEffectPayload.sendToNearby(
+					level, (byte) 6, "whirlwind", spinCenter, spinCenter.add(caster.getLookAngle().scale(2.0)),
+					r, PALETTE_GOLD, 12, level.getRandom().nextInt()
+				);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "whirlwind", departure, departure,
+					r, PALETTE_GOLD, 14, level.getRandom().nextInt()
+				);
+			}
 			case "execute" -> {
 				Vec3 base = target != null ? target.position() : departure.add(caster.getLookAngle().scale(2.0));
 				Vec3 hit = targetCenter != null ? targetCenter : base.add(0.0, 1.0, 0.0);
@@ -742,7 +754,7 @@ public final class SpellVisuals {
 			case "ankle_snare" -> {
 				Vec3 trapAt = point != null ? point : departure;
 				MagicCirclePayload.sendToNearby(
-					level, "plague", trapAt, 1.6F, 0x3E8E41, 45, MagicCirclePayload.NO_ANCHOR
+					level, "plague", trapAt, 1.6F, 0x3E8E41, 600, MagicCirclePayload.NO_ANCHOR
 				);
 			}
 			case "multishot" -> {
@@ -773,7 +785,8 @@ public final class SpellVisuals {
 					r, 0xFFE08A, 18, level.getRandom().nextInt()
 				);
 				MagicCirclePayload.sendToNearby(
-					level, "sanctuary", center, r, 0xFFE08A, 60, MagicCirclePayload.NO_ANCHOR
+					level, "sanctuary", center, r, 0xFFE08A, SpellNumbers.CONSECRATE.durationTicks(modifiers),
+					modifiers.awakened() ? caster.getId() : MagicCirclePayload.NO_ANCHOR
 				);
 			}
 			case "holy_arms", "blessing_of_fortitude" -> {
@@ -831,6 +844,13 @@ public final class SpellVisuals {
 					level, impactKind, spell.getPath(), end, end,
 					impactKind == SpellEffectPayload.KIND_SHOCKWAVE ? 2.2F : 1.2F, color, 12, level.getRandom().nextInt()
 				);
+				if ("briar_snare".equals(spell.getPath())) {
+					Vec3 groundAt = target != null ? target.position() : (point != null ? point : end);
+					MagicCirclePayload.sendToNearby(
+						level, "briar_snare", groundAt, 1.8F, color,
+						SpellNumbers.BRIAR_SNARE.durationTicks(modifiers), MagicCirclePayload.NO_ANCHOR
+					);
+				}
 			}
 			default -> {
 			}
@@ -1211,14 +1231,26 @@ public final class SpellVisuals {
 	/** A filled landing glyph: colored circumference, second ring, and eight rune spokes. */
 	private static void magicCircle(
 		final ServerLevel level, final ServerPlayer caster, final Identifier spell, final int elementColor,
-		final Vec3 center, final double radius
+		final Vec3 center, final double radius, final SpellModifiers.CastModifiers modifiers
 	) {
 		int durationTicks = switch (spell.getPath()) {
-			case "chainstorm", "void_well", "plague_cloud", "sanctuary", "consecrate" -> 60;
+			case "sanctuary" -> SpellNumbers.SANCTUARY.durationTicks(modifiers);
+			case "consecrate" -> SpellNumbers.CONSECRATE.durationTicks(modifiers);
+			case "plague_cloud" -> SpellNumbers.PLAGUE_CLOUD.durationTicks(modifiers);
+			case "void_well" -> SpellNumbers.VOID_WELL.durationTicks(modifiers);
+			case "time_lock" -> modifiers.awakened() ? 90 : 60;
+			case "gravity" -> SpellNumbers.GRAVITY.durationTicks(modifiers);
+			case "flame_ring" -> SpellNumbers.FLAME_RING.durationTicks(modifiers);
+			case "chainstorm" -> 60;
 			default -> 40;
 		};
+		int anchorId = switch (spell.getPath()) {
+			case "flame_ring" -> caster.getId();
+			case "consecrate" -> modifiers.awakened() ? caster.getId() : MagicCirclePayload.NO_ANCHOR;
+			default -> MagicCirclePayload.NO_ANCHOR;
+		};
 		MagicCirclePayload.sendToNearby(
-			level, spell.getPath(), center, (float) radius, elementColor, durationTicks, MagicCirclePayload.NO_ANCHOR
+			level, spell.getPath(), center, (float) radius, elementColor, durationTicks, anchorId
 		);
 		DustParticleOptions dust = new DustParticleOptions(elementColor, 1.0F);
 		for (int i = 0; i < RING_POINTS; i++) {

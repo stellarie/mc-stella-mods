@@ -1,20 +1,15 @@
 package com.stella.spells;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.core.particles.ParticleTypes;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
@@ -22,52 +17,65 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Soul Vulcan: for a minute, a staff bolt that hits also fires five more bolts. They fly out wide, then curve
- * onto the target and the foes around it. Each lands as a staff hit and may trigger the staff's imbued spells,
- * under the charge of the swing that fired them.
+ * Soul Vulcan: immediate celestial barrage launching 3 waves (6 when awakened) of 5 curving souls,
+ * spaced 5 ticks apart. Each wave reacquires visible hostiles in a 120-degree forward cone out to 24 blocks.
  */
 final class SoulVulcan {
-	static final int EXTRA_BOLTS = 5;
-	/** How far from the target a foe still draws a bolt. */
-	static final double SPLASH_RADIUS = 6.0;
-	static final double SPEED = 1.4;
-	/** The share of the new heading that comes from the target each tick. */
-	static final double HOMING = 0.35;
-	/** Angle between the look line and a bolt's first heading. */
-	static final double LAUNCH_ANGLE = Math.toRadians(40.0);
-	static final int MAX_AGE = 40;
-	private static final double HIT_MARGIN = 0.5;
-	private static final double RETARGET_RADIUS = 8.0;
-	private static final Identifier BOLT_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "staff_bolt");
+	static final int BASE_WAVES = 3;
+	static final int AWAKENED_WAVES = 6;
+	static final int SOULS_PER_WAVE = 5;
+	static final int WAVE_INTERVAL_TICKS = 5;
+	static final double RANGE = 24.0;
+	static final double FALLBACK_DISTANCE = 14.0;
+	static final double CONE_COS = 0.5; // cos(60 deg) for 120-degree forward cone
+	static final float SOUL_FLAT_DAMAGE = 0.5F;
+	static final int BASE_IMPACT_TICKS = 10;
+	static final byte KIND_SOUL_ORB = 5;
+	static final int SOUL_COLOR = 0xFFFDF2;
 
-	private static final Map<UUID, Integer> ENDS_AT = new ConcurrentHashMap<>();
-	private static final List<Bolt> BOLTS = new CopyOnWriteArrayList<>();
+	private static final List<Barrage> BARRAGES = new CopyOnWriteArrayList<>();
+	private static final List<ScheduledImpact> IMPACTS = new CopyOnWriteArrayList<>();
 
-	private static final class Bolt {
+	private static final class Barrage {
 		final ServerLevel level;
-		final ServerPlayer owner;
-		final ItemStack staff;
-		final float amount;
-		final boolean full;
-		final boolean certain;
-		LivingEntity target;
-		Vec3 pos;
-		Vec3 velocity;
-		int age;
+		final UUID casterId;
+		final double power;
+		final int totalWaves;
+		final CastHits.PendingCredit credit;
+		int waveIndex;
+		int nextWaveTick;
 
-		Bolt(
-			final ServerLevel level, final ServerPlayer owner, final ItemStack staff, final LivingEntity target, final float amount,
-			final boolean full, final boolean certain, final Vec3 pos, final Vec3 velocity
+		Barrage(
+			final ServerLevel level, final UUID casterId, final double power, final int totalWaves,
+			final int nextWaveTick, final CastHits.PendingCredit credit
 		) {
 			this.level = level;
-			this.owner = owner;
-			this.staff = staff;
+			this.casterId = casterId;
+			this.power = power;
+			this.totalWaves = totalWaves;
+			this.nextWaveTick = nextWaveTick;
+			this.credit = credit;
+		}
+	}
+
+	private static final class ScheduledImpact {
+		final ServerLevel level;
+		final UUID casterId;
+		final LivingEntity target;
+		final double power;
+		final int impactTick;
+		final CastHits.PendingCredit credit;
+
+		ScheduledImpact(
+			final ServerLevel level, final UUID casterId, final LivingEntity target,
+			final double power, final int impactTick, final CastHits.PendingCredit credit
+		) {
+			this.level = level;
+			this.casterId = casterId;
 			this.target = target;
-			this.amount = amount;
-			this.full = full;
-			this.certain = certain;
-			this.pos = pos;
-			this.velocity = velocity;
+			this.power = power;
+			this.impactTick = impactTick;
+			this.credit = credit;
 		}
 	}
 
@@ -77,100 +85,128 @@ final class SoulVulcan {
 	static void register() {
 		ServerTickEvents.END_SERVER_TICK.register(SoulVulcan::tick);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-			ENDS_AT.clear();
-			BOLTS.clear();
+			BARRAGES.clear();
+			IMPACTS.clear();
 		});
 	}
 
 	static boolean apply(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		int now = caster.level().getServer().getTickCount();
-		ENDS_AT.put(caster.getUUID(), now + SpellNumbers.SOUL_VULCAN.durationTicks(modifiers));
+		if (!(caster.level() instanceof ServerLevel level)) {
+			return false;
+		}
+		int now = level.getServer().getTickCount();
+		int waves = modifiers.awakened() ? AWAKENED_WAVES : BASE_WAVES;
+		CastHits.PendingCredit credit = CastHits.deferred(caster);
+		Barrage barrage = new Barrage(level, caster.getUUID(), modifiers.powerMultiplier(), waves, now, credit);
+		fireWave(caster, barrage, now);
+		barrage.waveIndex = 1;
+		barrage.nextWaveTick = now + WAVE_INTERVAL_TICKS;
+		if (barrage.waveIndex < barrage.totalWaves) {
+			BARRAGES.add(barrage);
+		}
 		return true;
 	}
 
-	/** Test seam: bolts still in flight. */
+	/** Test seam: scheduled impacts still in flight. */
 	static int pending() {
-		return BOLTS.size();
+		return IMPACTS.size();
 	}
 
 	static boolean active(final ServerPlayer player) {
-		Integer endsAt = ENDS_AT.get(player.getUUID());
-		return endsAt != null && player.level().getServer().getTickCount() < endsAt;
+		UUID id = player.getUUID();
+		for (Barrage barrage : BARRAGES) {
+			if (barrage.casterId.equals(id)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
-	/** A staff bolt hit {@code target}: launch the extra bolts when the spell runs. */
+	/** Legacy staff-bolt hook retained as a no-op stub for compatibility. */
 	static void follow(
 		final ServerPlayer player, final ItemStack staff, final LivingEntity target, final float amount,
 		final boolean full, final boolean certain
 	) {
-		if (!active(player) || !(player.level() instanceof ServerLevel level)) {
-			return;
-		}
-		List<LivingEntity> targets = new ArrayList<>();
-		targets.add(target);
-		AABB near = target.getBoundingBox().inflate(SPLASH_RADIUS);
-		level.getEntitiesOfClass(LivingEntity.class, near, e -> e != target && e.isAlive() && Friends.isFoe(e)
-				&& !StaffBolt.friendly(player, e) && e.distanceToSqr(target) <= SPLASH_RADIUS * SPLASH_RADIUS)
-			.stream().sorted(Comparator.comparingDouble(e -> e.distanceToSqr(target)))
-			.limit(EXTRA_BOLTS - 1).forEach(targets::add);
+	}
 
-		Vec3 look = player.getLookAngle();
-		Vec3 side = look.cross(new Vec3(0.0, 1.0, 0.0));
-		side = side.lengthSqr() < 1.0e-6 ? new Vec3(1.0, 0.0, 0.0) : side.normalize();
-		Vec3 up = side.cross(look).normalize();
-		Vec3 from = player.getEyePosition().add(look.scale(0.5));
-		for (int i = 0; i < EXTRA_BOLTS; i++) {
-			double turn = Math.PI * 2.0 * i / EXTRA_BOLTS;
-			Vec3 heading = look.scale(Math.cos(LAUNCH_ANGLE))
-				.add(side.scale(Math.cos(turn) * Math.sin(LAUNCH_ANGLE)))
-				.add(up.scale(Math.sin(turn) * Math.sin(LAUNCH_ANGLE)));
-			BOLTS.add(new Bolt(level, player, staff, targets.get(i % targets.size()), amount, full, certain, from, heading.scale(SPEED)));
+	private static void fireWave(final ServerPlayer caster, final Barrage barrage, final int now) {
+		ServerLevel level = barrage.level;
+		Vec3 eye = caster.getEyePosition();
+		Vec3 look = caster.getLookAngle().normalize();
+		Vec3 origin = eye.add(look.scale(0.5));
+		Vec3 fallbackAim = eye.add(look.scale(FALLBACK_DISTANCE));
+
+		AABB searchBox = caster.getBoundingBox().inflate(RANGE);
+		double rangeSq = RANGE * RANGE;
+		List<LivingEntity> candidates = new ArrayList<>();
+		for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, searchBox,
+			e -> e.isAlive() && Friends.isFoe(e) && !StaffBolt.friendly(caster, e) && e.distanceToSqr(caster) <= rangeSq)) {
+			Vec3 toTarget = entity.getBoundingBox().getCenter().subtract(eye);
+			if (toTarget.lengthSqr() > 1.0E-6 && look.dot(toTarget.normalize()) >= CONE_COS && caster.hasLineOfSight(entity)) {
+				candidates.add(entity);
+			}
+		}
+
+		RandomSource random = level.getRandom();
+		int wave = barrage.waveIndex;
+		for (int i = 0; i < SOULS_PER_WAVE; i++) {
+			LivingEntity chosen = candidates.isEmpty() ? null : candidates.get(random.nextInt(candidates.size()));
+			Vec3 impactPoint = chosen != null ? chosen.getBoundingBox().getCenter() : fallbackAim;
+			int parity = (wave + i) % 2;
+			int seed = (Math.abs(random.nextInt()) & ~1) | parity;
+			SpellEffectPayload.sendToNearby(
+				level, KIND_SOUL_ORB, "soul_vulcan", origin, impactPoint, 1.0F, SOUL_COLOR, 12, seed
+			);
+			if (chosen != null) {
+				IMPACTS.add(new ScheduledImpact(
+					level, barrage.casterId, chosen, barrage.power, now + BASE_IMPACT_TICKS + i, barrage.credit
+				));
+			}
 		}
 	}
 
 	private static void tick(final MinecraftServer server) {
-		for (Bolt bolt : BOLTS) {
-			if (bolt.level.getServer() != server || !bolt.owner.isAlive() || bolt.owner.isRemoved() || ++bolt.age > MAX_AGE) {
-				BOLTS.remove(bolt);
+		int now = server.getTickCount();
+		for (Barrage barrage : BARRAGES) {
+			if (barrage.level.getServer() != server || barrage.waveIndex >= barrage.totalWaves) {
+				BARRAGES.remove(barrage);
 				continue;
 			}
-			if (!bolt.target.isAlive()) {
-				bolt.target = nearestFoe(bolt);
-				if (bolt.target == null) {
-					BOLTS.remove(bolt);
-					continue;
-				}
+			if (now < barrage.nextWaveTick) {
+				continue;
 			}
-			Vec3 aim = bolt.target.getBoundingBox().getCenter().subtract(bolt.pos);
-			if (aim.lengthSqr() > 1.0e-6) {
-				Vec3 steered = bolt.velocity.scale(1.0 - HOMING).add(aim.normalize().scale(SPEED * HOMING));
-				bolt.velocity = steered.normalize().scale(SPEED);
+			ServerPlayer caster = server.getPlayerList().getPlayer(barrage.casterId);
+			if (caster == null || !caster.isAlive() || caster.isRemoved() || caster.level() != barrage.level) {
+				BARRAGES.remove(barrage);
+				continue;
 			}
-			Vec3 next = bolt.pos.add(bolt.velocity);
-			AABB box = bolt.target.getBoundingBox().inflate(HIT_MARGIN);
-			boolean hit = box.contains(next) || box.clip(bolt.pos, next).isPresent();
-			SpellVisuals.particle(bolt.level, bolt.owner, BOLT_ID, ParticleTypes.SOUL_FIRE_FLAME, next, 1, 0.03, 0.0);
-			bolt.pos = next;
-			if (hit) {
-				BOLTS.remove(bolt);
-				land(bolt);
+			fireWave(caster, barrage, now);
+			barrage.waveIndex++;
+			barrage.nextWaveTick = now + WAVE_INTERVAL_TICKS;
+			if (barrage.waveIndex >= barrage.totalWaves) {
+				BARRAGES.remove(barrage);
 			}
 		}
-	}
 
-	private static LivingEntity nearestFoe(final Bolt bolt) {
-		AABB near = new AABB(bolt.pos, bolt.pos).inflate(RETARGET_RADIUS);
-		return bolt.level.getEntitiesOfClass(LivingEntity.class, near,
-				e -> e.isAlive() && Friends.isFoe(e) && !StaffBolt.friendly(bolt.owner, e)).stream()
-			.min(Comparator.comparingDouble(e -> e.distanceToSqr(bolt.pos))).orElse(null);
-	}
-
-	private static void land(final Bolt bolt) {
-		LivingEntity victim = bolt.target;
-		victim.damageCooldownTime = 0;
-		if (victim.hurtServer(bolt.level, SpellCasting.spellSource(bolt.owner), bolt.amount)) {
-			StaffBolt.applyWeaponEnchants(bolt.level, bolt.owner, bolt.staff, victim);
+		for (ScheduledImpact impact : IMPACTS) {
+			if (impact.level.getServer() != server) {
+				IMPACTS.remove(impact);
+				continue;
+			}
+			if (now < impact.impactTick) {
+				continue;
+			}
+			IMPACTS.remove(impact);
+			ServerPlayer caster = server.getPlayerList().getPlayer(impact.casterId);
+			LivingEntity victim = impact.target;
+			if (caster == null || !caster.isAlive() || victim == null || !victim.isAlive() || victim.isRemoved()) {
+				continue;
+			}
+			float damage = RpgBridge.damage(caster, SOUL_FLAT_DAMAGE, impact.power);
+			victim.damageCooldownTime = 0;
+			if (victim.hurtServer(impact.level, SpellCasting.spellSource(caster), damage) && impact.credit != null) {
+				impact.credit.fire(server);
+			}
 		}
-		SpellImbue.onStaffHit(bolt.owner, bolt.staff, victim, bolt.full, bolt.certain);
 	}
 }

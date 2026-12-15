@@ -10,7 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 
-/** S2C payload instructing clients to render a transient 3D spell VFX (beam, chain, flare, pillar, or shockwave). */
+/** S2C payload instructing clients to render a transient 3D spell VFX (beam, chain, flare, pillar, shockwave, soul orb, or crescent). */
 public record SpellEffectPayload(
 	byte kind,
 	String spellId,
@@ -30,6 +30,8 @@ public record SpellEffectPayload(
 	public static final byte KIND_FLARE = 2;
 	public static final byte KIND_PILLAR = 3;
 	public static final byte KIND_SHOCKWAVE = 4;
+	public static final byte KIND_SOUL_ORB = 5;
+	public static final byte KIND_CRESCENT = 6;
 
 	private static final double RANGE_SQ = 32.0 * 32.0;
 
