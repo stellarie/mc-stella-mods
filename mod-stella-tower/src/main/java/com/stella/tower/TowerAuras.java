@@ -81,7 +81,7 @@ public final class TowerAuras {
 			if (blocked || !(entity.level() instanceof ServerLevel level)) {
 				return;
 			}
-			if (source.getEntity() instanceof LivingEntity attacker && attacker != entity && !TowerBuffs.reflecting()) {
+			if (source.getEntity() instanceof LivingEntity attacker && attacker != entity) {
 				strike(level, attacker, entity, source);
 			}
 		});

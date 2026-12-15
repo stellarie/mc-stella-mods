@@ -192,7 +192,7 @@ public class TowerBuffGameTest {
 		double factor;
 		List<TowerBuffs.MobBuff> buffs;
 		try {
-			TowerBuffs.pinMobBuffs(OUTSIDE_FLOOR, List.of(TowerBuffs.MobBuff.EXTRA_HEALTH, TowerBuffs.MobBuff.THORNS));
+			TowerBuffs.pinMobBuffs(OUTSIDE_FLOOR, List.of(TowerBuffs.MobBuff.EXTRA_HEALTH, TowerBuffs.MobBuff.EXTRA_LIFE));
 			buffs = TowerBuffs.mobBuffsOf(zombie);
 			factor = TowerBuffs.healthFactor(zombie);
 		} finally {
@@ -312,7 +312,7 @@ public class TowerBuffGameTest {
 	}
 
 	@GameTest
-	public void extraHealthAndThornsGuardABossFloorsMobs(final GameTestHelper helper) {
+	public void extraHealthGuardsABossFloorsMobsWithoutReflectingDamage(final GameTestHelper helper) {
 		ServerLevel tower = TowerTestSupport.tower(helper);
 		int floor = TowerTestSupport.freshFloorWhere(TowerBuffs::isBossFloor);
 		TowerFloors.ensure(tower, floor);
@@ -323,7 +323,7 @@ public class TowerBuffGameTest {
 		pig.snapTo(zombie.position().add(1.5, 0.0, 0.0));
 		tower.addFreshEntity(pig);
 		try {
-			TowerBuffs.pinMobBuffs(GUARDS_FLOOR, List.of(TowerBuffs.MobBuff.EXTRA_HEALTH, TowerBuffs.MobBuff.THORNS));
+			TowerBuffs.pinMobBuffs(GUARDS_FLOOR, List.of(TowerBuffs.MobBuff.EXTRA_HEALTH, TowerBuffs.MobBuff.EXTRA_LIFE));
 			float before = zombie.getHealth();
 			// Magic, which armor does not stop, so the floor's armor does not blur the clause.
 			zombie.hurtServer(tower, pig.damageSources().indirectMagic(pig, pig), 20.0F);
@@ -331,10 +331,9 @@ public class TowerBuffGameTest {
 			float reflected = 1000.0F - pig.getHealth();
 			double divisor = TowerMobs.stateOf(zombie).healthDivisor();
 			double expectedLost = 20.0 / divisor / (1.0 + TowerBuffs.EXTRA_HEALTH_PER_LEVEL * TowerBuffs.level(GUARDS_FLOOR));
-			double expectedReflect = lost * Math.min(TowerBuffs.THORNS_CAP, TowerBuffs.THORNS_PER_LEVEL * TowerBuffs.level(GUARDS_FLOOR));
-			TowerTestSupport.result("mobGuards", "lost=" + lost + "/" + expectedLost + " reflected=" + reflected + "/" + expectedReflect);
+			TowerTestSupport.result("mobGuards", "lost=" + lost + "/" + expectedLost + " reflected=" + reflected);
 			helper.assertTrue(Math.abs(lost - expectedLost) < 0.05, "the buffed mob lost " + lost + ", not " + expectedLost);
-			helper.assertTrue(Math.abs(reflected - expectedReflect) < 0.05, "thorns returned " + reflected + ", not " + expectedReflect);
+			helper.assertTrue(reflected == 0.0F, "attacker took reflected damage " + reflected);
 		} finally {
 			TowerBuffs.pinMobBuffs(GUARDS_FLOOR, null);
 			zombie.discard();
