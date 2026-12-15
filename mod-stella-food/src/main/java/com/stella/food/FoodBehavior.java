@@ -44,6 +44,7 @@ public final class FoodBehavior {
 			return;
 		}
 		eater.addEffect(new MobEffectInstance(MobEffects.REGENERATION, REGEN_TICKS));
+		CropQuality.applyFoodBonus(eater, food);
 		Holder<MobEffect> dishEffect = FoodItems.DISH_EFFECTS.get(food.getItem());
 		if (dishEffect != null) {
 			int dishTicks = food.has(DataComponents.POTION_CONTENTS) ? INFUSED_TICKS : DISH_TICKS;
