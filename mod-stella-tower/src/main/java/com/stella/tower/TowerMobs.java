@@ -62,6 +62,14 @@ public final class TowerMobs {
 	public static final String ASCENSION_SHARE_KEY = "mod-stella-rpg:ascension";
 	/** Mobs from the mobs mod roll no elites of their own in the tower; the tower decides that. */
 	public static final String NO_SPAWN_ROLL_TAG = StellaMobs.NO_SPAWN_ROLL_TAG;
+	/** Floor threshold where regular floor mobs can spawn with Elite-tier tags and scaling. */
+	public static final int ELITE_TIER_FLOOR = 20;
+	/** Floor threshold where rare Boss-tagged mini-boss mobs can appear on regular floors. */
+	public static final int BOSS_TIER_FLOOR = 50;
+	public static final double FLOOR_ELITE_CHANCE = 0.15;
+	public static final double FLOOR_BOSS_CHANCE = 0.04;
+	public static final String MOBS_ELITE_TAG = "mod-stella-mobs.elite";
+	public static final String MOBS_BOSS_TAG = "mod-stella-mobs.boss";
 	/** The first floor is a level 30 mob. */
 	public static final int FIRST_FLOOR_LEVEL = 30;
 	/** A lost room's level is its floor plus this, less one. The room keeps this rule apart from the floors'. */
@@ -254,6 +262,11 @@ public final class TowerMobs {
 		mob.setAttached(STATE, new State(floor, element, want / held, rank));
 		mob.addTag(TAG);
 		mob.addTag(NO_SPAWN_ROLL_TAG);
+		if (rank == TowerRank.ELITE) {
+			mob.addTag(MOBS_ELITE_TAG);
+		} else if (rank == TowerRank.BOSS) {
+			mob.addTag(MOBS_BOSS_TAG);
+		}
 		// Its hits take the mobs mod's level path; the health is the tower's own.
 		mob.addTag(StellaMobs.SELF_SCALED_TAG);
 		((AttachmentTarget) mob).setAttached(ThreatState.TYPE, new ThreatState(level, 0));
@@ -285,6 +298,17 @@ public final class TowerMobs {
 		return spawnOne(tower, floor, plan, playersOn(tower, floor), -1);
 	}
 
+	/** Rolls the rank for a regular floor mob: Elite-tagged from Floor 20+, rare Boss-tagged from Floor 50+. */
+	public static TowerRank rollSpawnRank(final int floor, final RandomSource random) {
+		if (floor >= BOSS_TIER_FLOOR && random.nextDouble() < FLOOR_BOSS_CHANCE) {
+			return TowerRank.BOSS;
+		}
+		if (floor >= ELITE_TIER_FLOOR && random.nextDouble() < FLOOR_ELITE_CHANCE) {
+			return TowerRank.ELITE;
+		}
+		return TowerRank.MOB;
+	}
+
 	private static @Nullable Mob spawnOne(final ServerLevel tower, final int floor, final TowerPlan plan, final List<ServerPlayer> players, final int sector) {
 		RandomSource random = tower.getRandom();
 		List<EntityType<? extends Mob>> pool = poolOf(tower, floor);
@@ -303,8 +327,15 @@ public final class TowerMobs {
 			mob.discard();
 			return null;
 		}
-		makeTowerMob(mob, floor, TowerElement.values()[random.nextInt(TowerElement.values().length)]);
-		return tower.addFreshEntity(mob) ? mob : null;
+		TowerRank rank = rollSpawnRank(floor, random);
+		makeTowerMob(mob, floor, TowerElement.values()[random.nextInt(TowerElement.values().length)], rank);
+		if (!tower.addFreshEntity(mob)) {
+			return null;
+		}
+		if (rank == TowerRank.BOSS) {
+			TowerElites.showBar(mob);
+		}
+		return mob;
 	}
 
 	/** Finds the mob a spot on any story of the floor, clear and away from every player; false if none fit in the tries. */

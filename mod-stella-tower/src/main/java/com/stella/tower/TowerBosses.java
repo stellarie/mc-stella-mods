@@ -49,8 +49,21 @@ public final class TowerBosses {
 	private TowerBosses() {
 	}
 
-	/** What rose for a floor: the mob, not yet placed, and whether the nether mod made it. */
-	public record Raised(Mob mob, boolean sovereign) {
+	/** The boss pool for regular boss floors: actual bosses scaled to the floor's boss level. */
+	public enum BossKind {
+		AURELIUS,
+		VESPERA,
+		WITHER,
+		WARDEN,
+		ELDER_GUARDIAN,
+		BLAZE_SOVEREIGN
+	}
+
+	/** What rose for a floor: the mob, not yet placed, whether the nether/rpg mod made it, and its boss kind. */
+	public record Raised(Mob mob, boolean sovereign, BossKind kind) {
+		public Raised(final Mob mob, final boolean sovereign) {
+			this(mob, sovereign, BossKind.BLAZE_SOVEREIGN);
+		}
 	}
 
 	public static void register() {
@@ -93,10 +106,76 @@ public final class TowerBosses {
 	public static @Nullable Raised create(final ServerLevel tower, final int floor) {
 		Mob sovereign = fromShare(tower, floor);
 		if (sovereign != null) {
-			return new Raised(sovereign, true);
+			return new Raised(sovereign, true, BossKind.BLAZE_SOVEREIGN);
 		}
 		Mob tyrant = EntityTypes.BLAZE.create(tower, EntitySpawnReason.EVENT);
-		return tyrant == null ? null : new Raised(tyrant, false);
+		return tyrant == null ? null : new Raised(tyrant, false, BossKind.BLAZE_SOVEREIGN);
+	}
+
+	/**
+	 * Creates an actual boss from the expanded Tower boss pool (Aurelius, Vespera, Wither, Warden,
+	 * Elder Guardian, or Blaze Sovereign / Ember Tyrant fallback) scaled for the given boss floor.
+	 */
+	public static @Nullable Raised createFloorBoss(final ServerLevel tower, final int floor, final net.minecraft.world.phys.Vec3 spawnPos) {
+		if (sovereignFloor(floor)) {
+			return create(tower, floor);
+		}
+		BossKind[] pool = BossKind.values();
+		BossKind chosen = pool[tower.getRandom().nextInt(pool.length)];
+		return switch (chosen) {
+			case AURELIUS -> {
+				Mob aurelius = fromAscensionShare(tower, floor, spawnPos, "spawnAurelius");
+				yield aurelius != null ? new Raised(aurelius, true, BossKind.AURELIUS) : createFallbackBoss(tower, floor);
+			}
+			case VESPERA -> {
+				Mob vespera = fromAscensionShare(tower, floor, spawnPos, "spawnVespera");
+				yield vespera != null ? new Raised(vespera, true, BossKind.VESPERA) : createFallbackBoss(tower, floor);
+			}
+			case WITHER -> {
+				Mob wither = EntityTypes.WITHER.create(tower, EntitySpawnReason.EVENT);
+				yield wither != null ? new Raised(wither, false, BossKind.WITHER) : createFallbackBoss(tower, floor);
+			}
+			case WARDEN -> {
+				Mob warden = EntityTypes.WARDEN.create(tower, EntitySpawnReason.EVENT);
+				yield warden != null ? new Raised(warden, false, BossKind.WARDEN) : createFallbackBoss(tower, floor);
+			}
+			case ELDER_GUARDIAN -> {
+				Mob guardian = EntityTypes.ELDER_GUARDIAN.create(tower, EntitySpawnReason.EVENT);
+				yield guardian != null ? new Raised(guardian, false, BossKind.ELDER_GUARDIAN) : createFallbackBoss(tower, floor);
+			}
+			case BLAZE_SOVEREIGN -> create(tower, floor);
+		};
+	}
+
+	private static @Nullable Raised createFallbackBoss(final ServerLevel tower, final int floor) {
+		Mob warden = EntityTypes.WARDEN.create(tower, EntitySpawnReason.EVENT);
+		if (warden != null) {
+			return new Raised(warden, false, BossKind.WARDEN);
+		}
+		return create(tower, floor);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static @Nullable Mob fromAscensionShare(final ServerLevel tower, final int floor,
+		final net.minecraft.world.phys.Vec3 pos, final String spawnerKey) {
+		Object rawShare = FabricLoader.getInstance().getObjectShare().get(TowerMobs.ASCENSION_SHARE_KEY);
+		if (!(rawShare instanceof java.util.Map<?, ?> bridge)) {
+			return null;
+		}
+		Object rawSpawner = bridge.get(spawnerKey);
+		if (!(rawSpawner instanceof BiFunction<?, ?, ?> spawner)) {
+			return null;
+		}
+		try {
+			Object made = ((BiFunction<ServerLevel, net.minecraft.world.phys.Vec3, Object>) spawner).apply(tower, pos);
+			if (made instanceof Mob mob) {
+				mob.addTag(TowerMerchantEffects.TOWER_WARDEN_TAG);
+				return mob;
+			}
+		} catch (RuntimeException | LinkageError failure) {
+			StellaTower.LOGGER.warn("[TOWER] ascension boss {} failed on floor {}: {}", spawnerKey, floor, failure.toString());
+		}
+		return null;
 	}
 
 	private static @Nullable Mob fromShare(final ServerLevel tower, final int floor) {
@@ -126,12 +205,17 @@ public final class TowerBosses {
 		}
 	}
 
-	/** Makes a raised boss a tower boss of its floor: the Sovereign as it is, the tyrant at the tower's own strength. */
+	/** Makes a raised boss a tower boss of its floor: shared bosses as they are, vanilla/tyrant bosses at tower strength. */
 	public static void settle(final Raised raised, final int floor, final TowerElement element) {
 		Mob mob = raised.mob();
 		if (raised.sovereign()) {
 			TowerMobs.adopt(mob, floor, element, TowerRank.BOSS);
-			StellaTower.LOGGER.info("[TOWER] floor {} boss is the Blaze Sovereign", floor);
+			StellaTower.LOGGER.info("[TOWER] floor {} boss is {}", floor, raised.kind());
+			return;
+		}
+		if (raised.kind() != BossKind.BLAZE_SOVEREIGN) {
+			TowerMobs.makeTowerMob(mob, floor, element, TowerRank.BOSS);
+			StellaTower.LOGGER.info("[TOWER] floor {} boss is {}", floor, raised.kind());
 			return;
 		}
 		mob.getAttribute(Attributes.SCALE).setBaseValue(TYRANT_SCALE);

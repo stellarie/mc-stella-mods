@@ -109,10 +109,26 @@ public record BiomeDraft(FloorBiome biome, short[][] feet, byte[][] surface, boo
 	record Piece(int x, int y, int z, byte kind, byte code) {
 	}
 
+	/** Six distinct next-floor portal platform silhouettes around the dais. */
+	public enum PortalStyle {
+		ASCENDANT_GATE,
+		ASTRAL_ORRERY,
+		BROKEN_CROWN,
+		RUNIC_ALTAR,
+		WORLDROOT_PASSAGE,
+		INFINITY_STAIR;
+
+		public static PortalStyle forFloor(final long seed, final int floor) {
+			PortalStyle[] all = values();
+			long mixed = TowerPlan.mix(seed ^ 0x504F5254L ^ (floor * 0x9E3779B97F4A7C15L));
+			return all[Math.floorMod((int) (mixed ^ (mixed >>> 32)), all.length)];
+		}
+	}
+
 	/**
-	 * The portal's dressing, by room offsets: the stair's steps in the biome's stone, a pillar at each corner of the
-	 * platform topped by a lamp, a gate of two pillars and a lintel round the frame with a lantern hung at each side,
-	 * a brazier at each front corner, and a skull on a post at each end of the apron.
+	 * The portal's dressing, by room offsets: uses one of six distinct randomized portal platform silhouettes
+	 * ({@link PortalStyle}) with the floor's palette and cyan soul-lantern/beacon accents while keeping the
+	 * stair approach unobstructed.
 	 */
 	List<Piece> decor(final TowerPlan plan) {
 		int f = plan.portalFacing();
@@ -126,32 +142,125 @@ public record BiomeDraft(FloorBiome biome, short[][] feet, byte[][] surface, boo
 				pieces.add(new Piece(px + f * (2 + k), s - k - 1, z, climbs, (byte) 0));
 			}
 		}
-		for (int sx : new int[] {-2, 2}) {
-			for (int z : new int[] {pz - 3, pz + 4}) {
-				pillar(pieces, px + sx, z, s, s + 6);
+		PortalStyle style = PortalStyle.forFloor(plan.seed(), plan.floor());
+		switch (style) {
+			case ASCENDANT_GATE -> {
+				for (int sx : new int[] {-2, 2}) {
+					for (int z : new int[] {pz - 3, pz + 4}) {
+						pillar(pieces, px + sx, z, s, s + 6);
+					}
+				}
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pillar(pieces, px, z, s, s + 7);
+				}
+				for (int z = pz - 1; z <= pz + 2; z++) {
+					pieces.add(new Piece(px, s + 7, z, TowerVolume.PLINTH, (byte) 0));
+				}
+				for (int z : new int[] {pz - 1, pz + 2}) {
+					pieces.add(new Piece(px, s + 6, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.CHAIN));
+					pieces.add(new Piece(px, s + 5, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_LANTERN));
+				}
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pieces.add(new Piece(px + f * 2, s, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_CAMPFIRE));
+				}
+			}
+			case ASTRAL_ORRERY -> {
+				for (int sx : new int[] {-2, 2}) {
+					for (int z : new int[] {pz - 3, pz + 4}) {
+						pillar(pieces, px + sx, z, s, s + 5);
+						pieces.add(new Piece(px + sx, s + 6, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SEA_LANTERN));
+					}
+				}
+				// Floating astral ring high above the portal frame (unobstructed below).
+				for (int z = pz - 2; z <= pz + 3; z++) {
+					pieces.add(new Piece(px, s + 7, z, TowerVolume.BIOME_BLOCK, (z == pz || z == pz + 1) ? BiomeBlocks.SEA_LANTERN : BiomeBlocks.LODESTONE));
+				}
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pieces.add(new Piece(px + f * 2, s, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.LODESTONE));
+					pieces.add(new Piece(px + f * 2, s + 1, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_LANTERN));
+				}
+			}
+			case BROKEN_CROWN -> {
+				pillar(pieces, px - 2, pz - 3, s, s + 5);
+				pillar(pieces, px + 2, pz - 3, s, s + 3);
+				pillar(pieces, px - 2, pz + 4, s, s + 4);
+				pillar(pieces, px + 2, pz + 4, s, s + 6);
+				pillar(pieces, px, pz - 2, s, s + 6);
+				pillar(pieces, px, pz + 3, s, s + 4);
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pieces.add(new Piece(px + f * 2, s, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_CAMPFIRE));
+				}
+				for (int z : new int[] {pz - 3 - s, pz + 4 + s}) {
+					pieces.add(new Piece(px + f * (2 + s), 0, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.FENCE));
+					pieces.add(new Piece(px + f * (2 + s), 1, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SKULL));
+				}
+			}
+			case RUNIC_ALTAR -> {
+				for (int sx : new int[] {-2, 2}) {
+					for (int z : new int[] {pz - 3, pz + 4}) {
+						pillar(pieces, px + sx, z, s, s + 3);
+						pieces.add(new Piece(px + sx, s + 4, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.AMETHYST_BLOCK));
+					}
+				}
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pillar(pieces, px, z, s, s + 5);
+					pieces.add(new Piece(px, s + 6, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SEA_LANTERN));
+				}
+				for (int z = pz - 1; z <= pz + 2; z++) {
+					pieces.add(new Piece(px, s + 6, z, TowerVolume.PLINTH, (byte) 0));
+				}
+				for (int z : new int[] {pz - 1, pz + 2}) {
+					pieces.add(new Piece(px, s + 5, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.CHAIN));
+					pieces.add(new Piece(px, s + 4, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_LANTERN));
+				}
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pieces.add(new Piece(px + f * 2, s, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.AMETHYST_BLOCK));
+					pieces.add(new Piece(px + f * 2, s + 1, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_LANTERN));
+				}
+			}
+			case WORLDROOT_PASSAGE -> {
+				for (int z : new int[] {pz - 3, pz + 4}) {
+					for (int y = s; y <= s + 5; y++) {
+						pieces.add(new Piece(px, y, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.OAK_LOG));
+					}
+				}
+				for (int z = pz - 3; z <= pz + 4; z++) {
+					pieces.add(new Piece(px, s + 6, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.OAK_LEAVES));
+					pieces.add(new Piece(px + f, s + 6, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.OAK_LEAVES));
+				}
+				for (int z : new int[] {pz - 1, pz + 2}) {
+					pieces.add(new Piece(px, s + 5, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.CHAIN));
+					pieces.add(new Piece(px, s + 4, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_LANTERN));
+				}
+				for (int z : new int[] {pz - 2, pz + 3}) {
+					pieces.add(new Piece(px + f * 2, s, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.MOSSY_BRICKS));
+					pieces.add(new Piece(px + f * 2, s + 1, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_LANTERN));
+				}
+			}
+			case INFINITY_STAIR -> {
+				for (int k = 1; k < s; k++) {
+					for (int z : new int[] {pz - 3 - k, pz + 4 + k}) {
+						pieces.add(new Piece(px + f * (2 + k), s - k, z, TowerVolume.PLINTH, (byte) 0));
+						pieces.add(new Piece(px + f * (2 + k), s - k + 1, z, TowerVolume.BIOME_BLOCK,
+							k % 2 == 1 ? BiomeBlocks.SOUL_LANTERN : BiomeBlocks.CANDLE));
+					}
+				}
+				for (int sx : new int[] {-2, 2}) {
+					for (int z : new int[] {pz - 3, pz + 4}) {
+						pillar(pieces, px + sx, z, s, s + 6);
+					}
+				}
+				for (int z = pz - 1; z <= pz + 2; z++) {
+					pieces.add(new Piece(px, s + 6, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SEA_LANTERN));
+				}
 			}
 		}
-		for (int z : new int[] {pz - 2, pz + 3}) {
-			pillar(pieces, px, z, s, s + 6);
-		}
-		for (int z = pz - 1; z <= pz + 2; z++) {
-			pieces.add(new Piece(px, s + 6, z, TowerVolume.PLINTH, (byte) 0));
-		}
-		for (int z : new int[] {pz - 1, pz + 2}) {
-			pieces.add(new Piece(px, s + 5, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.CHAIN));
-			pieces.add(new Piece(px, s + 4, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.HANGING_LANTERN));
-		}
-		for (int z : new int[] {pz - 2, pz + 3}) {
-			pieces.add(new Piece(px + f * 2, s, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SOUL_CAMPFIRE));
-		}
-		for (int z : new int[] {pz - 3 - s, pz + 4 + s}) {
-			pieces.add(new Piece(px + f * (2 + s), 0, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.FENCE));
-			pieces.add(new Piece(px + f * (2 + s), 1, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.SKULL));
-		}
-		// An unlit candle on the outer end of each step, and torn banners on the backdrop.
-		for (int k = 1; k < s; k++) {
-			for (int z : new int[] {pz - 3 - k, pz + 4 + k}) {
-				pieces.add(new Piece(px + f * (2 + k), s - k, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.CANDLE));
+		// An unlit candle on the outer end of each step (for styles without custom step buttresses) and banners on the backdrop.
+		if (style != PortalStyle.INFINITY_STAIR) {
+			for (int k = 1; k < s; k++) {
+				for (int z : new int[] {pz - 3 - k, pz + 4 + k}) {
+					pieces.add(new Piece(px + f * (2 + k), s - k, z, TowerVolume.BIOME_BLOCK, BiomeBlocks.CANDLE));
+				}
 			}
 		}
 		for (int z : new int[] {pz - 1, pz + 2}) {
