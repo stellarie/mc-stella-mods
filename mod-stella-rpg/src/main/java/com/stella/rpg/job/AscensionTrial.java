@@ -8,19 +8,23 @@ import com.stella.rpg.StellaRpg;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
@@ -51,6 +55,7 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.skeleton.AbstractSkeleton;
 import net.minecraft.world.entity.monster.skeleton.WitherSkeleton;
@@ -87,6 +92,10 @@ public final class AscensionTrial {
 	public static final double ENRAGE_DAMAGE_MULTIPLIER = 1.40;
 	public static final double ARENA_LEASH_RANGE = 32.0;
 	public static final double ARENA_LEASH_RANGE_SQR = ARENA_LEASH_RANGE * ARENA_LEASH_RANGE;
+	public static final int RETURN_PORTAL_DURATION_TICKS = 300; // 15 seconds
+	public static final double RETURN_PORTAL_DISTANCE = 5.0;
+	public static final double RETURN_PORTAL_TRIGGER_RADIUS = 1.6;
+	public static final double RETURN_PORTAL_TRIGGER_RADIUS_SQR = RETURN_PORTAL_TRIGGER_RADIUS * RETURN_PORTAL_TRIGGER_RADIUS;
 
 	/** Base HP in vanilla units; RpgScale.apply multiplies by RpgScale.k() on entity load. */
 	public static final double BOSS_BASE_HP = 1200.0;
@@ -263,6 +272,30 @@ public final class AscensionTrial {
 
 	private static final Map<UUID, TrialSession> ACTIVE_TRIALS = new ConcurrentHashMap<>();
 	private static final Map<UUID, BurstTracker> BURST_TRACKERS = new ConcurrentHashMap<>();
+	private static final List<ReturnPortal> ACTIVE_PORTALS = new CopyOnWriteArrayList<>();
+
+	private static final class ReturnPortal {
+		final UUID ownerId;
+		final ServerLevel portalLevel;
+		final Vec3 pos;
+		final Vec3 rightAxis;
+		final ArmorStand label;
+		int remainingTicks;
+		int lastShownSeconds;
+
+		ReturnPortal(
+			final UUID ownerId, final ServerLevel portalLevel, final Vec3 pos,
+			final Vec3 rightAxis, final ArmorStand label, final int durationTicks
+		) {
+			this.ownerId = ownerId;
+			this.portalLevel = portalLevel;
+			this.pos = pos;
+			this.rightAxis = rightAxis;
+			this.label = label;
+			this.remainingTicks = durationTicks;
+			this.lastShownSeconds = (durationTicks + 19) / 20;
+		}
+	}
 
 	private static final class BurstTracker {
 		int windowStartTick = -1000;
@@ -318,7 +351,15 @@ public final class AscensionTrial {
 
 		ServerTickEvents.END_SERVER_TICK.register(AscensionTrial::tickAll);
 		ServerLivingEntityEvents.AFTER_DEATH.register(AscensionTrial::onEntityDeath);
-		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> failTrial(oldPlayer.getUUID(), "You fell during the Promotion Trial. The Twin Wardens withdraw."));
+		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+			TrialSession session = ACTIVE_TRIALS.get(newPlayer.getUUID());
+			if (session != null && hasSurvivingWarden(session)) {
+				session.bossBar.addPlayer(newPlayer);
+				newPlayer.sendSystemMessage(Component.literal(
+					"[ASCENSION] The Twin Wardens still await you! Right-click your Seal of Ascension to open a 15s Return Portal."
+				).withStyle(ChatFormatting.LIGHT_PURPLE));
+			}
+		});
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			ServerPlayer player = handler.getPlayer();
 			if (Jobs.of(player).isTier2() && !Boolean.TRUE.equals(player.getAttached(WARDEN_RELICS_MIGRATED))) {
@@ -330,11 +371,25 @@ public final class AscensionTrial {
 					"[ASCENSION] Tier-2 migration: granted Ironheart Aegis & Starlight Astrolabe and unlocked Tower Warden floors!"
 				).withStyle(ChatFormatting.GOLD));
 			}
+			TrialSession session = ACTIVE_TRIALS.get(player.getUUID());
+			if (session != null && hasSurvivingWarden(session)) {
+				session.bossBar.addPlayer(player);
+			}
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
 			UUID id = handler.getPlayer().getUUID();
-			failTrial(id, null);
 			Tier2Passives.clear(id);
+		});
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			for (TrialSession session : ACTIVE_TRIALS.values()) {
+				cleanup(session);
+			}
+			ACTIVE_TRIALS.clear();
+			for (ReturnPortal portal : ACTIVE_PORTALS) {
+				discardPortal(portal);
+			}
+			ACTIVE_PORTALS.clear();
+			BURST_TRACKERS.clear();
 		});
 		StellaRpg.LOGGER.debug("Registered AscensionTrial, custom Wardens, and {}", BuiltInRegistries.ITEM.getKey(SEAL_OF_ASCENSION));
 	}
@@ -430,6 +485,196 @@ public final class AscensionTrial {
 
 	public static boolean isInTrial(final ServerPlayer player) {
 		return ACTIVE_TRIALS.containsKey(player.getUUID());
+	}
+
+	public static boolean hasActiveTrial(final ServerPlayer player) {
+		TrialSession session = ACTIVE_TRIALS.get(player.getUUID());
+		return session != null && hasSurvivingWarden(session);
+	}
+
+	private static boolean hasSurvivingWarden(final TrialSession session) {
+		boolean aAlive = session.aurelius != null && session.aurelius.isAlive() && !session.aurelius.isRemoved();
+		boolean vAlive = session.vespera != null && session.vespera.isAlive() && !session.vespera.isRemoved();
+		return aAlive || vAlive;
+	}
+
+	/**
+	 * Opens a 15-second Return Portal 5 blocks in front of the challenger that teleports
+	 * any player who walks through it back to the live Twin Wardens arena.
+	 */
+	public static boolean openReturnPortal(final ServerPlayer player) {
+		TrialSession session = ACTIVE_TRIALS.get(player.getUUID());
+		if (session == null || !hasSurvivingWarden(session)) {
+			return false;
+		}
+		if (!(player.level() instanceof ServerLevel portalLevel)) {
+			return false;
+		}
+		Vec3 look = player.getLookAngle();
+		double fx = look.x;
+		double fz = look.z;
+		double horiz = Math.hypot(fx, fz);
+		if (horiz < 0.001) {
+			fx = 1.0;
+			fz = 0.0;
+		} else {
+			fx /= horiz;
+			fz /= horiz;
+		}
+		Vec3 rawPos = player.position().add(fx * RETURN_PORTAL_DISTANCE, 0.0, fz * RETURN_PORTAL_DISTANCE);
+		Vec3 portalPos = findSafeStandingPos(portalLevel, rawPos.x, rawPos.y, rawPos.z);
+		Vec3 rightAxis = new Vec3(-fz, 0.0, fx);
+
+		ArmorStand label = EntityTypes.ARMOR_STAND.create(portalLevel, EntitySpawnReason.TRIGGERED);
+		if (label != null) {
+			label.setPos(portalPos.x, portalPos.y + 2.35, portalPos.z);
+			label.setInvisible(true);
+			label.setNoGravity(true);
+
+			label.setSilent(true);
+			label.setCustomName(Component.literal("Ascension Portal - 15s")
+				.withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD));
+			label.setCustomNameVisible(true);
+			portalLevel.addFreshEntity(label);
+		}
+
+		ReturnPortal portal = new ReturnPortal(
+			player.getUUID(), portalLevel, portalPos, rightAxis, label, RETURN_PORTAL_DURATION_TICKS
+		);
+		ACTIVE_PORTALS.add(portal);
+
+		portalLevel.playSound(null, BlockPos.containing(portalPos), SoundEvents.END_PORTAL_SPAWN, SoundSource.PLAYERS, 0.85F, 1.25F);
+		portalLevel.sendParticles(ParticleTypes.REVERSE_PORTAL, portalPos.x, portalPos.y + 1.2, portalPos.z, 40, 0.7, 1.0, 0.7, 0.12);
+		portalLevel.sendParticles(ParticleTypes.END_ROD, portalPos.x, portalPos.y + 1.2, portalPos.z, 24, 0.6, 0.9, 0.6, 0.06);
+		player.sendSystemMessage(Component.literal(
+			"[ASCENSION] Return Portal opened for 15s! Step through to rejoin the Twin Wardens fight."
+		).withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD));
+		return true;
+	}
+
+	private static Vec3 findSafeStandingPos(final ServerLevel level, final double x, final double baseY, final double z) {
+		int bx = (int) Math.floor(x);
+		int bz = (int) Math.floor(z);
+		int startY = (int) Math.floor(baseY);
+		for (int dy = 0; dy <= 4; dy++) {
+			if (isStandable(level, bx, startY + dy, bz)) {
+				return new Vec3(x, startY + dy, z);
+			}
+			if (dy > 0 && isStandable(level, bx, startY - dy, bz)) {
+				return new Vec3(x, startY - dy, z);
+			}
+		}
+		return new Vec3(x, baseY, z);
+	}
+
+	private static boolean isStandable(final ServerLevel level, final int x, final int y, final int z) {
+		BlockPos feet = new BlockPos(x, y, z);
+		BlockPos head = feet.above();
+		BlockPos below = feet.below();
+		return level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+			&& level.getBlockState(head).getCollisionShape(level, head).isEmpty()
+			&& !level.getBlockState(below).getCollisionShape(level, below).isEmpty();
+	}
+
+	private static void discardPortal(final ReturnPortal portal) {
+		if (portal.label != null && !portal.label.isRemoved()) {
+			portal.label.discard();
+		}
+	}
+
+	private static void tickPortals() {
+		if (ACTIVE_PORTALS.isEmpty()) {
+			return;
+		}
+		for (ReturnPortal portal : ACTIVE_PORTALS) {
+			TrialSession session = ACTIVE_TRIALS.get(portal.ownerId);
+			portal.remainingTicks--;
+			if (portal.remainingTicks <= 0 || session == null || !hasSurvivingWarden(session)) {
+				discardPortal(portal);
+				ACTIVE_PORTALS.remove(portal);
+				continue;
+			}
+
+			int secs = (portal.remainingTicks + 19) / 20;
+			if (secs != portal.lastShownSeconds) {
+				portal.lastShownSeconds = secs;
+				if (portal.label != null && !portal.label.isRemoved()) {
+					portal.label.setCustomName(Component.literal("Ascension Portal - " + secs + "s")
+						.withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD));
+				}
+			}
+
+			if (portal.remainingTicks % 2 == 0) {
+				emitReturnPortalParticles(portal);
+			}
+
+			Vec3 portalCenter = portal.pos.add(0.0, 1.0, 0.0);
+			for (ServerPlayer p : portal.portalLevel.players()) {
+				if (!p.isAlive() || p.isSpectator()) {
+					continue;
+				}
+				if (p.position().add(0.0, 0.9, 0.0).distanceToSqr(portalCenter) <= RETURN_PORTAL_TRIGGER_RADIUS_SQR) {
+					teleportToArena(p, session, portal);
+				}
+			}
+		}
+	}
+
+	private static void emitReturnPortalParticles(final ReturnPortal portal) {
+		double centerX = portal.pos.x;
+		double centerY = portal.pos.y + 1.25;
+		double centerZ = portal.pos.z;
+		double radius = 1.15;
+		double phase = portal.remainingTicks * 0.22;
+		int points = 12;
+		for (int i = 0; i < points; i++) {
+			double angle = phase + (i * Math.PI * 2.0) / points;
+			double cos = Math.cos(angle) * radius;
+			double sin = Math.sin(angle) * radius;
+			double px = centerX + portal.rightAxis.x * cos;
+			double py = centerY + sin;
+			double pz = centerZ + portal.rightAxis.z * cos;
+			portal.portalLevel.sendParticles(
+				(i % 2 == 0) ? ParticleTypes.REVERSE_PORTAL : ParticleTypes.PORTAL,
+				px, py, pz, 1, 0.04, 0.04, 0.04, 0.02
+			);
+			if (i % 3 == 0) {
+				portal.portalLevel.sendParticles(ParticleTypes.END_ROD, px, py, pz, 1, 0.02, 0.02, 0.02, 0.0);
+			}
+			if (i % 4 == 0) {
+				portal.portalLevel.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, px, py, pz, 1, 0.03, 0.03, 0.03, 0.01);
+			}
+		}
+	}
+
+	private static void teleportToArena(
+		final ServerPlayer player, final TrialSession session, final ReturnPortal portal
+	) {
+		Vec3 bossPos = session.anchor;
+		if (session.aurelius != null && session.aurelius.isAlive() && !session.aurelius.isRemoved()) {
+			bossPos = session.aurelius.position();
+		} else if (session.vespera != null && session.vespera.isAlive() && !session.vespera.isRemoved()) {
+			bossPos = session.vespera.position();
+		}
+		Vec3 offset = session.anchor.subtract(bossPos);
+		double len = Math.hypot(offset.x, offset.z);
+		Vec3 rawDest;
+		if (len > 0.5) {
+			rawDest = bossPos.add(offset.x / len * 6.0, 0.0, offset.z / len * 6.0);
+		} else {
+			rawDest = session.anchor.add(5.0, 0.0, 0.0);
+		}
+		Vec3 dest = findSafeStandingPos(session.level, rawDest.x, Math.max(session.anchor.y, bossPos.y), rawDest.z);
+
+		portal.portalLevel.playSound(null, player.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.0F, 1.0F);
+		portal.portalLevel.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY(0.5), player.getZ(), 28, 0.5, 0.8, 0.5, 0.2);
+
+		player.teleportTo(session.level, dest.x, dest.y, dest.z, Set.of(), player.getYRot(), player.getXRot(), true);
+		session.bossBar.addPlayer(player);
+
+		session.level.playSound(null, BlockPos.containing(dest), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.0F, 1.1F);
+		session.level.sendParticles(ParticleTypes.PORTAL, dest.x, dest.y + 1.0, dest.z, 32, 0.5, 0.8, 0.5, 0.2);
+		session.level.sendParticles(ParticleTypes.END_ROD, dest.x, dest.y + 1.0, dest.z, 16, 0.4, 0.7, 0.4, 0.05);
 	}
 
 	/**
@@ -644,6 +889,7 @@ public final class AscensionTrial {
 				}
 			}
 		}
+		tickPortals();
 		if (ACTIVE_TRIALS.isEmpty()) {
 			return;
 		}
@@ -651,18 +897,6 @@ public final class AscensionTrial {
 		while (it.hasNext()) {
 			TrialSession session = it.next().getValue();
 			ServerPlayer player = server.getPlayerList().getPlayer(session.playerId);
-			if (player == null || !player.isAlive() || player.level() != session.level) {
-				cleanup(session);
-				it.remove();
-				continue;
-			}
-			if (player.position().distanceToSqr(session.anchor) > ARENA_LEASH_RANGE_SQR) {
-				player.sendSystemMessage(Component.literal("[ASCENSION] You left the 32-block trial arena! The Twin Wardens withdraw.")
-					.withStyle(ChatFormatting.RED));
-				cleanup(session);
-				it.remove();
-				continue;
-			}
 
 			boolean aAlive = session.aurelius.isAlive() && !session.aurelius.isRemoved();
 			boolean vAlive = session.vespera.isAlive() && !session.vespera.isRemoved();
@@ -670,7 +904,9 @@ public final class AscensionTrial {
 				boolean practice = session.practice;
 				cleanup(session);
 				it.remove();
-				completeVictory(player, practice);
+				if (player != null) {
+					completeVictory(player, practice);
+				}
 				continue;
 			}
 
@@ -686,21 +922,51 @@ public final class AscensionTrial {
 				emitTwinBondTether(session);
 			}
 
+			ServerPlayer activeTarget = findArenaTarget(session, player);
 			if (aAlive) {
-				session.aurelius.setTarget(player);
+				if (activeTarget != null) {
+					session.aurelius.setTarget(activeTarget);
+				}
 				if (session.ticks % 3 == 0) {
 					emitAureliusAura(session);
 				}
-				tickAureliusAbilities(session, player);
+				if (activeTarget != null) {
+					tickAureliusAbilities(session, activeTarget);
+				}
 			}
 			if (vAlive) {
-				session.vespera.setTarget(player);
+				if (activeTarget != null) {
+					session.vespera.setTarget(activeTarget);
+				}
 				if (session.ticks % 3 == 0) {
 					emitVesperaAura(session);
 				}
-				tickVesperaAbilities(session, player);
+				if (activeTarget != null) {
+					tickVesperaAbilities(session, activeTarget);
+				}
 			}
 		}
+	}
+
+	private static ServerPlayer findArenaTarget(final TrialSession session, final ServerPlayer challenger) {
+		if (challenger != null && challenger.isAlive() && !challenger.isSpectator()
+			&& challenger.level() == session.level
+			&& challenger.position().distanceToSqr(session.anchor) <= ARENA_LEASH_RANGE_SQR) {
+			return challenger;
+		}
+		ServerPlayer nearest = null;
+		double bestDist = ARENA_LEASH_RANGE_SQR;
+		for (ServerPlayer candidate : session.level.players()) {
+			if (!candidate.isAlive() || candidate.isSpectator()) {
+				continue;
+			}
+			double d = candidate.position().distanceToSqr(session.anchor);
+			if (d <= bestDist) {
+				bestDist = d;
+				nearest = candidate;
+			}
+		}
+		return nearest;
 	}
 
 	private static void emitArenaBoundary(final TrialSession session) {

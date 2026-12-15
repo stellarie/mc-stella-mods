@@ -12,10 +12,11 @@ import net.minecraft.world.level.Level;
 
 /**
  * Seal of Ascension: usable at Lv. 45+ by a Tier-1 class to summon the Twin Wardens of Ascension.
- * Reusable on failure with a 60-second cooldown; consumed upon victory.
+ * Not consumed until victory; right-clicking while the trial is active opens a 15-second Return Portal.
  */
 public final class SealOfAscensionItem extends Item {
 	public static final int COOLDOWN_TICKS = 1200; // 60 seconds
+	public static final int PORTAL_COOLDOWN_TICKS = 60; // 3 seconds
 
 	public SealOfAscensionItem(final Properties properties) {
 		super(properties);
@@ -49,10 +50,17 @@ public final class SealOfAscensionItem extends Item {
 			).withStyle(ChatFormatting.RED));
 			return InteractionResult.FAIL;
 		}
+		if (AscensionTrial.hasActiveTrial(serverPlayer)) {
+			if (!AscensionTrial.openReturnPortal(serverPlayer)) {
+				return InteractionResult.FAIL;
+			}
+			serverPlayer.getCooldowns().addCooldown(stack, PORTAL_COOLDOWN_TICKS);
+			return InteractionResult.SUCCESS;
+		}
 		if (!AscensionTrial.start(serverPlayer)) {
 			return InteractionResult.FAIL;
 		}
-		serverPlayer.getCooldowns().addCooldown(stack, COOLDOWN_TICKS);
+		serverPlayer.getCooldowns().addCooldown(stack, PORTAL_COOLDOWN_TICKS);
 		return InteractionResult.SUCCESS;
 	}
 }
