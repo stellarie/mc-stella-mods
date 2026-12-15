@@ -1,12 +1,6 @@
 {
-  "model": {
-    "type": "minecraft:model",
-    "model": "mod-stella-spells:item/war_cry_scroll",
-    "tints": [
-      {
-        "type": "minecraft:constant",
-        "value": 16851253
-      }
-    ]
-  }
+	"model": {
+		"type": "minecraft:model",
+		"model": "mod-stella-spells:item/war_cry_scroll"
+	}
 }

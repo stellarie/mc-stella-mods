@@ -1,12 +1,6 @@
 {
 	"model": {
 		"type": "minecraft:model",
-		"model": "mod-stella-spells:item/prayer_of_mending_scroll",
-		"tints": [
-			{
-				"type": "minecraft:constant",
-				"value": 16420267
-			}
-		]
+		"model": "mod-stella-spells:item/prayer_of_mending_scroll"
 	}
 }

@@ -1,12 +1,6 @@
 {
 	"model": {
 		"type": "minecraft:model",
-		"model": "mod-stella-spells:item/soul_vulcan_scroll",
-		"tints": [
-			{
-				"type": "minecraft:constant",
-				"value": 3786454
-			}
-		]
+		"model": "mod-stella-spells:item/soul_vulcan_scroll"
 	}
 }

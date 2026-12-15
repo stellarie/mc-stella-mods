@@ -1,12 +1,6 @@
 {
 	"model": {
 		"type": "minecraft:model",
-		"model": "mod-stella-spells:item/vultures_eye_scroll",
-		"tints": [
-			{
-				"type": "minecraft:constant",
-				"value": 10385966
-			}
-		]
+		"model": "mod-stella-spells:item/vultures_eye_scroll"
 	}
 }
