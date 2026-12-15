@@ -37,6 +37,7 @@ public final class StellaTower implements ModInitializer {
 		TowerGhosts.register();
 		GhostSquads.register();
 		MerchantItems.register();
+		TowerMerchantEffects.register();
 		TowerMerchants.register();
 		TowerPhantoms.register();
 		TowerRunes.register();

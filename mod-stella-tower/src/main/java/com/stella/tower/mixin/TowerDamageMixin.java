@@ -1,5 +1,6 @@
 package com.stella.tower.mixin;
 
+import com.stella.tower.TowerMerchantEffects;
 import com.stella.tower.TowerMobs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -19,6 +20,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public abstract class TowerDamageMixin {
 	@ModifyVariable(method = "hurtServer", at = @At("HEAD"), argsOnly = true)
 	private float stellaTower$scale(final float amount, final ServerLevel level, final DamageSource source) {
-		return TowerMobs.scaleDamage((LivingEntity) (Object) this, source, amount);
+		LivingEntity self = (LivingEntity) (Object) this;
+		float scaled = TowerMobs.scaleDamage(self, source, amount);
+		return TowerMerchantEffects.scaleDamage(self, source, scaled);
 	}
 }

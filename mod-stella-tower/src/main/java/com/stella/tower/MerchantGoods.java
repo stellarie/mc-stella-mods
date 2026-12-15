@@ -22,8 +22,8 @@ import org.jspecify.annotations.Nullable;
  * emeralds, the item shown on the shelf, and what the buyer is handed.
  */
 public final class MerchantGoods {
-	public static final int MIN_OFFERS = 5;
-	public static final int MAX_OFFERS = 6;
+	public static final int MIN_OFFERS = 7;
+	public static final int MAX_OFFERS = 9;
 	/** The floors above a player's best that a bought Floor Key may open, at most. */
 	public static final int KEY_REACH = 5;
 	public static final int PHANTOM_ARROWS = 32;
@@ -55,11 +55,50 @@ public final class MerchantGoods {
 	public static final Good TOWER_RUNE = register(new Good(StellaTower.id("tower_rune"), 64, () -> new ItemStack(TowerItems.RUNE),
 		sale -> TowerRunes.rune(TowerElement.values()[sale.random().nextInt(TowerElement.values().length)], TowerMerchants.bestFloor(sale.buyer())),
 		() -> true));
+	/** An overleveled rune of a random element, five to fifteen floors above the buyer's best. */
+	public static final Good ANY_FLOOR_RUNE_OVERLEVEL = register(new Good(StellaTower.id("any_floor_rune_overlevel"), 160,
+		() -> new ItemStack(TowerItems.RUNE),
+		sale -> TowerRunes.rune(TowerElement.values()[sale.random().nextInt(TowerElement.values().length)],
+			TowerMerchants.bestFloor(sale.buyer()) + 5 + sale.random().nextInt(11)),
+		() -> true));
+	/** A surge rune of a random element, ten to twenty floors above the buyer's best. */
+	public static final Good ANY_FLOOR_RUNE_SURGE = register(new Good(StellaTower.id("any_floor_rune_surge"), 256,
+		() -> new ItemStack(TowerItems.RUNE),
+		sale -> TowerRunes.rune(TowerElement.values()[sale.random().nextInt(TowerElement.values().length)],
+			TowerMerchants.bestFloor(sale.buyer()) + 10 + sale.random().nextInt(11)),
+		() -> true));
 	/** A key to a floor from one to {@value #KEY_REACH} above the buyer's best. */
 	public static final Good FLOOR_KEY = register(new Good(StellaTower.id("floor_key"), 48, () -> new ItemStack(TowerItems.FLOOR_KEY),
 		sale -> FloorKeyItem.forFloor(TowerMerchants.bestFloor(sale.buyer()) + 1 + sale.random().nextInt(KEY_REACH)), () -> true));
 	public static final Good ECTOPLASM_CHARM = register(Good.fixed(StellaTower.id("ectoplasm_charm"), 128, () -> new ItemStack(MerchantItems.ECTOPLASM_CHARM)));
 	public static final Good TOWER_WHETSTONE = register(Good.fixed(StellaTower.id("tower_whetstone"), 192, () -> new ItemStack(MerchantItems.TOWER_WHETSTONE)));
+	public static final Good ASTRAL_ELIXIR_MENDING = register(Good.fixed(StellaTower.id("astral_elixir_mending"), 24,
+		() -> new ItemStack(MerchantItems.ASTRAL_ELIXIR_MENDING)));
+	public static final Good ASTRAL_ELIXIR_OVERDRIVE = register(Good.fixed(StellaTower.id("astral_elixir_overdrive"), 32,
+		() -> new ItemStack(MerchantItems.ASTRAL_ELIXIR_OVERDRIVE)));
+	public static final Good GAMBLERS_BLADE = register(Good.fixed(StellaTower.id("gamblers_blade"), 256,
+		() -> new ItemStack(MerchantItems.GAMBLERS_BLADE)));
+	public static final Good BLINK_DAGGER = register(Good.fixed(StellaTower.id("blink_dagger"), 224,
+		() -> new ItemStack(MerchantItems.BLINK_DAGGER)));
+	public static final Good GRAVITY_HAMMER = register(Good.fixed(StellaTower.id("gravity_hammer"), 320,
+		() -> new ItemStack(MerchantItems.GRAVITY_HAMMER)));
+	public static final Good ASTRAL_GRIMOIRE_FOCUS = register(Good.fixed(StellaTower.id("astral_grimoire_focus"), 256,
+		() -> new ItemStack(MerchantItems.ASTRAL_GRIMOIRE_FOCUS)));
+	public static final Good VAMPIRIC_CHALICE = register(Good.fixed(StellaTower.id("vampiric_chalice"), 240,
+		() -> new ItemStack(MerchantItems.VAMPIRIC_CHALICE)));
+	public static final Good PHANTOM_CLOAK_CLASP = register(Good.fixed(StellaTower.id("phantom_cloak_clasp"), 224,
+		() -> new ItemStack(MerchantItems.PHANTOM_CLOAK_CLASP)));
+	public static final Good GLASS_CANNON_PRISM = register(Good.fixed(StellaTower.id("glass_cannon_prism"), 288,
+		() -> new ItemStack(MerchantItems.GLASS_CANNON_PRISM)));
+	public static final Good MERCHANTS_LUCKY_COIN = register(Good.fixed(StellaTower.id("merchants_lucky_coin"), 160,
+		() -> new ItemStack(MerchantItems.MERCHANTS_LUCKY_COIN)));
+	/** Optional cross-mod treasures: only stocked when their providing mod is present. */
+	public static final Identifier RETURN_SCROLL_ID = Identifier.fromNamespaceAndPath("mod-stella-spells", "return_scroll");
+	public static final Good RETURN_SCROLL = register(ofItem(StellaTower.id("return_scroll"), RETURN_SCROLL_ID, 16));
+	public static final Identifier REFINE_CATALYST_ID = Identifier.fromNamespaceAndPath("mod-stella-equips-enchants", "refine_catalyst");
+	public static final Good REFINE_CATALYST = register(ofItem(StellaTower.id("refine_catalyst"), REFINE_CATALYST_ID, 96));
+	public static final Identifier TOME_OF_KNOWLEDGE_ID = Identifier.fromNamespaceAndPath("mod-stella-spells", "tome_of_knowledge");
+	public static final Good TOME_OF_KNOWLEDGE = register(ofItem(StellaTower.id("tome_of_knowledge"), TOME_OF_KNOWLEDGE_ID, 160));
 	/** Utility goods guaranteed to have at least one slot in every merchant roll. */
 	public static final List<Good> UTILITY_GOODS = List.of(TOWER_WHETSTONE, FLOOR_KEY, TOWER_RUNE);
 	/** The mobs mod's block, by id: a merchant offers it only where that mod is present. */
