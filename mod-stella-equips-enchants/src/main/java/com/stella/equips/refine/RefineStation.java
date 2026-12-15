@@ -95,6 +95,11 @@ public final class RefineStation {
 			return refuse(player, Result.CAPPED, Component.literal("This piece is already +" + Refine.MAX_LEVEL));
 		}
 		int next = level + 1;
+		Slot rightSlot = menu.getSlot(AnvilMenu.ADDITIONAL_SLOT);
+		ItemStack right = rightSlot.getItem();
+		if (Refine.canSameItemRefine(piece, right)) {
+			return refineSameItem(player, menu, slot, piece, rightSlot, right, next);
+		}
 		int cost = Refine.cost(level);
 		if (count(player.getInventory(), piece) < cost) {
 			return refuse(player, Result.SHORT_OF_MATERIAL, Component.literal("Refining to +" + next + " takes " + cost + " ")
@@ -137,6 +142,75 @@ public final class RefineStation {
 			player.getUUID(), BuiltInRegistries.ITEM.getKey(piece.getItem()), next, chance, success);
 		recorder.attempted(player, next, success);
 		return success ? Result.SUCCESS : Result.FAILURE;
+	}
+
+	private static Result refineSameItem(
+		final ServerPlayer player, final AnvilMenu menu, final Slot leftSlot, final ItemStack left,
+		final Slot rightSlot, final ItemStack right, final int next
+	) {
+		int chance = Refine.sameItemChancePercent(left, right);
+		boolean success = roller.succeeds(player, player.getRandom(), chance);
+		Component leftName = left.getHoverName().copy();
+		if (success) {
+			right.shrink(1);
+			rightSlot.setChanged();
+			Refine.setLevel(left, next);
+			left.setDamageValue(0);
+			leftSlot.setChanged();
+			player.level().playSound(null, player.blockPosition(), SoundEvents.ANVIL_USE, SoundSource.PLAYERS, 0.8F, 1.2F);
+			if (next >= Refine.MAX_LEVEL) {
+				player.level().playSound(null, player.blockPosition(), SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 0.9F, 1.1F);
+				if (player.level() instanceof ServerLevel serverLevel) {
+					serverLevel.sendParticles(ParticleTypes.END_ROD, player.getX(), player.getY(0.6), player.getZ(), 24, 0.6, 0.7, 0.6, 0.08);
+					serverLevel.sendParticles(ParticleTypes.WAX_ON, player.getX(), player.getY(0.5), player.getZ(), 20, 0.55, 0.6, 0.55, 0.1);
+				}
+				player.sendSystemMessage(Component.literal("[*] Masterwork Forged! Your ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+					.append(left.getHoverName().copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+					.append(Component.literal(" reached +" + next + "!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)), false);
+			} else {
+				player.sendSystemMessage(Component.literal("Success! ").withStyle(ChatFormatting.GREEN).append(left.getHoverName())
+					.append(" is now +" + next), true);
+			}
+		} else {
+			boolean leftBroke = applyHalfMaxDurabilityDamage(leftSlot, left);
+			boolean rightBroke = applyHalfMaxDurabilityDamage(rightSlot, right);
+			player.level().playSound(null, player.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 0.6F, 0.8F);
+			if (leftBroke || rightBroke) {
+				player.level().playSound(null, player.blockPosition(), SoundEvents.ITEM_BREAK.value(), SoundSource.PLAYERS, 0.8F, 1.0F);
+			}
+			Component msg;
+			if (leftBroke && rightBroke) {
+				msg = Component.literal("The refine failed: both items broke!").withStyle(ChatFormatting.RED);
+			} else if (leftBroke) {
+				msg = Component.literal("The refine failed: ").withStyle(ChatFormatting.RED).append(leftName)
+					.append(" broke! Second item lost 50% durability.");
+			} else if (rightBroke) {
+				msg = Component.literal("The refine failed: ").withStyle(ChatFormatting.RED).append(leftName)
+					.append(" lost 50% durability, second item broke!");
+			} else {
+				msg = Component.literal("The refine failed: both items lost 50% durability.").withStyle(ChatFormatting.RED);
+			}
+			player.sendSystemMessage(msg, true);
+		}
+		menu.broadcastChanges();
+		StellaEquips.LOGGER.info("[BEHAVIOR] test=refineSameItem ATTEMPT player={} item={} next={} chance={} success={}",
+			player.getUUID(), BuiltInRegistries.ITEM.getKey(left.getItem()), next, chance, success);
+		recorder.attempted(player, next, success);
+		return success ? Result.SUCCESS : Result.FAILURE;
+	}
+
+	private static boolean applyHalfMaxDurabilityDamage(final Slot slot, final ItemStack stack) {
+		int maxDamage = stack.getMaxDamage();
+		int penalty = Math.max(1, maxDamage / 2);
+		int newDamage = stack.getDamageValue() + penalty;
+		if (newDamage >= maxDamage) {
+			slot.set(ItemStack.EMPTY);
+			slot.setChanged();
+			return true;
+		}
+		stack.setDamageValue(newDamage);
+		slot.setChanged();
+		return false;
 	}
 
 	private static Result refuse(final ServerPlayer player, final Result reason, final Component message) {

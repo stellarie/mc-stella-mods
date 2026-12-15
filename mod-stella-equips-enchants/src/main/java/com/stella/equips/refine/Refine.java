@@ -145,6 +145,24 @@ public final class Refine {
 		return !stack.isEmpty() && stack.isDamageableItem() && (isWeapon(stack) || isArmor(stack) || isShield(stack));
 	}
 
+	/** Whether two stacks can perform same-equipment refinement: both refineable, exact same Item, left below max level. */
+	public static boolean canSameItemRefine(final ItemStack left, final ItemStack right) {
+		return canRefine(left) && canRefine(right) && left.is(right.getItem()) && level(left) < MAX_LEVEL;
+	}
+
+	/** Boosted success chance (0.0 to 1.0) for same-equipment refinement: 2x base chance + 2% per combined refine level. */
+	public static double sameItemChanceFraction(final ItemStack left, final ItemStack right) {
+		int leftLevel = level(left);
+		int next = Math.min(MAX_LEVEL, leftLevel + 1);
+		double baseChance = grade(left).chanceTo(next) / 100.0;
+		return Math.min(1.0, baseChance * 2.0 + 0.02 * (leftLevel + level(right)));
+	}
+
+	/** Boosted success chance in whole percent (0 to 100) for same-equipment refinement. */
+	public static int sameItemChancePercent(final ItemStack left, final ItemStack right) {
+		return (int) Math.round(sameItemChanceFraction(left, right) * 100.0);
+	}
+
 	public static int level(final ItemStack stack) {
 		CustomData data = stack.get(DataComponents.CUSTOM_DATA);
 		return data == null ? 0 : data.copyTag().getIntOr(LEVEL_KEY, 0);

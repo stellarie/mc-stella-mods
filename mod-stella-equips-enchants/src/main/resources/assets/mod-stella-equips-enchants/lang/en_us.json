@@ -173,6 +173,7 @@
   "screen.mod-stella-equips-enchants.refine.capped": "Fully refined",
   "screen.mod-stella-equips-enchants.refine.next": "Next: +%s at %s%%",
   "screen.mod-stella-equips-enchants.refine.cost": "Cost: %s %s (have %s)",
+  "screen.mod-stella-equips-enchants.refine.same_item": "Cost: 2nd gear (boosted)",
   "screen.mod-stella-equips-enchants.refine.button": "Refine",
   "tooltip.mod-stella-equips-enchants.compare.hint": "Hold Shift to compare",
   "tooltip.mod-stella-equips-enchants.compare.header": "Against equipped:",
