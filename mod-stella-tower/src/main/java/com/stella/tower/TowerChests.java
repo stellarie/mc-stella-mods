@@ -3,6 +3,8 @@ package com.stella.tower;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -69,6 +71,18 @@ public final class TowerChests {
 	public static final Identifier RETURN_SCROLL_ID = Identifier.fromNamespaceAndPath(SPELLS_NAMESPACE, "return_scroll");
 	/** The spells mod's tag of its spellbooks; a scroll is named after its book, plus {@code _scroll}. */
 	public static final TagKey<Item> SPELLBOOKS = TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(SPELLS_NAMESPACE, "spellbooks"));
+	/** Optional ObjectShare bridge supplying Tier-2 spell/skill book items. */
+	public static final String TIER2_BOOKS_SHARE_KEY = "mod-stella-spells:tier2_books";
+	/** Minimum tower floor for Tier-2 spell/skill book drops in chests and boss drops. */
+	public static final int TIER2_BOOK_MIN_FLOOR = 20;
+	/** Minimum tower floor for Tier-2 spell/skill book drops from Tower Wardens. */
+	public static final int TIER2_BOOK_WARDEN_MIN_FLOOR = 25;
+	/** Chance for a regular Floor 20+ tower chest to contain a random Tier-2 book. */
+	public static final double TIER2_BOOK_CHEST_CHANCE = 0.25;
+	/** Chance for a Floor 20/30/40+ boss chest to contain a random Tier-2 book. */
+	public static final double TIER2_BOOK_BOSS_CHEST_CHANCE = 0.65;
+	/** Chance for a Floor 20+ boss or Floor 25+ Tower Warden to drop a random Tier-2 book on death. */
+	public static final double TIER2_BOOK_BOSS_DROP_CHANCE = 0.35;
 
 	/** What a roll can find, and the weight out of {@link #TOTAL_WEIGHT} it does so with. */
 	public enum Category {
@@ -164,6 +178,38 @@ public final class TowerChests {
 		spellItems = items == null ? REGISTRY : items;
 	}
 
+	/**
+	 * Rolls one random Tier-2 spell/skill book from the optional {@code mod-stella-spells:tier2_books}
+	 * ObjectShare bridge, or returns {@link ItemStack#EMPTY} if the bridge is absent, empty, or the roll fails.
+	 */
+	public static ItemStack rollTier2Book(final RandomSource random, final double chance) {
+		if (chance <= 0.0 || random.nextDouble() >= chance) {
+			return ItemStack.EMPTY;
+		}
+		Object raw = FabricLoader.getInstance().getObjectShare().get(TIER2_BOOKS_SHARE_KEY);
+		if (!(raw instanceof Supplier<?> supplier)) {
+			return ItemStack.EMPTY;
+		}
+		try {
+			Object result = supplier.get();
+			if (!(result instanceof List<?> list) || list.isEmpty()) {
+				return ItemStack.EMPTY;
+			}
+			List<Item> books = new ArrayList<>();
+			for (Object entry : list) {
+				if (entry instanceof Item item) {
+					books.add(item);
+				}
+			}
+			if (books.isEmpty()) {
+				return ItemStack.EMPTY;
+			}
+			return new ItemStack(books.get(random.nextInt(books.size())));
+		} catch (RuntimeException | LinkageError ignored) {
+			return ItemStack.EMPTY;
+		}
+	}
+
 	/** The enchanting power of a chest's gear and books on a floor: {@link #ENCHANT_MIN} on floor 1, rising in even steps to {@link #ENCHANT_MAX} at floor {@link #ENCHANT_MAX_FLOOR}, and no more after. */
 	public static int enchantLevel(final int floor) {
 		int step = Math.max(0, Math.min(floor, ENCHANT_MAX_FLOOR) - 1);
@@ -228,6 +274,13 @@ public final class TowerChests {
 			ItemStack stack = roll(level, floor, random).stack();
 			if (!stack.isEmpty()) {
 				loot.add(stack);
+			}
+		}
+		if (floor >= TIER2_BOOK_MIN_FLOOR) {
+			double bookChance = guaranteed && TowerElites.keepsBoss(floor) ? TIER2_BOOK_BOSS_CHEST_CHANCE : TIER2_BOOK_CHEST_CHANCE;
+			ItemStack tier2Book = rollTier2Book(random, bookChance);
+			if (!tier2Book.isEmpty()) {
+				loot.add(tier2Book);
 			}
 		}
 		List<Integer> free = new ArrayList<>();

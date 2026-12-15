@@ -55,6 +55,12 @@ public final class TowerRewards {
 		addStacks(drops, net.minecraft.world.item.Items.DIAMOND, diamonds);
 		TowerElement element = TowerElement.values()[random.nextInt(TowerElement.values().length)];
 		drops.add(TowerRunes.rune(element, runeFloor));
+		if (runeFloor >= TowerChests.TIER2_BOOK_MIN_FLOOR) {
+			ItemStack tier2Book = TowerChests.rollTier2Book(random, TowerChests.TIER2_BOOK_BOSS_DROP_CHANCE);
+			if (!tier2Book.isEmpty()) {
+				drops.add(tier2Book);
+			}
+		}
 		return drops;
 	}
 
