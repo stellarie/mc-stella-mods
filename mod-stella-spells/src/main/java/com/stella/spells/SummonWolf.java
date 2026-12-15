@@ -64,10 +64,12 @@ public final class SummonWolf {
 	public static final int MAX_WOLVES_AWAKENED = 6;
 	public static final int PACK_ALPHA_THRESHOLD = 4;
 	public static final int WOLF_ARMOR_COLOR = 0x1B254B;
-	/** Awakened wolf grants +35% HP and movement speed. */
+	/** Awakened wolf grants +35% HP and movement speed, and +25% scale. */
 	public static final double AWAKENED_BONUS_FACTOR = 1.35;
+	public static final double AWAKENED_SCALE_BONUS = 0.25;
 	public static final String AWAKENED_TAG = Spellbooks.MOD_ID + ".summoned_wolf_awakened";
 	public static final Identifier AWAKENED_SPEED_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summoned_wolf_awakened_speed");
+	public static final Identifier AWAKENED_SCALE_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summoned_wolf_awakened_scale");
 	public static final Identifier PACK_ALPHA_ATTACK_SPEED_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summoned_wolf_pack_alpha_attack_speed");
 	/** The share of its own maximum health a living wolf recovers when its master casts the spell again. */
 	public static final double RECALL_HEAL_FRACTION = 0.25;
@@ -335,6 +337,18 @@ public final class SummonWolf {
 				}
 			} else {
 				speed.removeModifier(AWAKENED_SPEED_ID);
+			}
+		}
+		AttributeInstance scale = wolf.getAttribute(Attributes.SCALE);
+		if (scale != null) {
+			if (awakened) {
+				if (!scale.hasModifier(AWAKENED_SCALE_ID)) {
+					scale.addTransientModifier(new AttributeModifier(
+						AWAKENED_SCALE_ID, AWAKENED_SCALE_BONUS, AttributeModifier.Operation.ADD_VALUE
+					));
+				}
+			} else {
+				scale.removeModifier(AWAKENED_SCALE_ID);
 			}
 		}
 		AttributeInstance health = wolf.getAttribute(Attributes.MAX_HEALTH);

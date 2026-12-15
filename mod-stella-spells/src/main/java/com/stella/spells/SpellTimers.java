@@ -41,6 +41,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SpellTimers {
 	public static final Identifier GRAVITY_MODIFIER_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "gravity");
+	public static final float NEGATIVE_FIELD_OUTGOING_MULTIPLIER = 1.25F;
+	public static final float NEGATIVE_FIELD_INCOMING_MULTIPLIER = 0.75F;
 
 	record Aura(int endsAt, int nextPulse, double radius, float damage, int burnTicks, CastHits.PendingCredit credit) {
 	}
@@ -78,7 +80,6 @@ public final class SpellTimers {
 			GROUNDED.clear();
 			VEILED.clear();
 		});
-		ServerLivingEntityEvents.ALLOW_DAMAGE.register(SpellTimers::allowDamage);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(SpellTimers::afterDamage);
 	}
 
@@ -294,35 +295,38 @@ public final class SpellTimers {
 		}
 	}
 
-	private static boolean allowDamage(final LivingEntity victim, final DamageSource source, final float amount) {
-		if (NEGATIVE_FIELDS.isEmpty() || !(victim.level() instanceof ServerLevel level) || !isNonPhysical(source)) {
-			return true;
+	public static float modifyNegativeFieldDamage(final LivingEntity victim, final ServerLevel level,
+		final DamageSource source, final float amount) {
+		if (amount <= 0.0F || NEGATIVE_FIELDS.isEmpty() || !isNonPhysical(source)) {
+			return amount;
 		}
 		Entity attacker = source.getEntity();
-		if (attacker == null) {
-			return true;
-		}
 		long now = level.getServer().getTickCount();
-		boolean attackerIsPlayerOrAlly = attacker instanceof net.minecraft.world.entity.player.Player
-			|| (attacker instanceof LivingEntity living && MoreSpells.isAlly(living));
+		float modified = amount;
+		boolean boosted = false;
+		boolean reduced = false;
 		for (NegativeField zone : NEGATIVE_FIELDS) {
 			if (!zone.dimension().equals(level.dimension()) || now >= zone.expiresAtTick()) {
 				continue;
 			}
-			if (victim.position().distanceToSqr(zone.center()) > zone.radius() * zone.radius()) {
-				continue;
+			double radiusSqr = zone.radius() * zone.radius();
+			if (!boosted && attacker != null && attacker.getUUID().equals(zone.caster())
+				&& attacker.position().distanceToSqr(zone.center()) <= radiusSqr) {
+				modified *= NEGATIVE_FIELD_OUTGOING_MULTIPLIER;
+				boosted = true;
 			}
-			boolean attackerIsEnemy = zone.casterIsPlayer() ? !attackerIsPlayerOrAlly : attackerIsPlayerOrAlly;
-			if (!attackerIsEnemy) {
-				continue;
+			if (!reduced && victim.getUUID().equals(zone.caster())
+				&& victim.position().distanceToSqr(zone.center()) <= radiusSqr) {
+				modified *= NEGATIVE_FIELD_INCOMING_MULTIPLIER;
+				reduced = true;
+				level.sendParticles(ParticleTypes.ELECTRIC_SPARK, victim.getX(), victim.getY(0.5), victim.getZ(), 5, 0.25, 0.35, 0.25, 0.04);
+				level.sendParticles(ParticleTypes.ENCHANT, victim.getX(), victim.getY(0.5), victim.getZ(), 5, 0.25, 0.35, 0.25, 0.04);
 			}
-			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, victim.getX(), victim.getY(0.5), victim.getZ(), 8, 0.3, 0.4, 0.3, 0.05);
-			level.sendParticles(ParticleTypes.ENCHANT, victim.getX(), victim.getY(0.5), victim.getZ(), 8, 0.3, 0.4, 0.3, 0.05);
-			level.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 0.35F, 1.35F);
-			level.playSound(null, victim.getX(), victim.getY(), victim.getZ(), SoundEvents.SHIELD_BLOCK, SoundSource.PLAYERS, 0.25F, 1.20F);
-			return false;
+			if (boosted && reduced) {
+				break;
+			}
 		}
-		return true;
+		return modified;
 	}
 
 	// The first blow from under the veil breaks it: it strikes double and stops its victim dead.
