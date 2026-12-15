@@ -77,6 +77,8 @@ public final class SummonSkeleton {
 	public static final String[] FRIEND_TAGS = {"mc-stella-villages.patrol", "mod-stella-mobs.friendly_patrol"};
 	/** Thirty seconds of rest between summons. */
 	public static final int COOLDOWN_TICKS = 600;
+	/** Five minutes of active life per summoned skeleton. */
+	public static final int DURATION_TICKS = 6000;
 	/** How far around its master the servant seeks a foe; the screen shows this same reach. */
 	public static final double GUARD_RADIUS = 24.0;
 	/**
@@ -152,6 +154,11 @@ public final class SummonSkeleton {
 		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summon_growth"),
 		builder -> builder.persistent(Growth.CODEC)
 	);
+	/** Persistent remaining lifetime in ticks for a summoned skeleton. */
+	public static final AttachmentType<Integer> REMAINING_TICKS = AttachmentRegistry.create(
+		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summon_skeleton_remaining_ticks"),
+		builder -> builder.persistent(Codec.INT)
+	);
 	public static final Growth FRESH = new Growth(0, 0, List.of());
 	/**
 	 * The servant's live level, under {@code mod-stella-spells:servant-level} as a
@@ -189,6 +196,9 @@ public final class SummonSkeleton {
 					servantGrow(skeleton);
 				}
 				equipArcanistVisuals(skeleton, skeleton.entityTags().contains(AWAKENED_TAG));
+				if (!skeleton.hasAttached(REMAINING_TICKS)) {
+					skeleton.setAttached(REMAINING_TICKS, DURATION_TICKS);
+				}
 				for (EquipmentSlot slot : SkeletonMenu.GEAR) {
 					skeleton.setDropChance(slot, 0.0F);
 				}
@@ -314,6 +324,18 @@ public final class SummonSkeleton {
 		if (!(skeleton.level() instanceof ServerLevel level) || !skeleton.isAlive()) {
 			return;
 		}
+		Integer remaining = skeleton.getAttached(REMAINING_TICKS);
+		int nextRemaining = (remaining == null ? DURATION_TICKS : remaining) - 1;
+		if (nextRemaining <= 0) {
+			SummonInventoryStore.save(skeleton);
+			dismissHorse(skeleton);
+			skeleton.setAttached(PACK, List.of());
+			ownerOf(skeleton).ifPresent(owner -> untrackSkeleton(owner, skeleton.getUUID()));
+			level.sendParticles(ParticleTypes.SOUL, skeleton.getX(), skeleton.getY() + 1.0, skeleton.getZ(), 12, 0.3, 0.4, 0.3, 0.03);
+			skeleton.discard();
+			return;
+		}
+		skeleton.setAttached(REMAINING_TICKS, nextRemaining);
 		int stagger = Math.abs(skeleton.getUUID().hashCode()) % ASTRAL_BOLT_INTERVAL_TICKS;
 		int ticked = skeleton.tickCount + stagger;
 		double scaleFactor = packDamageMultiplier(activeCount);
@@ -416,6 +438,7 @@ public final class SummonSkeleton {
 		}
 		skeleton.addTag(MobSpells.NO_BEHAVIOR_TAG);
 		skeleton.addTag(NO_SPAWN_ROLL_TAG);
+		skeleton.setAttached(REMAINING_TICKS, DURATION_TICKS);
 		if (modifiers.awakened()) {
 			skeleton.addTag(AWAKENED_TAG);
 		}

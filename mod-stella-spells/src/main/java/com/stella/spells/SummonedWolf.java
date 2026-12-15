@@ -214,10 +214,12 @@ public final class SummonedWolf extends Wolf {
 			}
 		}
 
-		// Starfang: every 4th bite deals bonus DEX-scaled damage + Bleed + cyan flare.
+		// Starfang: every 4th bite deals bonus dual ATK+MATK+DEX scaled damage + Bleed + cyan flare.
 		if (++this.biteCount % STARFANG_INTERVAL == 0 && target instanceof LivingEntity living && living.isAlive()) {
+			double atk = master != null ? SummonWolf.casterAtkVanilla(master) : 0.0;
+			double matk = master != null ? SummonWolf.casterMatkVanilla(master) : 0.0;
 			double dex = master != null ? Math.max(0.0, UnbrokenVow.rpgStat(master, "dex")) : 0.0;
-			float starfangBonus = (float) ((2.0 + 0.15 * dex) * packScale);
+			float starfangBonus = (float) ((4.0 + 0.35 * atk + 0.35 * matk + 0.20 * dex) * packScale);
 			if (starfangBonus > 0.0F) {
 				living.hurtServer(level, level.damageSources().mobAttack(this), starfangBonus);
 				totalDealt += starfangBonus;
@@ -243,6 +245,26 @@ public final class SummonedWolf extends Wolf {
 		if (!(this.level() instanceof ServerLevel level) || !this.isAlive()) {
 			return;
 		}
+		// One-time migration: discard any legacy summoned wolf created before the rebalance.
+		if (!this.entityTags().contains(SummonWolf.WOLF_V2_TAG)) {
+			if (this.getOwnerReference() != null) {
+				SummonWolf.untrackWolf(this.getOwnerReference().getUUID(), this.getUUID());
+			}
+			this.discard();
+			return;
+		}
+		// 5-minute lifetime countdown.
+		Integer remaining = this.getAttached(SummonWolf.REMAINING_TICKS);
+		int nextRemaining = (remaining == null ? SummonWolf.DURATION_TICKS : remaining) - 1;
+		if (nextRemaining <= 0) {
+			level.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + 0.5, this.getZ(), 12, 0.3, 0.3, 0.3, 0.04);
+			if (this.getOwnerReference() != null) {
+				SummonWolf.untrackWolf(this.getOwnerReference().getUUID(), this.getUUID());
+			}
+			this.discard();
+			return;
+		}
+		this.setAttached(SummonWolf.REMAINING_TICKS, nextRemaining);
 		if (level.getServer().getTickCount() % AURA_INTERVAL_TICKS == 0) {
 			pulse(level);
 		}
