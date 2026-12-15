@@ -3,7 +3,12 @@ package com.stella.spells;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -52,7 +57,25 @@ public final class SpellCasting {
 	static final int RIFTWALK_MAX_DROP_BLOCKS = 4;
 	/** A scroll's own cooldown, just long enough that a held button cannot burn a stack in a second. */
 	public static final int SCROLL_COOLDOWN_TICKS = 20;
+	/** Minimum server ticks between failure actionbar/sound cues per player across COOLDOWN and NO_TARGET. */
+	public static final int FAILURE_FEEDBACK_INTERVAL_TICKS = 20;
 	static final float DAMAGE = SpellNumbers.SPARK_SHOT.damage();
+
+	/** Test seam: observes throttled failure cues sent to a player. */
+	@FunctionalInterface
+	public interface FailureFeedbackRecorder {
+		void recorded(ServerPlayer caster, CastResult result, String translationKey);
+	}
+
+	private static final FailureFeedbackRecorder SILENT_FEEDBACK = (caster, result, key) -> {
+	};
+	private static volatile FailureFeedbackRecorder failureFeedbackRecorder = SILENT_FEEDBACK;
+	private static final Map<UUID, Integer> LAST_FAILURE_FEEDBACK_TICK = new ConcurrentHashMap<>();
+
+	static {
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> clearFailureFeedback(handler.player.getUUID()));
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> clearFailureFeedback());
+	}
 
 	/** Doublecast: the chance a cast with a Doublecast helmet or book lands twice. */
 	public static final float DOUBLECAST_CHANCE = 0.5F;
@@ -82,6 +105,18 @@ public final class SpellCasting {
 
 	public static void setDoublecastRoll(final DoublecastRoll roll) {
 		doublecastRoll = roll == null ? FAIR_DOUBLECAST : roll;
+	}
+
+	public static void setFailureFeedbackRecorder(final FailureFeedbackRecorder recorder) {
+		failureFeedbackRecorder = recorder == null ? SILENT_FEEDBACK : recorder;
+	}
+
+	static void clearFailureFeedback(final UUID playerId) {
+		LAST_FAILURE_FEEDBACK_TICK.remove(playerId);
+	}
+
+	static void clearFailureFeedback() {
+		LAST_FAILURE_FEEDBACK_TICK.clear();
 	}
 
 	/** Whether this cast lands twice: a Doublecast item rolls the usual chance, and a staff adds its own to every spell. */
@@ -201,8 +236,21 @@ public final class SpellCasting {
 		int reach = definition.school() == School.ARCHER ? ArcherSkills.SKILL_RANGE_BLOCKS : modifiers.targetRangeBlocks();
 		switch (definition.targetMode()) {
 			case SELF -> point = caster.position();
-			case HOSTILE -> target = findTarget(caster, reach);
-			case BLOCK -> point = findBlockTarget(caster, reach);
+			case HOSTILE -> {
+				target = findTarget(caster, reach);
+				if (target == null) {
+					point = findAimPoint(caster, reach);
+					target = findNearestHostile(caster.level(), point, GROUND_SNAP_RADIUS);
+				} else {
+					point = target.position();
+				}
+			}
+			case BLOCK -> {
+				point = findBlockTarget(caster, reach);
+				if (point == null) {
+					point = findAimPoint(caster, reach);
+				}
+			}
 			case SAFE_TELEPORT -> point = findRiftwalkDestination(caster, modifiers.targetRangeBlocks());
 			case ALLY -> ally = findAlly(caster, modifiers.targetRangeBlocks());
 		}
@@ -210,13 +258,18 @@ public final class SpellCasting {
 		// The cooldown applies to every cast of a spell, a summon's recall included, so a recast cannot heal or
 		// move a living servant for free.
 		if (!free && caster.getCooldowns().isOnCooldown(stack)) {
-			log(caster, definition, CastResult.COOLDOWN, target, modifiers, stack);
-			return CastResult.COOLDOWN;
+			return fail(caster, definition, CastResult.COOLDOWN, target, modifiers, stack, true);
 		}
 
 		if (!hasValidTarget(definition.targetMode(), target, point)) {
-			log(caster, definition, CastResult.NO_TARGET, target, modifiers, stack);
-			return CastResult.NO_TARGET;
+			return fail(caster, definition, CastResult.NO_TARGET, target, modifiers, stack, !free);
+		}
+
+		if (caster.hasEffect(SpellStatus.SILENCED) || caster.hasEffect(SpellStatus.DISARMED)) {
+			caster.level().playSound(null, caster.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.6F, 1.4F);
+			caster.sendSystemMessage(Component.literal("Silenced! Your spell fizzled."), true);
+			log(caster, definition, CastResult.FIZZLE, target, modifiers, stack);
+			return CastResult.FIZZLE;
 		}
 
 		if (caster.hasEffect(MobEffects.NAUSEA) && fizzleRoll.fizzles(caster)) {
@@ -239,13 +292,13 @@ public final class SpellCasting {
 		try {
 			boolean applied = definition.effect().apply(caster, target, point, modifiers);
 			if (!applied) {
-				log(caster, definition, CastResult.NO_TARGET, target, modifiers, stack);
-				return CastResult.NO_TARGET;
+				return fail(caster, definition, CastResult.NO_TARGET, target, modifiers, stack, !free);
 			}
 
 			boolean skip = SKIP_COOLDOWN.get() != null;
 			SKIP_COOLDOWN.remove();
 			SpellVisuals.play(caster, definition, target, point, departure, modifiers);
+			SpellSounds.playForSpell(caster.level(), caster.position(), definition.id().getPath());
 			if (definition.school() == School.ARCHER) {
 				ArcherDraw.play(caster);
 			}
@@ -278,30 +331,85 @@ public final class SpellCasting {
 
 	static boolean applySparkShot(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (target == null) {
-			return false;
+			return point != null;
 		}
 
 		SpellNumbers numbers = SpellNumbers.SPARK_SHOT;
-		target.hurt(spellSource(caster), RpgBridge.damage(caster, numbers.damage(), modifiers.powerMultiplier()));
-		target.igniteForSeconds(numbers.extraTicks(modifiers) / 20.0f);
+		float damage = RpgBridge.damage(caster, numbers.damage(), modifiers.powerMultiplier());
+		float fireSeconds = numbers.extraTicks(modifiers) / 20.0f;
+		target.hurt(spellSource(caster), damage);
+		target.igniteForSeconds(fireSeconds);
+		if (modifiers.awakened()) {
+			double forkRadius = 5.0 * modifiers.radiusMultiplier();
+			List<Mob> nearby = new ArrayList<>(caster.level().getEntitiesOfClass(
+				Mob.class,
+				target.getBoundingBox().inflate(forkRadius),
+				candidate -> candidate != target && candidate.isAlive() && Friends.isFoe(candidate)
+					&& candidate.position().distanceToSqr(target.position()) <= forkRadius * forkRadius
+			));
+			nearby.sort(Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(target.position())).thenComparingInt(Mob::getId));
+			if (!nearby.isEmpty()) {
+				Mob forked = nearby.get(0);
+				forked.hurt(spellSource(caster), damage);
+				forked.igniteForSeconds(fireSeconds);
+				SpellEffectPayload.sendToNearby(
+					caster.level(), SpellEffectPayload.KIND_CHAIN, "spark_shot",
+					target.getBoundingBox().getCenter(), forked.getBoundingBox().getCenter(),
+					0.35F, 0xFF9C3B, 10, caster.level().getRandom().nextInt()
+				);
+			}
+		}
 		return true;
 	}
 
 	static boolean applyFrostbind(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 center = target != null ? target.position() : point;
+		if (center == null) {
 			return false;
 		}
-		int ticks = SpellNumbers.FROSTBIND.controlTicks(target, SpellNumbers.FROSTBIND.durationTicks(modifiers));
-		boolean slowed = target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, SpellNumbers.FROSTBIND.amplifier()), caster);
-		SpellStatusApi.chill(target, ticks, SpellStatusApi.CHILL_FREEZE_TICKS, caster);
-		return slowed;
+		ServerLevel level = caster.level();
+		double radius = (modifiers.awakened() ? 4.5 : 3.0) * modifiers.radiusMultiplier();
+		List<Mob> affected = new ArrayList<>(MoreSpells.hostiles(level, center, radius));
+		if (target != null && !affected.contains(target)) {
+			affected.add(0, target);
+		}
+		for (Mob hostile : affected) {
+			int ticks = SpellNumbers.FROSTBIND.controlTicks(hostile, SpellNumbers.FROSTBIND.durationTicks(modifiers));
+			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, SpellNumbers.FROSTBIND.amplifier()), caster);
+			SpellStatusApi.chill(hostile, ticks, SpellStatusApi.CHILL_FREEZE_TICKS, caster);
+			if (modifiers.awakened() && hostile.hasEffect(SpellStatus.CHILLED)) {
+				MoreSpells.hurt(caster, hostile, RpgBridge.damage(caster, 3.0F, modifiers.powerMultiplier()));
+			}
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "frostbind",
+			center, center, (float) radius, 0x74D7FF, 14, level.getRandom().nextInt()
+		);
+		return true;
 	}
 
 	static boolean applyBriarSnare(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		return target != null && target.addEffect(
-			new MobEffectInstance(MobEffects.SLOWNESS, SpellNumbers.BRIAR_SNARE.controlTicks(target, SpellNumbers.BRIAR_SNARE.durationTicks(modifiers)),
-				SpellNumbers.BRIAR_SNARE.amplifier()), caster
-		);
+		Vec3 center = target != null ? target.position() : point;
+		if (center == null) {
+			return false;
+		}
+		ServerLevel level = caster.level();
+		double radius = (modifiers.awakened() ? 5.5 : 4.0) * modifiers.radiusMultiplier();
+		List<Mob> affected = new ArrayList<>(MoreSpells.hostiles(level, center, radius));
+		if (target != null && !affected.contains(target)) {
+			affected.add(0, target);
+		}
+		float thornsDamage = RpgBridge.damage(caster, 2.5F, modifiers.powerMultiplier());
+		for (Mob hostile : affected) {
+			int ticks = SpellNumbers.BRIAR_SNARE.controlTicks(hostile, SpellNumbers.BRIAR_SNARE.durationTicks(modifiers));
+			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, ticks, SpellNumbers.BRIAR_SNARE.amplifier()), caster);
+			MoreSpells.hurt(caster, hostile, thornsDamage);
+			if (modifiers.awakened()) {
+				SpellStatusApi.bleed(hostile, 160, 2, caster);
+			}
+		}
+		MagicCirclePayload.sendToNearby(level, "plague", center, (float) radius, 0x3E8E41, 45, MagicCirclePayload.NO_ANCHOR);
+		return true;
 	}
 
 	static boolean applyGaleStep(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
@@ -346,9 +454,28 @@ public final class SpellCasting {
 	}
 
 	static boolean applyWitherSeal(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		return target != null && target.addEffect(
-			new MobEffectInstance(MobEffects.WITHER, SpellNumbers.WITHER_SEAL.durationTicks(modifiers), SpellNumbers.WITHER_SEAL.amplifier()), caster
+		Vec3 center = target != null ? target.position() : point;
+		if (center == null) {
+			return false;
+		}
+		ServerLevel level = caster.level();
+		double radius = (modifiers.awakened() ? 5.0 : 3.5) * modifiers.radiusMultiplier();
+		List<Mob> affected = new ArrayList<>(MoreSpells.hostiles(level, center, radius));
+		if (target != null && !affected.contains(target)) {
+			affected.add(0, target);
+		}
+		int duration = SpellNumbers.WITHER_SEAL.durationTicks(modifiers);
+		int amplifier = RpgBridge.scaledAmplifier(caster, SpellNumbers.WITHER_SEAL.amplifier());
+		float burst = RpgBridge.damage(caster, 3.5F, modifiers.powerMultiplier()) * (modifiers.awakened() ? 1.35F : 1.0F);
+		for (Mob hostile : affected) {
+			hostile.addEffect(new MobEffectInstance(MobEffects.WITHER, duration, amplifier), caster);
+			MoreSpells.hurt(caster, hostile, burst);
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "wither_seal",
+			center, center, (float) radius, 0x5A3A6E, 14, level.getRandom().nextInt()
 		);
+		return true;
 	}
 
 	static boolean applyPhoenixMantle(
@@ -376,7 +503,8 @@ public final class SpellCasting {
 	) {
 		SpellNumbers numbers = SpellNumbers.AEGIS_OF_THE_DEEP;
 		int duration = numbers.durationTicks(modifiers);
-		caster.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, duration, numbers.amplifier()), caster);
+		int absorptionAmplifier = RpgBridge.scaledAmplifier(caster, numbers.amplifier());
+		caster.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, duration, absorptionAmplifier), caster);
 		caster.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, duration, numbers.extraAmplifier()), caster);
 		return true;
 	}
@@ -402,7 +530,8 @@ public final class SpellCasting {
 	static boolean applyStaticLash(
 		final ServerPlayer caster, final Mob primary, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		if (primary == null) {
+		Vec3 center = primary != null ? primary.position() : point;
+		if (center == null) {
 			return false;
 		}
 
@@ -410,24 +539,30 @@ public final class SpellCasting {
 		double power = modifiers.powerMultiplier();
 		SpellNumbers numbers = SpellNumbers.STATIC_LASH;
 		double radius = numbers.radius(modifiers);
-		primary.hurt(damage, RpgBridge.damage(caster, numbers.damage(), power) * SpellStatusApi.lightningFactor(primary));
+		Vec3 originCenter = primary != null ? primary.getBoundingBox().getCenter() : center;
+		if (primary != null) {
+			primary.hurt(damage, RpgBridge.damage(caster, numbers.damage(), power) * SpellStatusApi.lightningFactor(primary));
+		}
 		List<Mob> candidates = new ArrayList<>(caster.level().getEntitiesOfClass(
 			Mob.class,
-			primary.getBoundingBox().inflate(radius),
+			new AABB(center, center).inflate(radius),
 			candidate -> candidate != primary
 				&& candidate.isAlive()
 				&& Friends.isFoe(candidate)
-				&& candidate.position().distanceToSqr(primary.position()) <= radius * radius
+				&& candidate.position().distanceToSqr(center) <= radius * radius
 		));
 		candidates.sort(
-			Comparator.comparingDouble((Mob candidate) -> candidate.position().distanceToSqr(primary.position()))
+			Comparator.comparingDouble((Mob candidate) -> candidate.position().distanceToSqr(center))
 				.thenComparingInt(Mob::getId)
 		);
 		for (int i = 0; i < Math.min(numbers.targets(), candidates.size()); i++) {
 			Mob chained = candidates.get(i);
 			chained.hurt(damage, RpgBridge.damage(caster, numbers.damage(), power) * SpellStatusApi.lightningFactor(chained));
 			SpellVisuals.linkAffected(caster, "static_lash",
-				primary.getBoundingBox().getCenter(), chained.getBoundingBox().getCenter());
+				originCenter, chained.getBoundingBox().getCenter());
+			SpellVisuals.jaggedForkBeam(caster.level(), caster,
+				originCenter, chained.getBoundingBox().getCenter(),
+				SpellVisuals.PALETTE_IVORY, SpellVisuals.PALETTE_VIOLET, 1, caster.level().getRandom());
 		}
 		return true;
 	}
@@ -435,7 +570,31 @@ public final class SpellCasting {
 	static boolean applyChainstorm(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		return point != null && SpellStorms.start(caster, point, modifiers);
+		if (point == null || !SpellStorms.start(caster, point, modifiers)) {
+			return false;
+		}
+		if (modifiers.awakened()) {
+			ServerLevel level = caster.level();
+			double radius = SpellNumbers.CHAINSTORM.radius(modifiers);
+			List<Mob> candidates = new ArrayList<>(MoreSpells.hostiles(level, point, radius));
+			candidates.sort(Comparator.comparingDouble((Mob c) -> c.position().distanceToSqr(point)).thenComparingInt(Mob::getId));
+			int baseMax = SpellNumbers.CHAINSTORM.targets();
+			int limit = Math.min(baseMax + 3, candidates.size());
+			Vec3 prev = baseMax > 0 && baseMax - 1 < candidates.size() ? candidates.get(baseMax - 1).getBoundingBox().getCenter() : point;
+			for (int i = baseMax; i < limit; i++) {
+				Mob extra = candidates.get(i);
+				float damage = RpgBridge.damage(caster, SpellNumbers.CHAINSTORM.damage(), modifiers.powerMultiplier())
+					* SpellStatusApi.lightningFactor(extra);
+				MoreSpells.hurt(caster, extra, damage);
+				Vec3 next = extra.getBoundingBox().getCenter();
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_CHAIN, "chainstorm",
+					prev, next, 0.35F, 0xC8A2FF, 10, level.getRandom().nextInt()
+				);
+				prev = next;
+			}
+		}
+		return true;
 	}
 
 	static boolean applyTimeLock(
@@ -446,8 +605,9 @@ public final class SpellCasting {
 		}
 
 		SpellNumbers numbers = SpellNumbers.TIME_LOCK;
-		double radius = numbers.radius(modifiers);
-		int duration = numbers.durationTicks(modifiers);
+		double radius = (modifiers.awakened() ? 6.5 : 5.0) * modifiers.radiusMultiplier();
+		int duration = modifiers.durationTicks(modifiers.awakened() ? 90 : 60, false);
+		float detonation = RpgBridge.damage(caster, 4.0F, modifiers.powerMultiplier());
 		for (Mob hostile : caster.level().getEntitiesOfClass(
 			Mob.class,
 			new AABB(point, point).inflate(radius),
@@ -455,7 +615,8 @@ public final class SpellCasting {
 				&& Friends.isFoe(candidate)
 				&& candidate.position().distanceToSqr(point) <= radius * radius
 		)) {
-			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), numbers.amplifier()), caster);
+			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), SpellNumbers.SLOWNESS_ROOT_AMPLIFIER), caster);
+			MoreSpells.hurt(caster, hostile, detonation);
 		}
 		return true;
 	}
@@ -470,6 +631,7 @@ public final class SpellCasting {
 		SpellNumbers numbers = SpellNumbers.VOID_WELL;
 		double radius = numbers.radius(modifiers);
 		int duration = numbers.durationTicks(modifiers);
+		float implosion = modifiers.awakened() ? RpgBridge.damage(caster, 4.0F, modifiers.powerMultiplier()) : 0.0F;
 		for (Mob hostile : caster.level().getEntitiesOfClass(
 			Mob.class,
 			new AABB(point, point).inflate(radius),
@@ -481,19 +643,57 @@ public final class SpellCasting {
 			Vec3 horizontal = new Vec3(toward.x, 0.0, toward.z).normalize();
 			hostile.setDeltaMovement(horizontal.x * 0.8, 0.1, horizontal.z * 0.8);
 			hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, numbers.controlTicks(hostile, duration), numbers.amplifier()), caster);
+			if (implosion > 0.0F) {
+				MoreSpells.hurt(caster, hostile, implosion);
+			}
 		}
 		return true;
 	}
 
 	static boolean applyTidalPush(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (target == null) {
+		Vec3 aim = target != null ? target.position() : point;
+		if (aim == null) {
 			return false;
 		}
 
-		Vec3 away = target.position().subtract(caster.position());
-		Vec3 horizontal = new Vec3(away.x, 0.0, away.z).normalize();
-		target.setDeltaMovement(horizontal.x * 1.2, 0.2, horizontal.z * 1.2);
-		SpellStatusApi.soak(target, modifiers.durationTicks(TIDAL_SOAK_TICKS, false), caster);
+		ServerLevel level = caster.level();
+		double reach = (modifiers.awakened() ? 9.0 : 7.0) * modifiers.radiusMultiplier();
+		Vec3 origin = caster.position();
+		Vec3 look = caster.getLookAngle();
+		Vec3 forward = new Vec3(look.x, 0.0, look.z);
+		if (forward.lengthSqr() < 1.0e-6) {
+			Vec3 toTarget = aim.subtract(origin);
+			forward = new Vec3(toTarget.x, 0.0, toTarget.z);
+		}
+		forward = forward.lengthSqr() > 1.0e-6 ? forward.normalize() : new Vec3(0.0, 0.0, 1.0);
+		double cosHalfAngle = Math.cos(Math.toRadians(30.0));
+		List<Mob> affected = new ArrayList<>();
+		for (Mob hostile : MoreSpells.hostiles(level, origin, reach)) {
+			Vec3 offset = hostile.position().subtract(origin);
+			Vec3 horizontal = new Vec3(offset.x, 0.0, offset.z);
+			if (hostile == target || (horizontal.lengthSqr() > 1.0e-6 && horizontal.normalize().dot(forward) >= cosHalfAngle)) {
+				affected.add(hostile);
+			}
+		}
+		if (target != null && !affected.contains(target)) {
+			affected.add(0, target);
+		}
+		int soakTicks = modifiers.durationTicks(TIDAL_SOAK_TICKS, false);
+		float waveDamage = modifiers.awakened() ? RpgBridge.damage(caster, 3.5F, modifiers.powerMultiplier()) : 0.0F;
+		for (Mob hostile : affected) {
+			Vec3 away = hostile.position().subtract(origin);
+			Vec3 horizontal = new Vec3(away.x, 0.0, away.z);
+			Vec3 dir = horizontal.lengthSqr() > 1.0e-6 ? horizontal.normalize() : forward;
+			hostile.setDeltaMovement(dir.x * 1.2, 0.2, dir.z * 1.2);
+			SpellStatusApi.soak(hostile, soakTicks, caster);
+			if (waveDamage > 0.0F) {
+				MoreSpells.hurt(caster, hostile, waveDamage);
+			}
+		}
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "tidal_push",
+			origin, origin.add(forward.scale(reach)), (float) reach, 0x3CAEFF, 14, level.getRandom().nextInt()
+		);
 		CastHits.touch(caster);
 		return true;
 	}
@@ -501,7 +701,7 @@ public final class SpellCasting {
 	private static boolean hasValidTarget(final TargetMode mode, final Mob target, final Vec3 point) {
 		return switch (mode) {
 			case SELF, ALLY -> true;
-			case HOSTILE -> target != null && target.isAlive() && !target.isInvulnerable();
+			case HOSTILE -> (target != null && target.isAlive() && !target.isInvulnerable()) || point != null;
 			case BLOCK, SAFE_TELEPORT -> point != null;
 		};
 	}
@@ -529,10 +729,13 @@ public final class SpellCasting {
 		}
 
 		ServerLevel level = caster.level();
-		double radius = SpellNumbers.DRAGONFALL.radius(modifiers);
+		double radius = (modifiers.awakened() ? 4.5 : SpellNumbers.DRAGONFALL.radius()) * modifiers.radiusMultiplier();
+		float impactDamage = RpgBridge.damage(caster, SpellNumbers.DRAGONFALL.damage(), modifiers.powerMultiplier())
+			* (modifiers.awakened() ? 1.3F : 1.0F);
 		// The hit lands after the cast ends, so the book's awakening credit is claimed now and paid on the hit.
 		CastHits.PendingCredit credit = CastHits.deferred(caster);
 		DragonCharge.fall(level, caster, point, () -> {
+			SpellVisuals.dragonfallImpact(level, caster, point, radius);
 			boolean struck = false;
 			for (Mob hostile : level.getEntitiesOfClass(
 				Mob.class,
@@ -541,7 +744,7 @@ public final class SpellCasting {
 					&& Friends.isFoe(candidate)
 					&& candidate.position().distanceToSqr(point) <= radius * radius
 			)) {
-				hostile.hurt(spellSource(caster), RpgBridge.damage(caster, SpellNumbers.DRAGONFALL.damage(), modifiers.powerMultiplier()));
+				hostile.hurt(spellSource(caster), impactDamage);
 				struck = true;
 			}
 			if (struck && credit != null) {
@@ -555,29 +758,48 @@ public final class SpellCasting {
 	private static Vec3 findRiftwalkDestination(final ServerPlayer caster, final int rangeBlocks) {
 		ServerLevel level = caster.level();
 		Vec3 start = caster.getEyePosition();
+		Vec3 look = caster.getLookAngle().normalize();
+		Vec3 maxEnd = start.add(look.scale(rangeBlocks));
 		BlockHitResult hit = level.clip(new ClipContext(
-			start, start.add(caster.getLookAngle().scale(rangeBlocks)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster
+			start, maxEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster
 		));
-		if (hit.getType() != HitResult.Type.BLOCK) {
-			return null;
-		}
 
-		BlockPos feet = hit.getBlockPos();
-		double floor = hit.getLocation().y;
-		if (hit.getDirection() != Direction.UP) {
-			feet = feet.relative(hit.getDirection());
-			floor = floorTop(level, feet);
-			for (int drop = 0; drop < RIFTWALK_MAX_DROP_BLOCKS && Double.isNaN(floor); drop++) {
-				feet = feet.below();
+		// 1. Prefer a clean grounded landing if aiming at a solid block with floor space.
+		if (hit.getType() == HitResult.Type.BLOCK) {
+			BlockPos feet = hit.getBlockPos();
+			double floor = hit.getLocation().y;
+			if (hit.getDirection() != Direction.UP) {
+				feet = feet.relative(hit.getDirection());
 				floor = floorTop(level, feet);
+				for (int drop = 0; drop < RIFTWALK_MAX_DROP_BLOCKS && Double.isNaN(floor); drop++) {
+					feet = feet.below();
+					floor = floorTop(level, feet);
+				}
 			}
-			if (Double.isNaN(floor)) {
-				return null;
+			if (!Double.isNaN(floor)) {
+				Vec3 candidate = new Vec3(feet.getX() + 0.5, floor, feet.getZ() + 0.5);
+				if (fits(caster, candidate)) {
+					return candidate;
+				}
 			}
 		}
 
-		Vec3 candidate = new Vec3(feet.getX() + 0.5, floor, feet.getZ() + 0.5);
-		return fits(caster, candidate) ? candidate : null;
+		// 2. Untargeted free-aim fallback (including blinking straight upwards into the air).
+		Vec3 endpoint = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation() : maxEnd;
+		double maxDist = endpoint.distanceTo(start);
+		for (double dist = maxDist; dist >= 0.5; dist -= 0.5) {
+			Vec3 airSpot = start.add(look.scale(dist)).subtract(0.0, caster.getBbHeight() * 0.5, 0.0);
+			if (fitsInAir(caster, airSpot)) {
+				return airSpot;
+			}
+		}
+		return null;
+	}
+
+	private static boolean fitsInAir(final ServerPlayer caster, final Vec3 spot) {
+		ServerLevel level = caster.level();
+		AABB moved = caster.getBoundingBox().move(spot.subtract(caster.position()));
+		return level.noCollision(caster, moved) && !containsFluid(level, moved);
 	}
 
 	// Where a caster in this cell would stand: on a low block inside it, such as a slab or a carpet, or on a full-height block under it.
@@ -619,6 +841,36 @@ public final class SpellCasting {
 			}
 		}
 		return false;
+	}
+
+	private static final double GROUND_SNAP_RADIUS = 2.5;
+
+	private static Vec3 findAimPoint(final ServerPlayer caster, final int rangeBlocks) {
+		ServerLevel level = caster.level();
+		Vec3 start = caster.getEyePosition();
+		Vec3 end = start.add(caster.getLookAngle().scale(rangeBlocks));
+		BlockHitResult blockHit = level.clip(
+			new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster)
+		);
+		return blockHit.getType() == HitResult.Type.BLOCK ? blockHit.getLocation() : end;
+	}
+
+	private static @Nullable Mob findNearestHostile(final ServerLevel level, final Vec3 spot, final double radius) {
+		double maxDistSq = radius * radius;
+		Mob nearest = null;
+		double bestDistSq = maxDistSq;
+		for (Mob mob : level.getEntitiesOfClass(
+			Mob.class,
+			new AABB(spot, spot).inflate(radius),
+			candidate -> candidate.isAlive() && !candidate.isInvulnerable() && Friends.isFoe(candidate)
+		)) {
+			double distSq = mob.position().distanceToSqr(spot);
+			if (distSq <= bestDistSq) {
+				bestDistSq = distSq;
+				nearest = mob;
+			}
+		}
+		return nearest;
 	}
 
 	private static Vec3 findBlockTarget(final ServerPlayer caster, final int rangeBlocks) {
@@ -665,6 +917,39 @@ public final class SpellCasting {
 		}
 
 		return nearest;
+	}
+
+	private static CastResult fail(
+		final ServerPlayer caster,
+		final SpellDefinition definition,
+		final CastResult result,
+		final Mob target,
+		final SpellModifiers.CastModifiers modifiers,
+		final ItemStack book,
+		final boolean notifyPlayer
+	) {
+		log(caster, definition, result, target, modifiers, book);
+		if (notifyPlayer && (result == CastResult.COOLDOWN || result == CastResult.NO_TARGET)) {
+			sendFailureFeedback(caster, result);
+		}
+		return result;
+	}
+
+	private static void sendFailureFeedback(final ServerPlayer caster, final CastResult result) {
+		int tick = caster.level().getServer() != null ? caster.level().getServer().getTickCount() : 0;
+		Integer last = LAST_FAILURE_FEEDBACK_TICK.get(caster.getUUID());
+		if (last != null && tick - last >= 0 && tick - last < FAILURE_FEEDBACK_INTERVAL_TICKS) {
+			return;
+		}
+		LAST_FAILURE_FEEDBACK_TICK.put(caster.getUUID(), tick);
+		String key = result == CastResult.COOLDOWN
+			? "spellbook." + Spellbooks.MOD_ID + ".cooldown_active"
+			: "spellbook." + Spellbooks.MOD_ID + ".no_target";
+		caster.sendSystemMessage(Component.translatable(key), true);
+		if (caster.connection != null) {
+			caster.level().playSound(null, caster.getX(), caster.getY(), caster.getZ(), SoundEvents.DISPENSER_FAIL, SoundSource.PLAYERS, 0.5F, 0.9F);
+		}
+		failureFeedbackRecorder.recorded(caster, result, key);
 	}
 
 	private static void log(

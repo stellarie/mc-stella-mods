@@ -86,7 +86,8 @@
 			"com.stella.spells.SchoolTooltipGameTest",
 			"com.stella.spells.FalconGuardGameTest",
 			"com.stella.spells.CooldownReductionGameTest",
-			"com.stella.spells.ManaCrystalGameTest"
+			"com.stella.spells.ManaCrystalGameTest",
+			"com.stella.spells.StaffBoltGameTest"
 		]
 	},
 	"depends": {

@@ -537,7 +537,7 @@ public class SummonServantPlusGameTest {
 	/** A book of this spell with the awakened mark, which is all the flag reads. */
 	private static ItemStack awakenedBook() {
 		ItemStack stack = new ItemStack(book());
-		stack.set(Awakening.COUNT, Awakening.CASTS_TO_AWAKEN);
+		stack.set(Awakening.COUNT, Awakening.threshold(stack));
 		stack.set(Awakening.AWAKENED, Unit.INSTANCE);
 		stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 		return stack;

@@ -57,6 +57,10 @@ public final class SpellImbue {
 	public static final double STAFF_PROC_BASE_CHANCE = 0.20;
 	/** What each point of LUK adds to that chance. */
 	public static final double PROC_CHANCE_PER_LUK = 0.01;
+	/** Maximum probability for a shared imbue proc roll on a hit. */
+	public static final double MAX_PROC_CHANCE = 0.5;
+	/** Maximum random imbue procs allowed per player hit. */
+	public static final int MAX_PROCS_PER_HIT = 1;
 	/** How far behind its target an imbued Riftwalk sets the wielder down. */
 	static final double RIFTWALK_STEP_BEHIND = 0.8;
 
@@ -82,9 +86,26 @@ public final class SpellImbue {
 
 	}
 
-	/** The tooltip of an imbued piece: the name of each imbued spell, and no description. */
+	/** The tooltip of an imbued piece: active slots and calculated cooldown for a Compendium, and the name of each imbued spell. */
 	public static List<Component> tooltipLines(final ItemStack stack) {
 		List<Component> lines = new java.util.ArrayList<>();
+		if (stack.getItem() instanceof CompendiumItem) {
+			List<SpellDefinition> active = CompendiumItem.activeDefinitions(stack);
+			lines.add(Spellbooks.line(
+				Component.translatable("spellbook." + Spellbooks.MOD_ID + ".compendium.slots", active.size(), CompendiumItem.MAX_SLOTS),
+				ChatFormatting.GRAY
+			));
+			lines.add(Spellbooks.line(
+				Component.translatable("spellbook." + Spellbooks.MOD_ID + ".cooldown", CompendiumItem.cooldownTicks(stack) / 20),
+				ChatFormatting.DARK_GRAY
+			));
+			for (SpellDefinition definition : active) {
+				Identifier spell = definition.id();
+				DescriptionLines.add(lines, Component.translatable("item." + spell.getNamespace() + "." + spell.getPath())
+					.withStyle(ChatFormatting.LIGHT_PURPLE));
+			}
+			return lines;
+		}
 		for (Identifier spell : spellsOf(stack)) {
 			DescriptionLines.add(lines, Component.translatable("item." + spell.getNamespace() + "." + spell.getPath())
 				.append(" (" + Math.round(IMBUE_POWER * 100) + "%)")
@@ -114,7 +135,8 @@ public final class SpellImbue {
 	/** The spells a mob's imbued weapon casts: every spell that strikes a single foe. */
 	public static final java.util.Set<Identifier> MOB_SPELLS = java.util.Set.of(
 		id("spark_shot"), id("frostbind"), id("briar_snare"), id("static_lash"), id("tidal_push"), id("wither_seal"),
-		id("ice_lance"), id("soul_siphon"), id("venom_dart"), id("blinding_flash"), id("ember_brand")
+		id("ice_lance"), id("soul_siphon"), id("venom_dart"), id("blinding_flash"), id("ember_brand"),
+		id("disarm"), id("aimed_bolt")
 	);
 	/**
 	 * Spells no weapon takes. An ally book is not here: heal-on-hit is a playstyle, and an imbued ally book
@@ -171,14 +193,14 @@ public final class SpellImbue {
 		READY_AT.remove(wielder);
 	}
 
-	/** The chance that one imbued book casts on a hit: the base plus 1 percent per LUK, at most 1. */
+	/** The chance that an eligible imbued hit procs: the base plus 1 percent per LUK, clamped to [0, MAX_PROC_CHANCE]. */
 	public static double procChance(final LivingEntity wielder) {
 		return procChance(wielder, PROC_BASE_CHANCE);
 	}
 
 	static double procChance(final LivingEntity wielder, final double base) {
 		double luk = Math.max(0.0, lukSource.stat(wielder, "luk"));
-		return Math.min(1.0, base + luk * PROC_CHANCE_PER_LUK);
+		return Math.max(0.0, Math.min(MAX_PROC_CHANCE, base + luk * PROC_CHANCE_PER_LUK));
 	}
 
 	private static boolean procs(final ServerPlayer wielder) {
@@ -195,8 +217,9 @@ public final class SpellImbue {
 	static volatile double lastCastPower;
 
 	/**
-	 * A staff bolt hit the victim. Only a fully charged swing triggers imbued spells. Each book rolls the staff
-	 * chance, or always casts when {@code certain}, and casts at {@link #STAFF_STRENGTH}.
+	 * A staff bolt hit the victim. Only a fully charged swing triggers imbued spells. Guaranteed swings
+	 * ({@code certain}) cast every imbued book; normal swings make one shared capped roll among eligible books
+	 * and cast at most one at {@link #STAFF_STRENGTH}.
 	 */
 	static void onStaffHit(
 		final ServerPlayer player, final ItemStack staff, final LivingEntity victim, final boolean fullCharge, final boolean certain
@@ -204,11 +227,13 @@ public final class SpellImbue {
 		if (!fullCharge || MobImbue.casting() || PLAYER_CASTING.get() != null) {
 			return;
 		}
-		for (Identifier spell : spellsOf(staff)) {
-			if (certain || procs(player, STAFF_PROC_BASE_CHANCE)) {
+		if (certain) {
+			for (Identifier spell : spellsOf(staff)) {
 				cast(player, spell, victim, staff, STAFF_STRENGTH, true);
 			}
+			return;
 		}
+		castSharedProc(player, staff, victim, STAFF_PROC_BASE_CHANCE, STAFF_STRENGTH);
 	}
 
 	/** A new server's tick counter starts again at zero, so no cooldown outlives the server it was set on. */
@@ -315,6 +340,9 @@ public final class SpellImbue {
 		if (current.contains(spell.id()) && !upgrade) {
 			return ItemStack.EMPTY;
 		}
+		if (compendium && current.size() >= CompendiumItem.MAX_SLOTS) {
+			return ItemStack.EMPTY;
+		}
 
 		ItemStack result = weapon.copy();
 		List<Identifier> spells = new java.util.ArrayList<>(current);
@@ -379,26 +407,79 @@ public final class SpellImbue {
 		} else {
 			return;
 		}
-		for (Identifier spell : spellsOf(focus)) {
-			if (!rolled) {
+		if (!rolled) {
+			for (Identifier spell : spellsOf(focus)) {
 				cast(player, spell, victim, focus, IMBUE_POWER, false);
-			} else if (procs(player)) {
-				cast(player, spell, victim, focus, IMBUE_POWER, true);
 			}
+		} else {
+			castSharedProc(player, focus, victim, PROC_BASE_CHANCE, IMBUE_POWER);
 		}
 	}
 
-	// The bow or crossbow that loosed the arrow rolls each of its imbued books on the victim.
+	// The bow or crossbow that loosed the arrow makes one shared roll among its eligible imbued books on the victim.
 	private static void castFromBow(final ServerPlayer player, final AbstractArrow arrow, final LivingEntity victim) {
 		ItemStack bow = arrow.getWeaponItem();
 		if (bow == null || !(bow.getItem() instanceof ProjectileWeaponItem)) {
 			return;
 		}
-		for (Identifier spell : spellsOf(bow)) {
-			if (procs(player)) {
-				cast(player, spell, victim, bow, IMBUE_POWER, true);
-			}
+		castSharedProc(player, bow, victim, PROC_BASE_CHANCE, IMBUE_POWER);
+	}
+
+	private static void castSharedProc(
+		final ServerPlayer player, final ItemStack piece, final LivingEntity victim, final double baseChance, final double strength
+	) {
+		List<SpellDefinition> eligible = eligibleProcs(player, piece, victim);
+		if (eligible.isEmpty() || !procs(player, baseChance)) {
+			return;
 		}
+		SpellDefinition chosen = eligible.size() == 1
+			? eligible.get(0)
+			: eligible.get(player.getRandom().nextInt(eligible.size()));
+		cast(player, chosen.id(), victim, piece, strength, true);
+	}
+
+	private static List<SpellDefinition> eligibleProcs(
+		final ServerPlayer player, final ItemStack piece, final LivingEntity victim
+	) {
+		List<Identifier> stored = spellsOf(piece);
+		if (stored.isEmpty()) {
+			return List.of();
+		}
+		int now = player.level().getServer().getTickCount();
+		Map<Identifier, Integer> ready = READY_AT.get(player.getUUID());
+		boolean projectileWeapon = piece.getItem() instanceof ProjectileWeaponItem;
+		List<SpellDefinition> eligible = new java.util.ArrayList<>(stored.size());
+		java.util.Set<Identifier> seen = new java.util.HashSet<>();
+		for (Identifier spell : stored) {
+			if (!seen.add(spell)) {
+				continue;
+			}
+			SpellDefinition definition = SpellbookCatalog.find(spell);
+			if (definition == null) {
+				continue;
+			}
+			boolean barred = NOT_IMBUABLE.contains(definition.id())
+				&& !(projectileWeapon && BOW_IMBUABLE.contains(definition.id()));
+			if (barred) {
+				continue;
+			}
+			if (ready != null && now < ready.getOrDefault(definition.id(), Integer.MIN_VALUE)) {
+				continue;
+			}
+			if (!hasValidTarget(player, definition, victim)) {
+				continue;
+			}
+			eligible.add(definition);
+		}
+		return eligible;
+	}
+
+	private static boolean hasValidTarget(final ServerPlayer player, final SpellDefinition definition, final LivingEntity victim) {
+		return switch (definition.targetMode()) {
+			case HOSTILE -> victim instanceof Mob mob && mob.isAlive();
+			case SAFE_TELEPORT -> behind(player, victim) != null;
+			case BLOCK, SELF, ALLY -> true;
+		};
 	}
 
 	// A right-click on a hostile with an imbued weapon casts each ready spell at the book's full strength.

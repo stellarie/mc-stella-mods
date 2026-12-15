@@ -22,6 +22,8 @@ public final class UnbrokenVow {
 	public static final int VOW_TICKS = 36_000;
 	/** The points of wear that one point of Vitality and Intelligence together absorb. */
 	public static final double WEAR_PER_STAT_POINT = 1.0;
+	/** Base Health Boost amplifier granted alongside the vow, scaled by caster stats. */
+	public static final int HEALTH_BOOST_AMPLIFIER = 0;
 
 	private static final String RPG_SKILLS_CLASS = "com.stella.rpg.RpgSkills";
 	private static final Map<UUID, Integer> CARRIED = new WeakHashMap<>();

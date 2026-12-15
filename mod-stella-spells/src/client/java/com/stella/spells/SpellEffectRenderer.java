@@ -1,0 +1,670 @@
+package com.stella.spells;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.Random;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+
+/** Renders active 3D spell VFX (beams, chains, flares, pillars, shockwaves, soul orbs, crescents) as illuminated geometry. */
+final class SpellEffectRenderer {
+	private static final int CORE_IVORY = 0xFFF7E2;
+	private static final int ORB_CORE_IVORY = 0xFFFDF2;
+	private static final int ORB_SHELL_PEARL = 0xDCEBFF;
+	private static final double CHAIN_MAX_DISPLACEMENT = 0.35;
+
+	private static final Identifier TEX_BEAM_CORE = tex("textures/effect/vfx/beam_core.png");
+	private static final Identifier TEX_BEAM_BODY = tex("textures/effect/vfx/beam_body.png");
+	private static final Identifier TEX_BEAM_HALO = tex("textures/effect/vfx/beam_halo.png");
+	private static final Identifier TEX_LIGHTNING_ARC = tex("textures/effect/vfx/lightning_arc.png");
+	private static final Identifier TEX_STAR_FLARE = tex("textures/effect/vfx/star_flare.png");
+	private static final Identifier TEX_RUNE_PILLAR = tex("textures/effect/vfx/rune_pillar.png");
+	private static final Identifier TEX_SHOCKWAVE_RING = tex("textures/effect/vfx/shockwave_ring.png");
+	private static final Identifier TEX_SOUL_ORB = tex("textures/effect/vfx/soul_orb.png");
+	private static final Identifier TEX_CRESCENT = tex("textures/effect/vfx/crescent_blade.png");
+
+	private SpellEffectRenderer() {
+	}
+
+	static void register() {
+		LevelRenderEvents.COLLECT_SUBMITS.register(SpellEffectRenderer::submit);
+	}
+
+	private static Identifier tex(final String path) {
+		return Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, path);
+	}
+
+	static void submit(final LevelRenderContext context) {
+		Minecraft minecraft = Minecraft.getInstance();
+		if (minecraft.level == null) {
+			return;
+		}
+		CameraRenderState camera = context.levelState().cameraRenderState;
+		float partial = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		PoseStack poseStack = context.poseStack();
+		SubmitNodeCollector collector = context.submitNodeCollector();
+
+		for (SpellEffectManager.ActiveEffect effect : SpellEffectManager.activeEffects()) {
+			float progress = effect.progress(partial);
+			if (progress >= 1.0F) {
+				continue;
+			}
+			float ageSeconds = effect.ageSeconds(partial);
+			switch (effect.kind) {
+				case SpellEffectPayload.KIND_BEAM ->
+					renderBeam(poseStack, collector, camera, effect, progress, ageSeconds);
+				case SpellEffectPayload.KIND_CHAIN ->
+					renderChain(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_FLARE ->
+					renderFlare(poseStack, collector, camera, effect.start, effect.radius, effect.color, progress);
+				case SpellEffectPayload.KIND_PILLAR ->
+					renderPillar(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_SHOCKWAVE ->
+					renderShockwave(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_SOUL_ORB ->
+					renderSoulOrb(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_CRESCENT ->
+					renderCrescent(poseStack, collector, camera, effect, progress);
+				default -> {
+				}
+			}
+		}
+	}
+
+	private static void renderBeam(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress,
+		final float ageSeconds
+	) {
+		Vec3 start = effect.start.subtract(camera.pos);
+		Vec3 end = effect.end.subtract(camera.pos);
+		Vec3 delta = end.subtract(start);
+		double length = delta.length();
+		if (length < 1.0E-4) {
+			return;
+		}
+		Vec3 dir = delta.scale(1.0 / length);
+		Vec3 mid = start.add(delta.scale(0.5));
+		Vec3 camSide = cameraSide(dir, mid);
+		Vec3 perpA = arbitraryPerp(dir);
+		Vec3 perpB = dir.cross(perpA).normalize();
+
+		float widthScale = progress > 0.8F ? Mth.clamp((1.0F - progress) / 0.2F, 0.0F, 1.0F) : 1.0F;
+		float alphaScale = progress > 0.75F ? Mth.clamp((1.0F - progress) / 0.25F, 0.0F, 1.0F) : 1.0F;
+		float w = Math.max(0.25F, effect.radius) * widthScale;
+
+		float scrollDir = "soul_siphon".equals(effect.spellId) ? -1.0F : 1.0F;
+		float v0 = ageSeconds * 3.5F * scrollDir;
+		float v1 = v0 + (float) Math.max(1.0, length * 0.5);
+
+		// Layer 1: camera-facing core
+		submitRibbon(poseStack, collector, TEX_BEAM_CORE, start, end, camSide, 0.045F * w, CORE_IVORY, 0.95F * alphaScale, v0, v1);
+		// Layer 2: crossed body ribbons
+		submitRibbon(poseStack, collector, TEX_BEAM_BODY, start, end, perpA, 0.13F * w, effect.color, 0.80F * alphaScale, v0, v1);
+		submitRibbon(poseStack, collector, TEX_BEAM_BODY, start, end, perpB, 0.13F * w, effect.color, 0.80F * alphaScale, v0, v1);
+		// Layer 3: camera-facing outer halo
+		submitRibbon(poseStack, collector, TEX_BEAM_HALO, start, end, camSide, 0.32F * w, effect.color, 0.42F * alphaScale, v0, v1);
+		// End-point star flare
+		renderFlare(poseStack, collector, camera, effect.end, 0.24F * w, effect.color, progress);
+	}
+
+	private static void renderChain(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		Vec3 start = effect.start.subtract(camera.pos);
+		Vec3 end = effect.end.subtract(camera.pos);
+		Vec3 delta = end.subtract(start);
+		double length = delta.length();
+		if (length < 1.0E-4) {
+			return;
+		}
+		Vec3 dir = delta.scale(1.0 / length);
+		Vec3 perpA = arbitraryPerp(dir);
+		Vec3 perpB = dir.cross(perpA).normalize();
+
+		int segments = Mth.clamp((int) Math.ceil(length * 1.5), 6, 24);
+		long jitterSeed = effect.seed ^ ((effect.ageTicks / 2) * 0x9E3779B9L);
+		Random random = new Random(jitterSeed);
+
+		Vec3[] points = new Vec3[segments + 1];
+		points[0] = start;
+		points[segments] = end;
+		double maxDisp = Math.min(CHAIN_MAX_DISPLACEMENT, Math.max(0.15, effect.radius));
+		for (int i = 1; i < segments; i++) {
+			double u = (double) i / segments;
+			double envelope = Math.sin(Math.PI * u);
+			double offA = (random.nextDouble() * 2.0 - 1.0) * maxDisp * envelope;
+			double offB = (random.nextDouble() * 2.0 - 1.0) * maxDisp * envelope;
+			points[i] = start.add(delta.scale(u)).add(perpA.scale(offA)).add(perpB.scale(offB));
+		}
+
+		float alpha = progress > 0.7F ? Mth.clamp((1.0F - progress) / 0.3F, 0.0F, 1.0F) : 1.0F;
+		float halfWidth = 0.09F * (progress > 0.8F ? (1.0F - progress) / 0.2F : 1.0F);
+		int a = Mth.clamp((int) (alpha * 235.0F), 0, 255);
+		if (a <= 0 || halfWidth <= 0.002F) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_LIGHTNING_ARC),
+			(pose, consumer) -> {
+				for (int i = 0; i < segments; i++) {
+					Vec3 p0 = points[i];
+					Vec3 p1 = points[i + 1];
+					Vec3 segDir = p1.subtract(p0);
+					double segLen = segDir.length();
+					if (segLen < 1.0E-4) {
+						continue;
+					}
+					Vec3 side = cameraSide(segDir.scale(1.0 / segLen), p0.add(segDir.scale(0.5)));
+					emitDoubleSidedRibbon(pose, consumer, p0, p1, side, halfWidth, r, g, b, a, 0.0F, 1.0F);
+				}
+			}
+		);
+	}
+
+	private static void renderFlare(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final Vec3 worldPos,
+		final float baseRadius,
+		final int color,
+		final float progress
+	) {
+		float popIn = Mth.clamp(progress / 0.2F, 0.0F, 1.0F);
+		float fadeOut = Mth.clamp((1.0F - progress) / 0.8F, 0.0F, 1.0F);
+		float scale = baseRadius * (0.45F + 0.55F * popIn) * (0.75F + 0.25F * fadeOut);
+		int a = Mth.clamp((int) (fadeOut * 240.0F), 0, 255);
+		if (a <= 0 || scale <= 0.01F) {
+			return;
+		}
+		int r = (color >> 16) & 0xFF;
+		int g = (color >> 8) & 0xFF;
+		int b = color & 0xFF;
+
+		Vec3 rel = worldPos.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_STAR_FLARE),
+			(pose, consumer) -> {
+				emitCrossedQuad(pose, consumer, scale, r, g, b, a, 1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F);
+				emitCrossedQuad(pose, consumer, scale, r, g, b, a, 0.0F, 0.0F, 1.0F, 0.0F, 1.0F, 0.0F);
+				emitCrossedQuad(pose, consumer, scale, r, g, b, a, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F);
+			}
+		);
+		poseStack.popPose();
+	}
+
+	private static void renderPillar(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		float rise = Mth.clamp(progress / 0.25F, 0.0F, 1.0F);
+		float fadeOut = progress > 0.6F ? Mth.clamp((1.0F - progress) / 0.4F, 0.0F, 1.0F) : 1.0F;
+		int a = Mth.clamp((int) (fadeOut * 225.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+
+		float halfWidth = Math.max(0.35F, effect.radius * 0.45F);
+		float height = Math.max(1.0F, effect.radius * 2.5F) * rise;
+		Vec3 rel = effect.start.subtract(camera.pos);
+
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_RUNE_PILLAR),
+			(pose, consumer) -> {
+				emitVerticalPlane(pose, consumer, halfWidth, height, r, g, b, a, 1.0F, 0.0F);
+				emitVerticalPlane(pose, consumer, halfWidth, height, r, g, b, a, 0.0F, 1.0F);
+			}
+		);
+		poseStack.popPose();
+	}
+
+	private static void renderShockwave(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		float eased = 1.0F - (1.0F - progress) * (1.0F - progress);
+		float halfSize = effect.radius * (0.25F + 0.75F * eased);
+		float alpha = Mth.clamp(1.0F - progress, 0.0F, 1.0F);
+		int a = Mth.clamp((int) (alpha * 220.0F), 0, 255);
+		if (a <= 0 || halfSize <= 0.01F) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+
+		Vec3 rel = effect.start.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y + 0.04, rel.z);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_SHOCKWAVE_RING),
+			(pose, consumer) -> emitHorizontalQuad(pose, consumer, halfSize, r, g, b, a)
+		);
+		poseStack.popPose();
+	}
+
+	private static void renderSoulOrb(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		Vec3 p0 = effect.start;
+		Vec3 p3 = effect.end;
+		Vec3 horiz = new Vec3(p3.x - p0.x, 0.0, p3.z - p0.z);
+		Vec3 forward = horiz.lengthSqr() > 1.0E-4 ? horiz.normalize() : new Vec3(1.0, 0.0, 0.0);
+		Vec3 lateral = new Vec3(-forward.z, 0.0, forward.x);
+
+		double sideSign = (effect.seed & 1) == 0 ? 1.0 : -1.0;
+		int varBits = (effect.seed >>> 1) & 7;
+		double lateralArc = (2.0 + 1.4 * (varBits / 7.0)) * sideSign;
+		double upwardArc = 2.0 + 1.1 * (((varBits * 5) & 7) / 7.0);
+
+		Vec3 apex = p0.lerp(p3, 0.18).add(lateral.scale(lateralArc)).add(0.0, upwardArc, 0.0);
+		Vec3 diveCtrl = apex.lerp(p3, 0.55).add(lateral.scale(lateralArc * 0.25)).add(0.0, 0.6, 0.0);
+
+		float popIn = Mth.clamp(progress / 0.08F, 0.0F, 1.0F);
+		float endFade = progress > 0.92F ? Mth.clamp((1.0F - progress) / 0.08F, 0.0F, 1.0F) : 1.0F;
+		float orbFade = popIn * endFade;
+
+		// 3-phase staged path: 0..0.34 rise to apex, 0.34..0.58 hover pause at top, 0.58..1.00 converge onto target
+		int segments = 8;
+		double trailSpan = 0.22;
+		double tStart = Math.max(0.0, progress - trailSpan);
+		Vec3[] trailPts = new Vec3[segments + 1];
+		for (int i = 0; i <= segments; i++) {
+			double t = Mth.lerp((double) i / segments, tStart, progress);
+			trailPts[i] = stagedSoulPoint(p0, apex, diveCtrl, p3, t).subtract(camera.pos);
+		}
+
+		int haloR = (effect.color >> 16) & 0xFF;
+		int haloG = (effect.color >> 8) & 0xFF;
+		int haloB = effect.color & 0xFF;
+		int coreR = (CORE_IVORY >> 16) & 0xFF;
+		int coreG = (CORE_IVORY >> 8) & 0xFF;
+		int coreB = CORE_IVORY & 0xFF;
+
+		if (orbFade > 0.01F && progress > 0.01F) {
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_HALO),
+				(pose, consumer) -> {
+					for (int i = 0; i < segments; i++) {
+						Vec3 seg0 = trailPts[i];
+						Vec3 seg1 = trailPts[i + 1];
+						Vec3 segDelta = seg1.subtract(seg0);
+						double segLen = segDelta.length();
+						if (segLen < 1.0E-4) {
+							continue;
+						}
+						float frac = (float) (i + 1) / segments;
+						Vec3 side = cameraSide(segDelta.scale(1.0 / segLen), seg0.add(segDelta.scale(0.5)));
+						float halfW = 0.16F * effect.radius * frac;
+						int a = Mth.clamp((int) (0.22F * frac * orbFade * 255.0F), 0, 255);
+						if (a > 0) {
+							emitDoubleSidedRibbon(pose, consumer, seg0, seg1, side, halfW, haloR, haloG, haloB, a, 0.0F, 1.0F);
+						}
+					}
+				}
+			);
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+				(pose, consumer) -> {
+					for (int i = 0; i < segments; i++) {
+						Vec3 seg0 = trailPts[i];
+						Vec3 seg1 = trailPts[i + 1];
+						Vec3 segDelta = seg1.subtract(seg0);
+						double segLen = segDelta.length();
+						if (segLen < 1.0E-4) {
+							continue;
+						}
+						float frac = (float) (i + 1) / segments;
+						Vec3 side = cameraSide(segDelta.scale(1.0 / segLen), seg0.add(segDelta.scale(0.5)));
+						float halfW = 0.07F * effect.radius * frac;
+						int a = Mth.clamp((int) (0.55F * frac * orbFade * 255.0F), 0, 255);
+						if (a > 0) {
+							emitDoubleSidedRibbon(pose, consumer, seg0, seg1, side, halfW, coreR, coreG, coreB, a, 0.0F, 1.0F);
+						}
+					}
+				}
+			);
+		}
+
+		// Huge glowing white orb (0.85 * radius ivory core + 1.35 * radius pearl-blue outer shell)
+		Vec3 orbRel = trailPts[segments];
+		if (orbFade > 0.01F) {
+			Vec3 look = orbRel.lengthSqr() > 1.0E-6 ? orbRel.normalize() : new Vec3(0.0, 0.0, 1.0);
+			Vec3 right = arbitraryPerp(look);
+			Vec3 up = look.cross(right).normalize();
+			float diag = 0.70710678F;
+			Vec3 dRight = right.scale(diag).add(up.scale(diag));
+			Vec3 dUp = up.scale(diag).subtract(right.scale(diag));
+
+			float coreRadius = 0.34F * effect.radius * (0.6F + 0.4F * popIn);
+			float shellRadius = 0.62F * effect.radius * (0.6F + 0.4F * popIn);
+			int coreAlpha = Mth.clamp((int) (0.78F * orbFade * 255.0F), 0, 255);
+			int shellAlpha = Mth.clamp((int) (0.28F * orbFade * 255.0F), 0, 255);
+
+			int cr = (ORB_CORE_IVORY >> 16) & 0xFF;
+			int cg = (ORB_CORE_IVORY >> 8) & 0xFF;
+			int cb = ORB_CORE_IVORY & 0xFF;
+			int sr = (ORB_SHELL_PEARL >> 16) & 0xFF;
+			int sg = (ORB_SHELL_PEARL >> 8) & 0xFF;
+			int sb = ORB_SHELL_PEARL & 0xFF;
+
+			poseStack.pushPose();
+			poseStack.translate(orbRel.x, orbRel.y, orbRel.z);
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_SOUL_ORB),
+				(pose, consumer) -> {
+					emitCrossedQuad(
+						pose, consumer, shellRadius, sr, sg, sb, shellAlpha,
+						(float) right.x, (float) right.y, (float) right.z,
+						(float) up.x, (float) up.y, (float) up.z
+					);
+					emitCrossedQuad(
+						pose, consumer, shellRadius, sr, sg, sb, shellAlpha,
+						(float) dRight.x, (float) dRight.y, (float) dRight.z,
+						(float) dUp.x, (float) dUp.y, (float) dUp.z
+					);
+					emitCrossedQuad(
+						pose, consumer, coreRadius, cr, cg, cb, coreAlpha,
+						(float) right.x, (float) right.y, (float) right.z,
+						(float) up.x, (float) up.y, (float) up.z
+					);
+					emitCrossedQuad(
+						pose, consumer, coreRadius, cr, cg, cb, coreAlpha,
+						(float) dRight.x, (float) dRight.y, (float) dRight.z,
+						(float) dUp.x, (float) dUp.y, (float) dUp.z
+					);
+				}
+			);
+			poseStack.popPose();
+		}
+
+		// Crisp star-flare impact pop at end when progress >= 0.88F
+		if (progress >= 0.88F) {
+			float impactProgress = Mth.clamp((progress - 0.88F) / 0.12F, 0.0F, 1.0F);
+			renderFlare(poseStack, collector, camera, effect.end, effect.radius * 1.4F, effect.color, impactProgress);
+		}
+	}
+
+	private static void renderCrescent(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		float fadeIn = Mth.clamp(progress / 0.12F, 0.0F, 1.0F);
+		float fadeOut = Mth.clamp((1.0F - progress) / 0.55F, 0.0F, 1.0F);
+		int a = Mth.clamp((int) (fadeIn * fadeOut * 240.0F), 0, 255);
+		float halfSize = effect.radius * (0.75F + 0.35F * Mth.clamp(progress / 0.3F, 0.0F, 1.0F));
+		if (a <= 0 || halfSize <= 0.01F) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+
+		Vec3 delta = effect.end.subtract(effect.start);
+		double baseYaw = (delta.x * delta.x + delta.z * delta.z) > 1.0E-6 ? Math.atan2(delta.x, delta.z) : 0.0;
+		double spinSign = (effect.seed & 1) == 0 ? 1.0 : -1.0;
+		double angle = baseYaw + spinSign * (-0.75 + progress * Math.PI * 2.25);
+		float cos = (float) Math.cos(angle);
+		float sin = (float) Math.sin(angle);
+
+		Vec3 rel = effect.start.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_CRESCENT),
+			(pose, consumer) -> emitCrossedQuad(
+				pose, consumer, halfSize, r, g, b, a,
+				cos, 0.0F, -sin,
+				sin, 0.0F, cos
+			)
+		);
+		poseStack.popPose();
+	}
+
+	private static Vec3 stagedSoulPoint(final Vec3 p0, final Vec3 apex, final Vec3 diveCtrl, final Vec3 p3, final double t) {
+		if (t < 0.34) {
+			double u = t / 0.34;
+			double easeOut = 1.0 - Math.pow(1.0 - u, 3.0);
+			return p0.lerp(apex, easeOut);
+		}
+		if (t < 0.58) {
+			double u = (t - 0.34) / 0.24;
+			double bob = Math.sin(u * Math.PI) * 0.12;
+			return apex.add(0.0, bob, 0.0);
+		}
+		double u = (t - 0.58) / 0.42;
+		double dive = Math.pow(u, 2.1);
+		double inv = 1.0 - dive;
+		// Quadratic Bezier dive from apex -> diveCtrl -> p3
+		return new Vec3(
+			inv * inv * apex.x + 2.0 * inv * dive * diveCtrl.x + dive * dive * p3.x,
+			inv * inv * apex.y + 2.0 * inv * dive * diveCtrl.y + dive * dive * p3.y,
+			inv * inv * apex.z + 2.0 * inv * dive * diveCtrl.z + dive * dive * p3.z
+		);
+	}
+
+	private static Vec3 cubicBezier(final Vec3 p0, final Vec3 p1, final Vec3 p2, final Vec3 p3, final double t) {
+		double u = 1.0 - t;
+		double tt = t * t;
+		double uu = u * u;
+		double uuu = uu * u;
+		double ttt = tt * t;
+		return p0.scale(uuu)
+			.add(p1.scale(3.0 * uu * t))
+			.add(p2.scale(3.0 * u * tt))
+			.add(p3.scale(ttt));
+	}
+
+	private static void submitRibbon(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final Vec3 start,
+		final Vec3 end,
+		final Vec3 side,
+		final float halfWidth,
+		final int rgb,
+		final float alpha,
+		final float v0,
+		final float v1
+	) {
+		int a = Mth.clamp((int) (alpha * 255.0F), 0, 255);
+		if (a <= 0 || halfWidth <= 0.001F) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(texture),
+			(pose, consumer) -> emitDoubleSidedRibbon(pose, consumer, start, end, side, halfWidth, r, g, b, a, v0, v1)
+		);
+	}
+
+	private static void emitDoubleSidedRibbon(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final Vec3 p0,
+		final Vec3 p1,
+		final Vec3 side,
+		final float halfWidth,
+		final int r, final int g, final int b, final int a,
+		final float v0, final float v1
+	) {
+		float sx = (float) (side.x * halfWidth);
+		float sy = (float) (side.y * halfWidth);
+		float sz = (float) (side.z * halfWidth);
+
+		float x0 = (float) p0.x;
+		float y0 = (float) p0.y;
+		float z0 = (float) p0.z;
+		float x1 = (float) p1.x;
+		float y1 = (float) p1.y;
+		float z1 = (float) p1.z;
+
+		// Front face
+		consumer.addVertex(pose, x0 - sx, y0 - sy, z0 - sz).setColor(r, g, b, a).setUv(0.0F, v0)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1 - sx, y1 - sy, z1 - sz).setColor(r, g, b, a).setUv(0.0F, v1)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1 + sx, y1 + sy, z1 + sz).setColor(r, g, b, a).setUv(1.0F, v1)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x0 + sx, y0 + sy, z0 + sz).setColor(r, g, b, a).setUv(1.0F, v0)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+		// Back face
+		consumer.addVertex(pose, x0 + sx, y0 + sy, z0 + sz).setColor(r, g, b, a).setUv(1.0F, v0)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1 + sx, y1 + sy, z1 + sz).setColor(r, g, b, a).setUv(1.0F, v1)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1 - sx, y1 - sy, z1 - sz).setColor(r, g, b, a).setUv(0.0F, v1)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x0 - sx, y0 - sy, z0 - sz).setColor(r, g, b, a).setUv(0.0F, v0)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+	}
+
+	private static void emitCrossedQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float half,
+		final int r, final int g, final int b, final int a,
+		final float ux, final float uy, final float uz,
+		final float vx, final float vy, final float vz
+	) {
+		float ax = (-ux - vx) * half, ay = (-uy - vy) * half, az = (-uz - vz) * half;
+		float bx = (-ux + vx) * half, by = (-uy + vy) * half, bz = (-uz + vz) * half;
+		float cx = (ux + vx) * half, cy = (uy + vy) * half, cz = (uz + vz) * half;
+		float dx = (ux - vx) * half, dy = (uy - vy) * half, dz = (uz - vz) * half;
+
+		consumer.addVertex(pose, ax, ay, az).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, bx, by, bz).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, cx, cy, cz).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, dx, dy, dz).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+		consumer.addVertex(pose, dx, dy, dz).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, cx, cy, cz).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, bx, by, bz).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, ax, ay, az).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+	}
+
+	private static void emitVerticalPlane(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float halfWidth,
+		final float height,
+		final int r, final int g, final int b, final int a,
+		final float axisX, final float axisZ
+	) {
+		float x0 = -axisX * halfWidth;
+		float z0 = -axisZ * halfWidth;
+		float x1 = axisX * halfWidth;
+		float z1 = axisZ * halfWidth;
+
+		consumer.addVertex(pose, x0, 0.0F, z0).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x0, height, z0).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1, height, z1).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1, 0.0F, z1).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+		consumer.addVertex(pose, x1, 0.0F, z1).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x1, height, z1).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x0, height, z0).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, x0, 0.0F, z0).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+	}
+
+	private static void emitHorizontalQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float half,
+		final int r, final int g, final int b, final int a
+	) {
+		consumer.addVertex(pose, -half, 0.0F, -half).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, -half, 0.0F, half).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, half, 0.0F, half).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+		consumer.addVertex(pose, half, 0.0F, -half).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+	}
+
+	private static Vec3 cameraSide(final Vec3 dir, final Vec3 relMid) {
+		Vec3 toCam = relMid.scale(-1.0);
+		Vec3 side = dir.cross(toCam);
+		if (side.lengthSqr() < 1.0E-6) {
+			return arbitraryPerp(dir);
+		}
+		return side.normalize();
+	}
+
+	private static Vec3 arbitraryPerp(final Vec3 dir) {
+		Vec3 helper = Math.abs(dir.y) > 0.9 ? new Vec3(1.0, 0.0, 0.0) : new Vec3(0.0, 1.0, 0.0);
+		return dir.cross(helper).normalize();
+	}
+}

@@ -5,14 +5,16 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * The Steadfast Prayer: twenty seconds in which no harmful status lands on the holder, paid for with nine
- * tenths of the damage the holder deals.
+ * The Steadfast Prayer: twelve seconds in which no harmful status lands on the holder; when awakened,
+ * allies within eight blocks share the immunity.
  */
 public final class SteadfastPrayer {
-	/** The prayer lasts twenty seconds. */
-	public static final int PRAYER_TICKS = 400;
+	/** The prayer lasts twelve seconds. */
+	public static final int PRAYER_TICKS = 240;
 	/** The share of the holder's outgoing damage that survives the prayer. */
-	public static final double OUTGOING_DAMAGE_SHARE = 0.10;
+	public static final double OUTGOING_DAMAGE_SHARE = 1.0;
+	/** The reach within which an awakened prayer shares debuff immunity with allies. */
+	public static final double AWAKENED_RADIUS = 8.0;
 
 	private SteadfastPrayer() {
 	}

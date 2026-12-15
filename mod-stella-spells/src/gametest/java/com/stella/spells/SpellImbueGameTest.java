@@ -374,6 +374,73 @@ public class SpellImbueGameTest {
 		helper.succeed();
 	}
 
+	@GameTest(maxTicks = 100)
+	public void sharedImbueProcCapsChanceAtHalfAndCastsAtMostOnePerHit(final GameTestHelper helper) {
+		ServerPlayer player = wielder(helper, SPARK_SHOT);
+		ItemStack sword = new ItemStack(Items.IRON_SWORD);
+		sword.set(SpellImbue.IMBUED, new SpellImbue.ImbuedSpell(List.of(SPARK_SHOT, STONEGUARD, LIFE_BLOOM)));
+		player.setItemInHand(InteractionHand.MAIN_HAND, sword);
+		Mob zombie = zombie(helper, 2, 4);
+		double chanceAtZero;
+		double chanceAtHighLuk;
+		int castsOnWin;
+		int castsAtCap;
+		try {
+			SpellImbue.setLukSource((holder, key) -> 0.0);
+			chanceAtZero = SpellImbue.procChance(player);
+			SpellImbue.setLukSource((holder, key) -> "luk".equals(key) ? 100.0 : 0.0);
+			chanceAtHighLuk = SpellImbue.procChance(player);
+
+			SpellImbue.setProcRoll(() -> 0.0);
+			int beforeWin = CASTS.getOrDefault(player.getUUID(), List.of()).size();
+			hit(helper, player, zombie);
+			castsOnWin = CASTS.getOrDefault(player.getUUID(), List.of()).size() - beforeWin;
+
+			SpellImbue.setProcRoll(() -> SpellImbue.MAX_PROC_CHANCE);
+			int beforeCap = CASTS.getOrDefault(player.getUUID(), List.of()).size();
+			hit(helper, player, zombie);
+			castsAtCap = CASTS.getOrDefault(player.getUUID(), List.of()).size() - beforeCap;
+		} finally {
+			SpellImbue.setProcRoll(() -> 0.0);
+			SpellImbue.setLukSource(null);
+		}
+		LOG.info("[SPELLTEST] test=sharedImbueProcCapsChanceAtHalfAndCastsAtMostOnePerHit RESULT chanceAtZero={} chanceAtHighLuk={} castsOnWin={} castsAtCap={}",
+			chanceAtZero, chanceAtHighLuk, castsOnWin, castsAtCap);
+		helper.assertTrue(Math.abs(chanceAtZero - SpellImbue.PROC_BASE_CHANCE) < 1.0e-6, "0 LUK chance was " + chanceAtZero);
+		helper.assertTrue(Math.abs(chanceAtHighLuk - SpellImbue.MAX_PROC_CHANCE) < 1.0e-6, "high LUK chance was " + chanceAtHighLuk);
+		helper.assertTrue(castsOnWin == SpellImbue.MAX_PROCS_PER_HIT, "winning hit cast " + castsOnWin + " spells");
+		helper.assertTrue(castsAtCap == 0, "roll at cap still cast " + castsAtCap + " spells");
+		zombie.discard();
+		helper.succeed();
+	}
+
+	@GameTest(maxTicks = 100)
+	public void sharedImbueProcExcludesInvalidIncompatibleAndCoolingEntries(final GameTestHelper helper) {
+		ServerPlayer player = wielder(helper, SPARK_SHOT);
+		Mob zombie = zombie(helper, 2, 4);
+		// Put SPARK_SHOT on cooldown via right-click (non-proc cast).
+		net.minecraft.world.InteractionResult useResult = net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.invoker().interact(
+			player, helper.getLevel(), InteractionHand.MAIN_HAND, zombie, new net.minecraft.world.phys.EntityHitResult(zombie)
+		);
+		helper.assertTrue(useResult == net.minecraft.world.InteractionResult.SUCCESS, "right-click did not cast SPARK_SHOT to start cooldown: " + useResult);
+		ItemStack mixed = new ItemStack(Items.IRON_SWORD);
+		mixed.set(SpellImbue.IMBUED, new SpellImbue.ImbuedSpell(List.of(
+			Identifier.parse("mod-stella-spells:missing_spell"),
+			Identifier.parse("mod-stella-spells:tide_lungs"),
+			SPARK_SHOT,
+			STONEGUARD
+		)));
+		player.setItemInHand(InteractionHand.MAIN_HAND, mixed);
+		int before = CASTS.getOrDefault(player.getUUID(), List.of()).size();
+		hit(helper, player, zombie);
+		List<Identifier> all = CASTS.getOrDefault(player.getUUID(), List.of());
+		List<Identifier> afterHit = all.subList(before, all.size());
+		LOG.info("[SPELLTEST] test=sharedImbueProcExcludesInvalidIncompatibleAndCoolingEntries RESULT casts={}", afterHit);
+		helper.assertTrue(afterHit.equals(List.of(STONEGUARD)), "expected only STONEGUARD to proc, got " + afterHit);
+		zombie.discard();
+		helper.succeed();
+	}
+
 	private static void hit(final GameTestHelper helper, final ServerPlayer player, final Mob zombie) {
 		zombie.damageCooldownTime = 0;
 		zombie.hurtServer(helper.getLevel(), helper.getLevel().damageSources().playerAttack(player), HIT);

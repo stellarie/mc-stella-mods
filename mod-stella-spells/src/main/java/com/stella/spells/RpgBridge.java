@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  * mod gave no number, and the caller keeps its own flat one.
  */
 public final class RpgBridge {
+	/** Maximum RPG effect strength multiplier for scaled status potency and absorption capacity. */
+	public static final double MAX_EFFECT_STRENGTH_MULTIPLIER = 3.0;
 	/** A vanilla flat damage of 1 is this many percent of MATK, and of a skill's stat for a skill book. */
 	public static final double SKILL_PERCENT_PER_FLAT = 50.0;
 	/** A vanilla flat heal of 1 is this heal coefficient. */
@@ -666,6 +668,24 @@ public final class RpgBridge {
 	static double durationMultiplier(final LivingEntity caster) {
 		double multiplier = stats().durationMultiplier(caster);
 		return positive(multiplier) ? multiplier : 1.0;
+	}
+
+	/** Bounded RPG effect strength multiplier derived from existing bridge power, with neutral fallback 1.0. */
+	static double effectStrengthMultiplier(final LivingEntity caster) {
+		if (!(caster instanceof Player player)) {
+			return 1.0;
+		}
+		double power = stats().power(player);
+		if (!positive(power)) {
+			return 1.0;
+		}
+		return Math.max(1.0, Math.min(MAX_EFFECT_STRENGTH_MULTIPLIER, power));
+	}
+
+	/** Scales a 0-based effect amplifier by bounded RPG effect strength without dropping below the base amplifier. */
+	static int scaledAmplifier(final LivingEntity caster, final int baseAmplifier) {
+		int scaledLevel = (int) Math.round((baseAmplifier + 1) * effectStrengthMultiplier(caster));
+		return Math.max(baseAmplifier, scaledLevel - 1);
 	}
 
 	/** The lowest MATK roll of the caster in K units, or NaN when the RPG mod gives none. */

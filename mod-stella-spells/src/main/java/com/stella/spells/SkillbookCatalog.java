@@ -10,7 +10,7 @@ public final class SkillbookCatalog {
 	public static final List<SpellDefinition> DEFINITIONS = List.of(
 		definition("cleave", Items.IRON_AXE, 100, 11_653_955, TargetMode.SELF, FighterSkills::applyCleave),
 		definition("leap_slam", Items.PISTON, 240, 9_267_931, TargetMode.HOSTILE, FighterSkills::applyLeapSlam),
-		definition("whirlwind", Items.BREEZE_ROD, 300, 8_860_204, TargetMode.SELF, FighterSkills::applyWhirlwind),
+		definition("whirlwind", Items.BREEZE_ROD, 200, 8_860_204, TargetMode.SELF, FighterSkills::applyWhirlwind),
 		definition("shield_bash", Items.SHIELD, 160, 9_267_158, TargetMode.HOSTILE, FighterSkills::applyShieldBash),
 		definition("charge", Items.LEATHER, 200, 11_329_321, TargetMode.SELF, FighterSkills::applyCharge),
 		definition("execute", Items.IRON_SWORD, 240, 14_746_249, TargetMode.HOSTILE, FighterSkills::applyExecute),
@@ -18,6 +18,7 @@ public final class SkillbookCatalog {
 		definition("counter_stance", Items.TRIPWIRE_HOOK, 200, 15_102_646, TargetMode.SELF, FighterSkills::applyCounterStance),
 		definition("iron_skin", Items.RAW_IRON, 600, 9_530_554, TargetMode.SELF, FighterSkills::applyIronSkin),
 		definition("earthsplitter", Items.TUFF, 240, 9_137_998, TargetMode.SELF, FighterSkills::applyEarthsplitter),
+		definition("disarm", Items.SHEARS, 600, 0xE04F5F, TargetMode.HOSTILE, FighterSkills::applyDisarm),
 		definition("arrow_crafting", Items.STICK, 100, 13_343_252, TargetMode.SELF, ArcherSkills::applyArrowCrafting, School.ARCHER),
 		definition("multishot", Items.ARROW, 100, 12_073_291, TargetMode.SELF, ArcherSkills::applyGrapple, School.ARCHER),
 		definition("piercing_shot", Items.SPECTRAL_ARROW, 160, 7_148_392, TargetMode.SELF, ArcherSkills::applyPiercingShot, School.ARCHER),

@@ -6,7 +6,8 @@
 		"FirstPersonHandsMixin",
 		"PlayerItemInHandLayerMixin",
 		"SkeletonSlotLabelMixin",
-		"MultiPlayerGameModeDrawMixin"
+		"MultiPlayerGameModeDrawMixin",
+		"StaffGlowItemStackMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

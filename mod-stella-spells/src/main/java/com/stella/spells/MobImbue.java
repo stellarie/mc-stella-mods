@@ -120,6 +120,11 @@ final class MobImbue {
 				hurt(level, wielder, owner, victim, power, MoreSpells.EMBER_DAMAGE);
 				victim.igniteForTicks(ticks(duration, MoreSpells.EMBER_BURN_TICKS));
 			}
+			case "disarm" -> effect(wielder, victim, new MobEffectInstance(SpellStatus.DISARMED, ticks(duration, SpellNumbers.DISARM.duration().ticks()), 0));
+			case "aimed_bolt" -> {
+				hurt(level, wielder, owner, victim, power, 6.0F);
+				effect(wielder, victim, new MobEffectInstance(MobEffects.SLOWNESS, ticks(duration, 40), SpellNumbers.SLOWNESS_ROOT_AMPLIFIER));
+			}
 			default -> {
 				return false;
 			}

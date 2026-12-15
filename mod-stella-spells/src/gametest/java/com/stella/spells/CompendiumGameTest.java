@@ -35,7 +35,9 @@ public class CompendiumGameTest {
 	private static final Identifier IRON_SKIN = id("iron_skin");
 	private static final Identifier FROSTBIND = id("frostbind");
 	private static final Identifier SPARK_SHOT = id("spark_shot");
-	private static final int COMPENDIUM_COOLDOWN_TICKS = 600;
+	private static final Identifier STONEGUARD = id("stoneguard");
+	private static final Identifier SOUL_VULCAN = id("soul_vulcan");
+	private static final Identifier SPELL_WRITER = id("spell_writer");
 
 	private static int lastCost;
 
@@ -85,15 +87,55 @@ public class CompendiumGameTest {
 		boolean speed = caster.hasEffect(MobEffects.SPEED);
 		boolean resistance = caster.hasEffect(MobEffects.RESISTANCE);
 		boolean resting = caster.getCooldowns().isOnCooldown(held);
-		LOG.info("[COMPENDIUMTEST] test=aCompendiumCastsEveryStoredSpellAtOnceThenRests RESULT speed={} resistance={} resting={}", speed, resistance, resting);
+		int expectedCooldown = CompendiumItem.cooldownTicks(held);
+		LOG.info("[COMPENDIUMTEST] test=aCompendiumCastsEveryStoredSpellAtOnceThenRests RESULT speed={} resistance={} resting={} expectedCooldown={}",
+			speed, resistance, resting, expectedCooldown);
 		helper.assertTrue(speed && resistance, "the Compendium cast speed=" + speed + " resistance=" + resistance);
 		helper.assertTrue(resting, "the Compendium took no cooldown");
-		for (int i = 0; i < COMPENDIUM_COOLDOWN_TICKS - 1; i++) {
+		for (int i = 0; i < expectedCooldown - 1; i++) {
 			caster.getCooldowns().tick();
 		}
-		helper.assertTrue(caster.getCooldowns().isOnCooldown(held), "the cooldown ended before " + COMPENDIUM_COOLDOWN_TICKS + " ticks");
+		helper.assertTrue(caster.getCooldowns().isOnCooldown(held), "the cooldown ended before " + expectedCooldown + " ticks");
 		caster.getCooldowns().tick();
-		helper.assertFalse(caster.getCooldowns().isOnCooldown(held), "the cooldown outlasted " + COMPENDIUM_COOLDOWN_TICKS + " ticks");
+		helper.assertFalse(caster.getCooldowns().isOnCooldown(held), "the cooldown outlasted " + expectedCooldown + " ticks");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void theAnvilRejectsAFifthCompendiumEntryWithZeroCost(final GameTestHelper helper) {
+		ServerPlayer player = FighterBooksGameTest.caster(helper);
+		ItemStack four = filled(QUICKSILVER, IRON_SKIN, FROSTBIND, SPARK_SHOT);
+		ItemStack fifth = anvil(helper, player, four, new ItemStack(item(STONEGUARD)));
+		int fifthCost = lastCost;
+		LOG.info("[COMPENDIUMTEST] test=theAnvilRejectsAFifthCompendiumEntryWithZeroCost RESULT fifth={} cost={}", fifth, fifthCost);
+		helper.assertTrue(fifth.isEmpty(), "a fifth Compendium entry produced " + fifth);
+		helper.assertTrue(fifthCost == 0, "a rejected fifth Compendium entry charged " + fifthCost);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void legacyCompendiumResolvesFirstFourValidDistinctWithoutRewritingAndClampsCooldown(final GameTestHelper helper) {
+		Identifier missing = id("missing_spell");
+		List<Identifier> raw = List.of(missing, QUICKSILVER, QUICKSILVER, IRON_SKIN, FROSTBIND, SPARK_SHOT, STONEGUARD);
+		ItemStack legacy = new ItemStack(compendium());
+		legacy.set(SpellImbue.IMBUED, new SpellImbue.ImbuedSpell(raw));
+
+		List<Identifier> activeIds = CompendiumItem.activeDefinitions(legacy).stream().map(SpellDefinition::id).toList();
+		List<Identifier> storedAfter = SpellImbue.spellsOf(legacy);
+		int lowCooldown = CompendiumItem.cooldownTicks(filled(SPARK_SHOT));
+		int midCooldown = CompendiumItem.cooldownTicks(filled(QUICKSILVER, SPARK_SHOT));
+		int highCooldown = CompendiumItem.cooldownTicks(filled(SOUL_VULCAN, SPELL_WRITER));
+		String tooltipText = String.join(" ", DescriptionSupport.text(SpellImbue.tooltipLines(filled(QUICKSILVER, SPARK_SHOT))));
+
+		LOG.info("[COMPENDIUMTEST] test=legacyCompendiumResolvesFirstFourValidDistinctWithoutRewritingAndClampsCooldown RESULT active={} low={} mid={} high={}",
+			activeIds, lowCooldown, midCooldown, highCooldown);
+		helper.assertTrue(activeIds.equals(List.of(QUICKSILVER, IRON_SKIN, FROSTBIND, SPARK_SHOT)), "active definitions were " + activeIds);
+		helper.assertTrue(storedAfter.equals(raw), "legacy component was rewritten to " + storedAfter);
+		helper.assertTrue(lowCooldown == CompendiumItem.MIN_COOLDOWN_TICKS, "low cooldown was " + lowCooldown);
+		helper.assertTrue(midCooldown == SpellbookCatalog.get(QUICKSILVER).baseCooldownTicks() + SpellbookCatalog.get(SPARK_SHOT).baseCooldownTicks(),
+			"mid cooldown was " + midCooldown);
+		helper.assertTrue(highCooldown == CompendiumItem.MAX_COOLDOWN_TICKS, "high cooldown was " + highCooldown);
+		helper.assertTrue(tooltipText.contains(String.valueOf(midCooldown / 20)), "tooltip missing calculated cooldown: " + tooltipText);
 		helper.succeed();
 	}
 

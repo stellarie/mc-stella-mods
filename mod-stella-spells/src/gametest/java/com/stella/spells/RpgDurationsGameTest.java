@@ -39,14 +39,20 @@ public class RpgDurationsGameTest {
 
 	private static final class Stub implements RpgBridge.Stats {
 		private final double multiplier;
+		private final double power;
 
 		Stub(final double multiplier) {
+			this(multiplier, 1.0);
+		}
+
+		Stub(final double multiplier, final double power) {
 			this.multiplier = multiplier;
+			this.power = power;
 		}
 
 		@Override
 		public double power(final Player player) {
-			return 1.0;
+			return this.power;
 		}
 
 		@Override
@@ -322,6 +328,94 @@ public class RpgDurationsGameTest {
 
 		LOG.info("[SPELLTEST] class=RpgDurationsGameTest test=mobUsesNewDurations RESULT wrong={}", wrong);
 		helper.assertTrue(wrong.isEmpty(), "mob numbers: " + wrong);
+		helper.succeed();
+	}
+
+	@GameTest(maxTicks = 60)
+	public void rpgEffectStrengthScalesWitherPlagueAndAegisWithoutDuplicateDuration(final GameTestHelper helper) {
+		List<String> wrong = new ArrayList<>();
+		List<MobEffectInstance> cloudEffects = new ArrayList<>();
+		List<AreaEffectCloud> clouds = new ArrayList<>();
+		try {
+			MoreSpells.setRecorder((caster, cloud, effect) -> {
+				clouds.add(cloud);
+				cloudEffects.add(effect);
+			});
+			ServerPlayer caster = aimedCaster(helper);
+			Mob target = zombie(helper, 2, 5);
+			Vec3 spot = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 1, 8)));
+
+			// 2.0x power & 2.0x duration multiplier: potency scales, duration scales once (no duplicate growth).
+			RpgBridge.setStats(new Stub(2.0, 2.0));
+			target.removeAllEffects();
+			apply(caster, "wither_seal", target, null);
+			MobEffectInstance wither2x = target.getEffect(MobEffects.WITHER);
+			if (wither2x == null || wither2x.getAmplifier() != 3 || wither2x.getDuration() != 600) {
+				wrong.add("wither_2x=" + wither2x);
+			}
+
+			cloudEffects.clear();
+			clouds.clear();
+			apply(caster, "plague_cloud", null, spot);
+			if (clouds.size() != 1 || cloudEffects.size() != 1) {
+				wrong.add("plague_2x_count=" + clouds.size());
+			} else {
+				AreaEffectCloud cloud = clouds.get(0);
+				MobEffectInstance poison = cloudEffects.get(0);
+				if (poison.getAmplifier() != 1 || poison.getDuration() != MoreSpells.PLAGUE_POISON_TICKS
+					|| cloud.getDuration() != 600 || Math.abs(cloud.getRadius() - MoreSpells.PLAGUE_RADIUS) > 0.001F) {
+					wrong.add("plague_2x_amp=" + poison.getAmplifier() + " dur=" + cloud.getDuration() + " rad=" + cloud.getRadius());
+				}
+				cloud.discard();
+			}
+
+			caster.removeAllEffects();
+			apply(caster, "aegis_of_the_deep", null, null);
+			MobEffectInstance abs2x = caster.getEffect(MobEffects.ABSORPTION);
+			MobEffectInstance res2x = caster.getEffect(MobEffects.RESISTANCE);
+			if (abs2x == null || abs2x.getAmplifier() != 3 || abs2x.getDuration() != HALF_HOUR
+				|| res2x == null || res2x.getAmplifier() != 0 || res2x.getDuration() != HALF_HOUR
+				|| caster.getAbsorptionAmount() != 16.0F) {
+				wrong.add("aegis_2x_abs=" + abs2x + " res=" + res2x + " hp=" + caster.getAbsorptionAmount());
+			}
+
+			// 5.0x power is clamped to MAX_EFFECT_STRENGTH_MULTIPLIER (3.0x).
+			RpgBridge.setStats(new Stub(2.0, 5.0));
+			target.removeAllEffects();
+			apply(caster, "wither_seal", target, null);
+			MobEffectInstance witherCap = target.getEffect(MobEffects.WITHER);
+			if (witherCap == null || witherCap.getAmplifier() != 5 || witherCap.getDuration() != 600) {
+				wrong.add("wither_cap=" + witherCap);
+			}
+
+			cloudEffects.clear();
+			clouds.clear();
+			apply(caster, "plague_cloud", null, spot);
+			if (clouds.size() != 1 || cloudEffects.size() != 1) {
+				wrong.add("plague_cap_count=" + clouds.size());
+			} else {
+				if (cloudEffects.get(0).getAmplifier() != 2) {
+					wrong.add("plague_cap_amp=" + cloudEffects.get(0).getAmplifier());
+				}
+				clouds.get(0).discard();
+			}
+
+			caster.removeAllEffects();
+			apply(caster, "aegis_of_the_deep", null, null);
+			MobEffectInstance absCap = caster.getEffect(MobEffects.ABSORPTION);
+			MobEffectInstance resCap = caster.getEffect(MobEffects.RESISTANCE);
+			if (absCap == null || absCap.getAmplifier() != 5 || absCap.getDuration() != HALF_HOUR
+				|| resCap == null || resCap.getAmplifier() != 0 || caster.getAbsorptionAmount() != 24.0F) {
+				wrong.add("aegis_cap_abs=" + absCap + " res=" + resCap + " hp=" + caster.getAbsorptionAmount());
+			}
+
+			LOG.info("[SPELLTEST] class=RpgDurationsGameTest test=rpgEffectStrengthScalesWitherPlagueAndAegisWithoutDuplicateDuration RESULT wrong={}", wrong);
+			helper.assertTrue(wrong.isEmpty(), "RPG effect strength scaling mismatches: " + wrong);
+			helper.getLevel().getServer().getPlayerList().remove(caster);
+		} finally {
+			MoreSpells.setRecorder(null);
+			RpgBridge.setStats(null);
+		}
 		helper.succeed();
 	}
 

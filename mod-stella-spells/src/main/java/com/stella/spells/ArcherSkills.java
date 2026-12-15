@@ -71,11 +71,17 @@ public final class ArcherSkills {
 	static final int TRIANGLE_SHOT_OFFER_TICKS = 36_000;
 	/** Concentrate: half an hour of a steadier aim, paid through the RPG mod's own stat and critical seams. */
 	static final int CONCENTRATE_TICKS = 36_000;
-	/** Spectral Quiver: half an hour of arrows the bow does not need, at three quarters the damage. */
+	static final double CONCENTRATE_AWAKENED_CRIT_FACTOR = 1.15;
+	/** Grappling Hook awakened speed burst. */
+	static final int GRAPPLE_AWAKENED_SPEED_TICKS = 60;
+	/** Aimed Bolt awakened cooldown refund and pierce reach. */
+	static final double AIMED_BOLT_AWAKENED_CD_REFUND = 0.40;
+	static final double AIMED_BOLT_PIERCE_RANGE = 8.0;
+	/** Spectral Quiver: half an hour of arrows the bow does not need, at full damage (1.15x when awakened). */
 	static final int SPECTRAL_QUIVER_TICKS = 36_000;
-	static final double QUIVER_DAMAGE_FACTOR = 0.75;
-	/** What a +15 Elemental Quiver keeps: its Elemental Edge signature. */
-	static final double EDGED_QUIVER_DAMAGE_FACTOR = 0.90;
+	static final double QUIVER_DAMAGE_FACTOR = 1.0;
+	/** What an awakened or +15 Elemental Quiver keeps: +15% damage. */
+	static final double EDGED_QUIVER_DAMAGE_FACTOR = 1.15;
 	/** What a +15 Triangle Shot rolls: its Barrage signature. */
 	static final double BARRAGE_CHANCE = 0.50;
 	/** Wind Walk: half an hour at a quarter more walking speed. */
@@ -95,10 +101,19 @@ public final class ArcherSkills {
 	static final float PIERCING_STEP = 0.25F;
 	/** Every archer skill reaches this far, in blocks, and no further. */
 	static final int SKILL_RANGE_BLOCKS = 24;
-	/** Arrow Shower: how many arrows it looses, over how many ticks, and what the cast costs in arrows. */
-	static final int ARROW_SHOWER_ARROWS = 64;
-	static final int AWAKENED_ARROW_SHOWER_ARROWS = 128;
-	static final int ARROW_SHOWER_TICKS = 80;
+	/** Seraph's Volley (arrow_rain): 3 volleys of 9 arrows at ticks 0, 5, 10; awakened adds a 4th volley of 12 at tick 15. */
+	static final int SERAPH_VOLLEY_COUNT = 3;
+	static final int SERAPH_VOLLEY_ARROWS = 9;
+	static final int SERAPH_AWAKENED_VOLLEY_ARROWS = 12;
+	static final int SERAPH_VOLLEY_INTERVAL_TICKS = 5;
+	static final double SERAPH_CONE_DEGREES = 60.0;
+	static final double SERAPH_RANGE_BLOCKS = 16.0;
+	static final float SERAPH_VOLLEY_ATK_FACTOR = 0.70F;
+	static final float SERAPH_AWAKENED_VOLLEY_ATK_FACTOR = 1.00F;
+	static final double SERAPH_THIRD_VOLLEY_KNOCKBACK = 1.5;
+	static final int ARROW_SHOWER_ARROWS = SERAPH_VOLLEY_COUNT * SERAPH_VOLLEY_ARROWS;
+	static final int AWAKENED_ARROW_SHOWER_ARROWS = ARROW_SHOWER_ARROWS + SERAPH_AWAKENED_VOLLEY_ARROWS;
+	static final int ARROW_SHOWER_TICKS = SERAPH_VOLLEY_INTERVAL_TICKS * SERAPH_VOLLEY_COUNT;
 	static final int ARROW_SHOWER_COST = 4;
 	/** The side, in blocks, of the square around the aimed point that the arrows come down on, and their loosing speed. */
 	static final double ARROW_SHOWER_SIDE = 3.0;
@@ -109,11 +124,15 @@ public final class ArcherSkills {
 	static final String RPG_FIXED_HIT_TAG = "mod-stella-rpg.fixed_hit";
 	/** The damage a shower arrow deals, in health points. It replaces the damage the arrow itself would deal. */
 	private static final AttachmentType<Float> SHOWER_DAMAGE = AttachmentRegistry.create(SpellStatus.id("arrow_shower_damage"));
+	/** The volley key an arrow belongs to, so each victim is hit at most once per volley. */
+	private static final AttachmentType<String> SHOWER_VOLLEY = AttachmentRegistry.create(SpellStatus.id("arrow_shower_volley"));
 	/** The speed of an arrow from a fully drawn bow, and from a loaded crossbow: the plain damage of a shower arrow. */
 	private static final double FULL_DRAW_SPEED = 3.0;
 	private static final double CROSSBOW_ARROW_SPEED = 3.15;
 	/** Marks an arrow the shower loosed, so the damage seam and the friendly-fire rule can find it. */
 	static final String SHOWER_TAG = Spellbooks.MOD_ID + ".arrow_shower";
+	/** Marks an arrow from Seraph's Volley 3rd volley, which applies a 1.5-block knockback. */
+	static final String SHOWER_VOLLEY_3_TAG = Spellbooks.MOD_ID + ".arrow_shower_v3";
 	/** Where an arrow leaves: behind the caster, to one side, at shoulder height. All in blocks. */
 	static final double SHOWER_BEHIND_MIN = 1.0;
 	static final double SHOWER_BEHIND_MAX = 2.0;
@@ -142,13 +161,17 @@ public final class ArcherSkills {
 	static final int PARROT_HITS = 3;
 	static final int PARROT_GLOW_TICKS = 60;
 	static final double PARROT_XP_SHARE = 0.35;
-	/** Double Strafe's hits on its target, and the reach of its shot. */
+	/** Double Strafe (Ricochet Strafe): hits on its target, bounce count, and reach. */
 	static final int DOUBLE_STRAFE_HITS = 2;
+	static final int AWAKENED_STRAFE_HITS = 3;
+	static final double RICOCHET_RANGE = 5.0;
+	static final int RICOCHET_BOUNCES = 1;
+	static final int AWAKENED_RICOCHET_BOUNCES = 2;
 	static final double RAPID_FIRE_RANGE = SKILL_RANGE_BLOCKS;
-	/** Vultures Eye: half an hour in which a far hit gains this much per block beyond the near range, up to a cap. */
+	/** Vultures Eye: half an hour in which a far hit gains this much per block beyond the near range, up to a cap (reached within 20-24 blocks). */
 	static final int VULTURES_EYE_TICKS = 36_000;
 	static final double VULTURE_NEAR_BLOCKS = 8.0;
-	static final double VULTURE_PER_BLOCK = 0.02;
+	static final double VULTURE_PER_BLOCK = 0.0375;
 	static final double VULTURE_CAP = 0.40;
 	static final double VULTURE_AWAKENED_CAP = 0.60;
 	/** Blitz Beat: half an hour of a chance to call the falcon, which strikes this often, this many ticks apart. */
@@ -167,15 +190,22 @@ public final class ArcherSkills {
 	static final double SHARP_SHOOTING_CRIT_CHANCE = 0.30;
 	static final double TRUE_SIGHT_CRIT_CHANCE = 0.15;
 	static final double TRUE_SIGHT_AWAKENED_CRIT_CHANCE = 0.25;
-	/** Ankle Snare: how near a foe has to come to spring a trap, and how many traps one archer keeps. */
-	static final double ANKLE_SNARE_RADIUS = 1.5;
+	/** Ankle Snare (Caltrop Field): how near a foe has to come to spring a trap, and how many traps one archer keeps. */
+	static final double ANKLE_SNARE_RADIUS = 3.5;
+	static final double ANKLE_SNARE_AWAKENED_RADIUS = 5.0;
+	static final int ANKLE_SNARE_BLEED_TICKS = 100;
+	static final float ANKLE_SNARE_AWAKENED_DAMAGE = 3.0F;
 	static final int ANKLE_SNARE_LIFE_TICKS = 600;
 	static final int ANKLE_SNARE_ROOT_TICKS = 60;
 	static final int ANKLE_SNARE_MAX_TRAPS = 3;
-	/** Arrow Repel: the push on its target, and the distance the shipped text promises. */
-	static final double ARROW_REPEL_STRENGTH = 2.4;
+	/** Arrow Repel (Gale Shot): wind cone AoE push and stagger when awakened. */
+	static final double ARROW_REPEL_STRENGTH = 2.8;
 	static final double ARROW_REPEL_LIFT = 0.3;
-	static final double ARROW_REPEL_MIN_BLOCKS = 3.0;
+	static final double ARROW_REPEL_MIN_BLOCKS = 5.0;
+	static final double GALE_SHOT_CONE_DEGREES = 50.0;
+	static final double GALE_SHOT_AWAKENED_CONE_DEGREES = 70.0;
+	static final double GALE_SHOT_CONE_RANGE = 6.0;
+	static final int GALE_SHOT_STAGGER_TICKS = 30;
 	/** The books that need ammunition. Only Arrow Shower does; the rest need a bow, and a quiver adds its arrows. */
 	static final java.util.Set<String> AMMO_BOOKS = java.util.Set.of("arrow_rain");
 	/** Explosive Arrow's splash, and the three bomblets an awakened one scatters. */
@@ -203,6 +233,8 @@ public final class ArcherSkills {
 	private static final Map<UUID, List<UUID>> SHOWER_ARROWS = new ConcurrentHashMap<>();
 	/** Where those arrows left, in the same order. The test seam for the volley's shape. */
 	private static final Map<UUID, List<Vec3>> SHOWER_ORIGINS = new ConcurrentHashMap<>();
+	/** Victims already hit by each Seraph's Volley wave, so each victim takes at most one hit per volley. */
+	private static final Map<String, java.util.Set<UUID>> VOLLEY_HITS = new ConcurrentHashMap<>();
 	/** The server tick a player last struck a blow of their own, which holds the idle falcon back. */
 	private static final Map<UUID, Integer> LAST_BLOW = new ConcurrentHashMap<>();
 	/** The server tick the idle falcon may next attack a player's foe. */
@@ -243,6 +275,7 @@ public final class ArcherSkills {
 		SHOWERS.clear();
 		SHOWER_ARROWS.clear();
 		SHOWER_ORIGINS.clear();
+		VOLLEY_HITS.clear();
 		LAST_BLOW.clear();
 		PARROT_READY.clear();
 		PULSES_RUN.clear();
@@ -263,6 +296,7 @@ public final class ArcherSkills {
 		SHOWERS.remove(caster.getUUID());
 		SHOWER_ARROWS.remove(caster.getUUID());
 		SHOWER_ORIGINS.remove(caster.getUUID());
+		VOLLEY_HITS.keySet().removeIf(key -> key.startsWith(caster.getUUID() + ":"));
 		LAST_BLOW.remove(caster.getUUID());
 		PARROT_READY.remove(caster.getUUID());
 		PULSES_RUN.remove(caster.getUUID());
@@ -397,6 +431,9 @@ public final class ArcherSkills {
 		Vec3 eye = caster.getEyePosition();
 		caster.teleportTo(landing.x, landing.y, landing.z);
 		caster.resetFallDistance();
+		if (modifiers.awakened()) {
+			caster.addEffect(new MobEffectInstance(MobEffects.SPEED, GRAPPLE_AWAKENED_SPEED_TICKS, 1), caster);
+		}
 		ArcherVisuals.trail(level, caster, book("multishot"), eye, landing, ArcherVisuals.colorOf(arrow));
 		Spellbooks.LOGGER.info("[SPELL] event=GRAPPLE caster={} from={} landing={} reach={}",
 			caster.getUUID(), from, landing, from.distanceTo(landing));
@@ -458,25 +495,36 @@ public final class ArcherSkills {
 		if (!bowReady(caster)) {
 			return false;
 		}
-		caster.addEffect(new MobEffectInstance(SpellStatus.CONCENTRATE, CONCENTRATE_TICKS, SpellNumbers.SNARE_TRAP.amplifier()), caster);
+		int amp = modifiers.awakened() ? 1 : SpellNumbers.SNARE_TRAP.amplifier();
+		caster.addEffect(new MobEffectInstance(SpellStatus.CONCENTRATE, CONCENTRATE_TICKS, amp), caster);
 		caster.level().sendParticles(ParticleTypes.ITEM_COBWEB, caster.getX(), caster.getY(1.0), caster.getZ(), 16, 0.4, 0.4, 0.4, 0.02);
-		Spellbooks.LOGGER.info("[SPELL] event=CONCENTRATE caster={} ticks={} dex={} half={} bow={}",
+		Spellbooks.LOGGER.info("[SPELL] event=CONCENTRATE caster={} ticks={} dex={} half={} bow={} awakened={}",
 			caster.getUUID(), CONCENTRATE_TICKS, ConcentrateStats.CONCENTRATE_DEXTERITY,
-			ConcentrateStats.CONCENTRATE_CRITICAL_HALF, hasBowOrCrossbow(caster));
+			ConcentrateStats.CONCENTRATE_CRITICAL_HALF, hasBowOrCrossbow(caster), modifiers.awakened());
 		return true;
 	}
 
-	/** Spectral Quiver: half an hour in which the bow needs no arrow, at three quarters the damage. */
+	/** Extra crit/damage multiplier from Awakened Concentrate; 1.0 otherwise. */
+	static double concentrateAwakenedFactor(final Player caster) {
+		MobEffectInstance conc = caster.getEffect(SpellStatus.CONCENTRATE);
+		if (conc != null && conc.getAmplifier() >= 1 && caster instanceof ServerPlayer player && hasBowOrCrossbow(player)) {
+			return CONCENTRATE_AWAKENED_CRIT_FACTOR;
+		}
+		return 1.0;
+	}
+
+	/** Spectral Quiver: half an hour in which the bow needs no arrow, at full damage (1.15x when awakened). */
 	static boolean applyElementalQuiver(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
 		if (!bowReady(caster)) {
 			return false;
 		}
-		caster.addEffect(new MobEffectInstance(SpellStatus.SPECTRAL_QUIVER, SPECTRAL_QUIVER_TICKS, SpellNumbers.ELEMENTAL_QUIVER.amplifier()), caster);
+		int amp = modifiers.awakened() ? 1 : SpellNumbers.ELEMENTAL_QUIVER.amplifier();
+		caster.addEffect(new MobEffectInstance(SpellStatus.SPECTRAL_QUIVER, SPECTRAL_QUIVER_TICKS, amp), caster);
 		caster.level().sendParticles(ParticleTypes.OMINOUS_SPAWNING, caster.getX(), caster.getY(1.0), caster.getZ(), 16, 0.4, 0.4, 0.4, 0.02);
-		Spellbooks.LOGGER.info("[SPELL] event=SPECTRAL_QUIVER caster={} ticks={} factor={}",
-			caster.getUUID(), SPECTRAL_QUIVER_TICKS, QUIVER_DAMAGE_FACTOR);
+		Spellbooks.LOGGER.info("[SPELL] event=SPECTRAL_QUIVER caster={} ticks={} factor={} awakened={}",
+			caster.getUUID(), SPECTRAL_QUIVER_TICKS, quiverDamageFactor(caster), modifiers.awakened());
 		return true;
 	}
 
@@ -608,8 +656,14 @@ public final class ArcherSkills {
 			|| !(projectile.getOwner() instanceof ServerPlayer shooter) || !(victim.level() instanceof ServerLevel level)) {
 			return;
 		}
-		if (projectile.entityTags().contains(SHOWER_TAG)) {
-			victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, SHOWER_SLOW_TICKS, SHOWER_SLOW_AMPLIFIER), shooter);
+		if (projectile.entityTags().contains(SHOWER_VOLLEY_3_TAG)) {
+			Vec3 away = victim.position().subtract(shooter.position());
+			Vec3 horizontal = new Vec3(away.x, 0.0, away.z);
+			if (horizontal.lengthSqr() > 1.0E-6) {
+				horizontal = horizontal.normalize();
+				Vec3 push = horizontal.scale(0.55 * SERAPH_THIRD_VOLLEY_KNOCKBACK);
+				victim.push(push.x, 0.25, push.z);
+			}
 		}
 		Shot shot = SPENT.remove(shooter.getUUID());
 		if (shot == null) {
@@ -622,8 +676,38 @@ public final class ArcherSkills {
 					SpellNumbers.AIMED_BOLT.extraAmplifier()
 				), shooter);
 				level.sendParticles(ParticleTypes.ENCHANTED_HIT, victim.getX(), victim.getY(1.0), victim.getZ(), 12, 0.3, 0.3, 0.3, 0.02);
-				Spellbooks.LOGGER.info("[SPELL] event=AIMED_BOLT_HIT shooter={} victim={} damage={}",
-					shooter.getUUID(), victim.getUUID(), damage);
+				if (shot.modifiers().awakened()) {
+					ItemStack bookStack = new ItemStack(BuiltInRegistries.ITEM.getValue(book("aimed_bolt")));
+					if (!bookStack.isEmpty() && shooter.getCooldowns().isOnCooldown(bookStack)) {
+						float remaining = shooter.getCooldowns().getCooldownPercent(bookStack, 0.0F);
+						int baseCd = Math.max(1, shot.modifiers().cooldownTicks());
+						int reduced = Math.max(1, (int) Math.round(baseCd * remaining * (1.0 - AIMED_BOLT_AWAKENED_CD_REFUND)));
+						shooter.getCooldowns().addCooldown(bookStack, reduced);
+					}
+					Vec3 dir = victim.position().subtract(shooter.position());
+					Vec3 flatDir = new Vec3(dir.x, 0.0, dir.z);
+					if (flatDir.lengthSqr() > 1.0E-6) {
+						flatDir = flatDir.normalize();
+						for (Mob behind : foesAroundPoint(shooter, victim.position(), AIMED_BOLT_PIERCE_RANGE)) {
+							if (behind == victim) {
+								continue;
+							}
+							Vec3 toBehind = behind.position().subtract(victim.position());
+							Vec3 flatBehind = new Vec3(toBehind.x, 0.0, toBehind.z);
+							if (flatBehind.lengthSqr() > 1.0E-6 && flatBehind.normalize().dot(flatDir) >= 0.7) {
+								behind.hurtServer(level, RpgBridge.skillSource(shooter), damage);
+								behind.addEffect(new MobEffectInstance(
+									MobEffects.SLOWNESS, SpellNumbers.AIMED_BOLT.extraTicks(shot.modifiers()),
+									SpellNumbers.AIMED_BOLT.extraAmplifier()
+								), shooter);
+								level.sendParticles(ParticleTypes.ENCHANTED_HIT, behind.getX(), behind.getY(1.0), behind.getZ(), 10, 0.3, 0.3, 0.3, 0.02);
+								break;
+							}
+						}
+					}
+				}
+				Spellbooks.LOGGER.info("[SPELL] event=AIMED_BOLT_HIT shooter={} victim={} damage={} awakened={}",
+					shooter.getUUID(), victim.getUUID(), damage, shot.modifiers().awakened());
 			}
 			case EXPLOSIVE_ARROW -> {
 				detonate(shooter, victim, shot.modifiers(), false);
@@ -668,11 +752,10 @@ public final class ArcherSkills {
 	}
 
 	/**
-	 * Arrow Shower: real arrows leave from behind the caster, left and right in turn, and fly a low arc past it onto
-	 * a square {@link #ARROW_SHOWER_SIDE} blocks wide around the ground it looks at. The cast costs {@link #ARROW_SHOWER_COST}
-	 * arrows, from the quiver first and then the pack, and each spent arrow lends its kind to its share of the
-	 * shower. An imbued cast and a Spectral Quiver pay nothing. A caster who cannot pay casts nothing. Each arrow
-	 * deals the caster's average ranged roll when the RPG mod gives one, and slows the foe it hits.
+	 * Seraph's Volley (arrow_rain): mobile 60-degree forward cone with 16-block range and no self-root.
+	 * Fires 3 volleys of 9 arrows at ticks 0, 5, and 10 (70% ranged ATK per volley, hitting each victim at most
+	 * once per volley) with a 1.5-block knockback on the 3rd volley. Awakened unfolds into a 4-wing astral halo
+	 * firing a converging 4th volley of 12 arrows at 100% ranged ATK at tick 15.
 	 */
 	static boolean applyArrowRain(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
@@ -684,16 +767,20 @@ public final class ArcherSkills {
 		if (ammo == null) {
 			return false;
 		}
-		int count = modifiers.awakened() ? AWAKENED_ARROW_SHOWER_ARROWS : ARROW_SHOWER_ARROWS;
+		boolean awakened = modifiers.awakened();
+		int totalVolleys = awakened ? SERAPH_VOLLEY_COUNT + 1 : SERAPH_VOLLEY_COUNT;
+		int count = awakened ? AWAKENED_ARROW_SHOWER_ARROWS : ARROW_SHOWER_ARROWS;
 		RandomSource random = showerRandom != null ? showerRandom : caster.getRandom();
-		Shower shower = new Shower(showerSpots(point, count, random), ammo, weaponOf(caster), clock, averageRoll(caster), random);
+		String castPrefix = caster.getUUID() + ":" + clock + ":";
+		VOLLEY_HITS.keySet().removeIf(key -> key.startsWith(caster.getUUID() + ":"));
+		Shower shower = new Shower(ammo, weaponOf(caster), clock, averageRoll(caster), random, awakened, totalVolleys, castPrefix);
 		SHOWERS.put(caster.getUUID(), shower);
 		SHOWER_ARROWS.put(caster.getUUID(), new ArrayList<>());
 		SHOWER_ORIGINS.put(caster.getUUID(), new ArrayList<>());
 		ArcherVisuals.note(caster, ammo.get(0));
 		loosenDue(caster, shower, clock);
-		Spellbooks.LOGGER.info("[SPELL] event=ARROW_SHOWER caster={} arrows={} ticks={} cost={} damage={} at={} awakened={}",
-			caster.getUUID(), count, ARROW_SHOWER_TICKS, ammo.size(), shower.damage, point, modifiers.awakened());
+		Spellbooks.LOGGER.info("[SPELL] event=ARROW_SHOWER caster={} arrows={} volleys={} cost={} damage={} at={} awakened={}",
+			caster.getUUID(), count, totalVolleys, ammo.size(), shower.damage, point, awakened);
 		return true;
 	}
 
@@ -859,28 +946,86 @@ public final class ArcherSkills {
 		return arrow;
 	}
 
-	// Looses every arrow whose time has come: arrow k leaves at tick k times the shower's length over its size.
+	// Looses every due Seraph's Volley wave at ticks 0, 5, 10 (and 15 when awakened).
 	private static void loosenDue(final ServerPlayer caster, final Shower shower, final int now) {
-		int size = shower.spots.size();
-		while (shower.loosed < size && now - shower.startedAt >= (long) shower.loosed * ARROW_SHOWER_TICKS / size) {
-			Vec3 spot = shower.spots.get(shower.loosed);
-			Vec3 from = showerOrigin(caster, shower.loosed, shower.random);
-			ItemStack ammo = shower.ammo.get(shower.loosed % shower.ammo.size());
-			AbstractArrow arrow = spawnShowerArrow(caster, ammo, shower.weapon, from, showerVelocity(from, spot), shower.damage);
-			SHOWER_ARROWS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(arrow.getUUID());
-			SHOWER_ORIGINS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(from);
-			((ServerLevel) caster.level()).playSound(null, from.x, from.y, from.z, SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.5F,
-				0.8F + caster.getRandom().nextFloat() * 0.5F);
-			shower.loosed++;
+		while (shower.volleysFired < shower.totalVolleys
+			&& now - shower.startedAt >= shower.volleysFired * SERAPH_VOLLEY_INTERVAL_TICKS) {
+			int volleyIndex = shower.volleysFired;
+			boolean isAwakenedFinisher = volleyIndex == SERAPH_VOLLEY_COUNT;
+			int arrowCount = isAwakenedFinisher ? SERAPH_AWAKENED_VOLLEY_ARROWS : SERAPH_VOLLEY_ARROWS;
+			float atkFactor = isAwakenedFinisher ? SERAPH_AWAKENED_VOLLEY_ATK_FACTOR : SERAPH_VOLLEY_ATK_FACTOR;
+			float volleyDamage = Float.isNaN(shower.damage) ? NO_FIXED_DAMAGE : shower.damage * atkFactor;
+			String volleyKey = shower.castPrefix + volleyIndex;
+
+			SpellVisuals.seraphWings((ServerLevel) caster.level(), caster, shower.awakened, volleyIndex);
+
+			double baseYaw = Math.toRadians(caster.getYRot());
+			double halfCone = Math.toRadians(SERAPH_CONE_DEGREES * 0.5);
+			Vec3 eye = caster.getEyePosition();
+			Vec3 convergeTarget = eye.add(caster.getLookAngle().normalize().scale(SERAPH_RANGE_BLOCKS));
+
+			for (int i = 0; i < arrowCount; i++) {
+				double fraction = arrowCount == 1 ? 0.5 : (double) i / (arrowCount - 1);
+				double yawOffset = (fraction - 0.5) * 2.0 * halfCone;
+				Vec3 from = seraphWingOrigin(caster, i, arrowCount, isAwakenedFinisher);
+				Vec3 targetSpot;
+				if (isAwakenedFinisher) {
+					// Converging 4th volley: arrows arc from the 4-wing halo toward a tight forward cone.
+					double tightOffset = yawOffset * 0.35;
+					double yaw = baseYaw + tightOffset;
+					Vec3 dir = new Vec3(-Math.sin(yaw), Math.clamp(convergeTarget.subtract(eye).normalize().y, -0.35, 0.35), Math.cos(yaw)).normalize();
+					targetSpot = eye.add(dir.scale(SERAPH_RANGE_BLOCKS));
+				} else {
+					double yaw = baseYaw + yawOffset;
+					Vec3 dir = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw));
+					targetSpot = new Vec3(
+						caster.getX() + dir.x * SERAPH_RANGE_BLOCKS,
+						caster.getY() + 0.5,
+						caster.getZ() + dir.z * SERAPH_RANGE_BLOCKS
+					);
+				}
+				ItemStack ammo = shower.ammo.get(shower.loosed % shower.ammo.size());
+				AbstractArrow arrow = spawnShowerArrow(caster, ammo, shower.weapon, from, showerVelocity(from, targetSpot), volleyDamage);
+				((AttachmentTarget) arrow).setAttached(SHOWER_VOLLEY, volleyKey);
+				if (volleyIndex == 2) {
+					arrow.addTag(SHOWER_VOLLEY_3_TAG);
+				}
+				SHOWER_ARROWS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(arrow.getUUID());
+				SHOWER_ORIGINS.computeIfAbsent(caster.getUUID(), id -> new ArrayList<>()).add(from);
+				shower.loosed++;
+			}
+			((ServerLevel) caster.level()).playSound(null, caster.getX(), caster.getY() + SHOWER_SHOULDER, caster.getZ(),
+				SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 0.7F, isAwakenedFinisher ? 1.25F : 0.9F + volleyIndex * 0.1F);
+			shower.volleysFired++;
 		}
 	}
 
-	// A shower ends when its last arrow is loosed or its caster is gone; its arrows are taken out of the world when old.
+	// Origin along the twin golden wings (or 4-wing astral halo when awakened) behind the archer's shoulders.
+	private static Vec3 seraphWingOrigin(final ServerPlayer caster, final int index, final int total, final boolean halo) {
+		double yaw = Math.toRadians(caster.getYRot());
+		double forwardX = -Math.sin(yaw);
+		double forwardZ = Math.cos(yaw);
+		double sideSign = index % 2 == 0 ? 1.0 : -1.0;
+		double wingT = (double) (index / 2) / Math.max(1, (total - 1) / 2);
+		double behind = SHOWER_BEHIND_MIN + wingT * (SHOWER_BEHIND_MAX - SHOWER_BEHIND_MIN);
+		double aside = (SHOWER_SIDE_MIN + wingT * (SHOWER_SIDE_MAX - SHOWER_SIDE_MIN) * 1.4) * sideSign;
+		double lift = SHOWER_SHOULDER + Math.sin(wingT * Math.PI) * 0.65 + (halo && index >= total / 2 ? 0.65 : 0.0);
+		Vec3 origin = new Vec3(
+			caster.getX() - forwardX * behind - forwardZ * aside,
+			caster.getY() + lift,
+			caster.getZ() - forwardZ * behind + forwardX * aside
+		);
+		Vec3 eye = caster.getEyePosition();
+		ClipContext clip = new ClipContext(eye, origin, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster);
+		return caster.level().clip(clip).getType() == HitResult.Type.MISS ? origin : eye;
+	}
+
+	// A shower ends when its last volley is loosed or its caster is gone; its arrows are taken out of the world when old.
 	private static void tickShowers(final MinecraftServer server, final int now) {
 		for (Map.Entry<UUID, Shower> entry : List.copyOf(SHOWERS.entrySet())) {
 			ServerPlayer caster = server.getPlayerList().getPlayer(entry.getKey());
 			Shower shower = entry.getValue();
-			if (caster == null || !caster.isAlive() || shower.loosed >= shower.spots.size()) {
+			if (caster == null || !caster.isAlive() || shower.volleysFired >= shower.totalVolleys) {
 				SHOWERS.remove(entry.getKey());
 			} else {
 				loosenDue(caster, shower, now);
@@ -927,21 +1072,60 @@ public final class ArcherSkills {
 		return amount;
 	}
 
-	/** Double Strafe: two archer hits on the target at once, with no arrow spent. */
+	/** Ricochet Strafe (rapid_fire): two rapid hits that each bounce to 1 nearby hostile within 5 blocks (Awakened: 3rd crit arrow + up to 2 bounces). */
 	static boolean applyDoubleStrafe(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!bowReady(caster) || target == null) {
+		if (!bowReady(caster) || (target == null && point == null)) {
 			return false;
 		}
-		ItemStack[] arrows = new ItemStack[DOUBLE_STRAFE_HITS];
-		for (int shot = 0; shot < DOUBLE_STRAFE_HITS; shot++) {
+		int shots = modifiers.awakened() ? AWAKENED_STRAFE_HITS : DOUBLE_STRAFE_HITS;
+		int maxBounces = modifiers.awakened() ? AWAKENED_RICOCHET_BOUNCES : RICOCHET_BOUNCES;
+		ItemStack[] arrows = new ItemStack[shots];
+		for (int shot = 0; shot < shots; shot++) {
 			arrows[shot] = takeSkillArrow(caster);
 		}
 		ArcherVisuals.note(caster, arrows[0]);
+		if (target == null) {
+			Vec3 dir = point.subtract(caster.getEyePosition());
+			Vec3 aimDir = dir.lengthSqr() > 1.0E-6 ? dir.normalize() : caster.getLookAngle();
+			trail(caster, "rapid_fire", aimDir, RAPID_FIRE_RANGE, null, ArcherVisuals.colorOf(arrows[0]));
+			return true;
+		}
 		trail(caster, "rapid_fire", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrows[0]));
-		for (int shot = 0; shot < DOUBLE_STRAFE_HITS; shot++) {
-			hit(caster, target, SpellNumbers.RAPID_FIRE.damage(), modifiers, arrows[shot]);
+		ServerLevel level = (ServerLevel) caster.level();
+		List<Mob> bouncePool = new ArrayList<>();
+		for (Mob near : foesAroundPoint(caster, target.position(), RICOCHET_RANGE)) {
+			if (near != target) {
+				bouncePool.add(near);
+				if (bouncePool.size() >= maxBounces) {
+					break;
+				}
+			}
+		}
+		for (int shot = 0; shot < shots; shot++) {
+			boolean critShot = modifiers.awakened() && shot == 2;
+			float dmg = critShot ? SpellNumbers.RAPID_FIRE.damage() * 1.5F : SpellNumbers.RAPID_FIRE.damage();
+			if (critShot) {
+				SHARP_SHOOTING.set(Boolean.TRUE);
+			}
+			try {
+				hit(caster, target, dmg, modifiers, arrows[shot]);
+				for (Mob bounce : bouncePool) {
+					if (bounce.isAlive()) {
+						hit(caster, bounce, dmg, modifiers, arrows[shot]);
+						SpellEffectPayload.sendToNearby(
+							level, SpellEffectPayload.KIND_CHAIN, "rapid_fire",
+							target.getBoundingBox().getCenter(), bounce.getBoundingBox().getCenter(),
+							0.35F, ArcherVisuals.colorOf(arrows[shot]), 10, level.getRandom().nextInt()
+						);
+					}
+				}
+			} finally {
+				if (critShot) {
+					SHARP_SHOOTING.remove();
+				}
+			}
 		}
 		return true;
 	}
@@ -983,7 +1167,11 @@ public final class ArcherSkills {
 		if (!arrow && !RpgBridge.isSkillSource(source)) {
 			return 1.0F;
 		}
-		return 1.0F + (float) vultureBonus(shooter, victim);
+		float factor = 1.0F + (float) vultureBonus(shooter, victim);
+		if (arrow) {
+			factor *= (float) concentrateAwakenedFactor(shooter);
+		}
+		return factor;
 	}
 
 	/** Blitz Beat: half an hour in which a hit may call a spectral falcon. It needs no bow and no target. */
@@ -1101,21 +1289,61 @@ public final class ArcherSkills {
 		return true;
 	}
 
-	/** Arrow Repel: one heavy shot that drives the target several blocks back, away from the caster. */
+	/** Gale Shot (arrow_repel): wind cone AoE that damages and pushes back all hostiles in a 50° cone (70° + Stagger when awakened). */
 	static boolean applyArrowRepel(
 		final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!bowReady(caster) || target == null) {
+		Vec3 center = target != null ? target.position() : point;
+		if (!bowReady(caster) || center == null) {
 			return false;
 		}
-		Vec3 away = target.position().subtract(caster.position());
+		ServerLevel level = (ServerLevel) caster.level();
+		Vec3 away = center.subtract(caster.position());
+		Vec3 flatDir = new Vec3(away.x, 0.0, away.z);
+		if (flatDir.lengthSqr() > 1.0E-6) {
+			flatDir = flatDir.normalize();
+		} else {
+			Vec3 look = caster.getLookAngle();
+			flatDir = new Vec3(look.x, 0.0, look.z).normalize();
+		}
+		double coneDeg = modifiers.awakened() ? GALE_SHOT_AWAKENED_CONE_DEGREES : GALE_SHOT_CONE_DEGREES;
+		double halfConeCos = Math.cos(Math.toRadians(coneDeg * 0.5));
 		ItemStack arrow = takeSkillArrow(caster);
 		ArcherVisuals.note(caster, arrow);
-		trail(caster, "arrow_repel", towards(caster, target), RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrow));
-		hit(caster, target, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
-		shove(target, away, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
-		Spellbooks.LOGGER.info("[SPELL] event=ARROW_REPEL caster={} target={} strength={}",
-			caster.getUUID(), target.getUUID(), ARROW_REPEL_STRENGTH);
+		Vec3 aimDir = target != null ? towards(caster, target) : center.subtract(caster.getEyePosition()).normalize();
+		Vec3 vfxCenter = target != null ? target.getBoundingBox().getCenter() : center;
+		trail(caster, "arrow_repel", aimDir, RAPID_FIRE_RANGE, target, ArcherVisuals.colorOf(arrow));
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "arrow_repel",
+			vfxCenter, vfxCenter,
+			(float) GALE_SHOT_CONE_RANGE, 0xB8E8FF, 12, level.getRandom().nextInt()
+		);
+		int affected = 0;
+		if (target != null) {
+			hit(caster, target, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
+			shove(target, flatDir, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
+			if (modifiers.awakened()) {
+				target.addEffect(new MobEffectInstance(SpellStatus.STAGGERED, GALE_SHOT_STAGGER_TICKS, 0), caster);
+			}
+			affected++;
+		}
+		for (Mob foe : foesAroundPoint(caster, center, GALE_SHOT_CONE_RANGE)) {
+			if (foe == target) {
+				continue;
+			}
+			Vec3 rel = foe.position().subtract(center);
+			Vec3 flatRel = new Vec3(rel.x, 0.0, rel.z);
+			if (flatRel.lengthSqr() <= 2.25 || flatRel.normalize().dot(flatDir) >= halfConeCos) {
+				hit(caster, foe, SpellNumbers.ARROW_REPEL.damage(), modifiers, arrow);
+				shove(foe, flatDir, ARROW_REPEL_STRENGTH, ARROW_REPEL_LIFT);
+				if (modifiers.awakened()) {
+					foe.addEffect(new MobEffectInstance(SpellStatus.STAGGERED, GALE_SHOT_STAGGER_TICKS, 0), caster);
+				}
+				affected++;
+			}
+		}
+		Spellbooks.LOGGER.info("[SPELL] event=ARROW_REPEL caster={} target={} affected={} cone={} strength={} awakened={}",
+			caster.getUUID(), target == null ? "ground" : target.getUUID(), affected, coneDeg, ARROW_REPEL_STRENGTH, modifiers.awakened());
 		return true;
 	}
 
@@ -1193,10 +1421,17 @@ public final class ArcherSkills {
 		if (source.getEntity() instanceof ServerPlayer player && victim != player && FALCON_STRIKING.get() == null) {
 			LAST_BLOW.put(player.getUUID(), clock);
 		}
-		// A shower arrow bounces off its own caster and off anyone the skills help.
+		// A shower arrow bounces off its own caster, off anyone the skills help, and off a victim already hit by its volley.
 		if (source.getDirectEntity() instanceof AbstractArrow arrow && arrow.entityTags().contains(SHOWER_TAG)
 			&& arrow.getOwner() instanceof LivingEntity owner) {
-			return victim != owner && !SkillTargeting.isAlly(owner, victim);
+			if (victim == owner || SkillTargeting.isAlly(owner, victim)) {
+				return false;
+			}
+			String volleyKey = ((AttachmentTarget) arrow).getAttached(SHOWER_VOLLEY);
+			if (volleyKey != null && !VOLLEY_HITS.computeIfAbsent(volleyKey, k -> ConcurrentHashMap.newKeySet()).add(victim.getUUID())) {
+				return false;
+			}
+			return true;
 		}
 		return true;
 	}
@@ -1301,36 +1536,36 @@ public final class ArcherSkills {
 		}
 	}
 
-	// A snare springs on the nearest foe within its reach; true when it did.
+	// Caltrop Field (ankle_snare): springs on all hostiles within 3.5 blocks (5.0 blocks + bonus damage when awakened), rooting and bleeding them.
 	private static boolean springSnare(
 		final ServerLevel level, final UUID owner, final @Nullable ServerPlayer caster, final Snare snare
 	) {
-		Mob nearest = null;
-		double best = Double.MAX_VALUE;
-		for (Mob foe : level.getEntitiesOfClass(
-			Mob.class, new AABB(snare.at(), snare.at()).inflate(ANKLE_SNARE_RADIUS),
+		boolean awakened = snare.modifiers().awakened();
+		double radius = awakened ? ANKLE_SNARE_AWAKENED_RADIUS : ANKLE_SNARE_RADIUS;
+		List<Mob> caught = level.getEntitiesOfClass(
+			Mob.class, new AABB(snare.at(), snare.at()).inflate(radius),
 			candidate -> candidate.isAlive() && Friends.isFoe(candidate)
-				&& candidate.position().distanceToSqr(snare.at()) <= ANKLE_SNARE_RADIUS * ANKLE_SNARE_RADIUS
-		)) {
-			double distance = foe.position().distanceToSqr(snare.at());
-			if (distance < best) {
-				best = distance;
-				nearest = foe;
-			}
-		}
-		if (nearest == null) {
+				&& candidate.position().distanceToSqr(snare.at()) <= radius * radius
+		);
+		if (caught.isEmpty()) {
 			return false;
 		}
 		SpellNumbers numbers = SpellNumbers.ANKLE_SNARE;
-		int base = numbers.durationTicks(snare.modifiers()) * (snare.modifiers().awakened() ? 2 : 1);
-		int root = numbers.controlTicks(nearest, base);
-		nearest.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, root, numbers.amplifier()), caster);
-		level.sendParticles(ParticleTypes.ITEM_COBWEB, nearest.getX(), nearest.getY(0.2), nearest.getZ(), 16, 0.3, 0.1, 0.3, 0.02);
+		int base = numbers.durationTicks(snare.modifiers()) * (awakened ? 2 : 1);
+		for (Mob foe : caught) {
+			int root = numbers.controlTicks(foe, base);
+			foe.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, root, numbers.amplifier()), caster);
+			SpellStatusApi.bleed(foe, ANKLE_SNARE_BLEED_TICKS, 2, caster);
+			if (awakened && caster != null) {
+				hit(caster, foe, ANKLE_SNARE_AWAKENED_DAMAGE, snare.modifiers());
+			}
+			level.sendParticles(ParticleTypes.ITEM_COBWEB, foe.getX(), foe.getY(0.2), foe.getZ(), 12, 0.3, 0.1, 0.3, 0.02);
+		}
 		level.playSound(null, snare.at().x, snare.at().y, snare.at().z, SoundEvents.TRIPWIRE_CLICK_ON, SoundSource.PLAYERS, 0.8F, 0.8F);
 		if (caster != null) {
 			ArcherVisuals.impact(level, caster, book("ankle_snare"), snare.at().add(0.0, 0.2, 0.0), ArcherVisuals.PLAIN_COLOR);
 		}
-		Spellbooks.LOGGER.info("[SPELL] event=ANKLE_SNARE_SPRUNG owner={} foe={} root={}", owner, nearest.getUUID(), root);
+		Spellbooks.LOGGER.info("[SPELL] event=ANKLE_SNARE_SPRUNG owner={} caught={} radius={} awakened={}", owner, caught.size(), radius, awakened);
 		return true;
 	}
 
@@ -1484,7 +1719,7 @@ public final class ArcherSkills {
 		final ServerPlayer caster, final Mob target, final float flat, final SpellModifiers.CastModifiers modifiers, final ItemStack arrow
 	) {
 		float amount = (float) (RpgBridge.skillDamage(caster, School.ARCHER, flat, modifiers.powerMultiplier())
-			* eagleEyeFactor(caster) * quiverDamageFactor(caster) * ArrowHits.skillFactor(arrow));
+			* eagleEyeFactor(caster) * quiverDamageFactor(caster) * concentrateAwakenedFactor(caster) * ArrowHits.skillFactor(arrow));
 		if (target.damageCooldownTime > 0) {
 			target.damageCooldownTime = 0;
 		}
@@ -1568,26 +1803,31 @@ public final class ArcherSkills {
 	private record Shot(ShotKind kind, SpellModifiers.CastModifiers modifiers, int expiresAt) {
 	}
 
-	/** One running Arrow Shower: where its arrows aim, what they are made of, and how many have left. */
+	/** One running Seraph's Volley: its ammo, damage base, and how many volleys have fired. */
 	private static final class Shower {
-		final List<Vec3> spots;
 		final List<ItemStack> ammo;
 		final ItemStack weapon;
 		final int startedAt;
 		final float damage;
 		final RandomSource random;
+		final boolean awakened;
+		final int totalVolleys;
+		final String castPrefix;
+		int volleysFired;
 		int loosed;
 
 		Shower(
-			final List<Vec3> spots, final List<ItemStack> ammo, final ItemStack weapon, final int startedAt, final float damage,
-			final RandomSource random
+			final List<ItemStack> ammo, final ItemStack weapon, final int startedAt, final float damage,
+			final RandomSource random, final boolean awakened, final int totalVolleys, final String castPrefix
 		) {
-			this.random = random;
-			this.spots = spots;
 			this.ammo = ammo;
 			this.weapon = weapon;
 			this.startedAt = startedAt;
 			this.damage = damage;
+			this.random = random;
+			this.awakened = awakened;
+			this.totalVolleys = totalVolleys;
+			this.castPrefix = castPrefix;
 		}
 	}
 

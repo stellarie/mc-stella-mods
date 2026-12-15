@@ -31,7 +31,9 @@ public final class SpellbookItem extends Item {
 	@Override
 	public InteractionResult use(final Level level, final Player player, final InteractionHand hand) {
 		if (level.isClientSide()) {
-			return InteractionResult.SUCCESS;
+			return player.getCooldowns().isOnCooldown(player.getItemInHand(hand))
+				? InteractionResult.FAIL
+				: InteractionResult.SUCCESS;
 		}
 
 		if (!(player instanceof ServerPlayer serverPlayer)) {

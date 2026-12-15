@@ -328,7 +328,8 @@ public class SkillSchoolGameTest {
 		});
 		// The stack in hand is the stack a cast reads and awakens; a count of one short sits on it.
 		ItemStack held = new ItemStack(book("cleave"));
-		held.set(Awakening.COUNT, Awakening.CASTS_TO_AWAKEN - 1);
+		int threshold = Awakening.threshold(held);
+		held.set(Awakening.COUNT, threshold - 1);
 		caster.setItemInHand(InteractionHand.MAIN_HAND, held);
 		SpellCasting.CastResult plain = SpellCasting.cast(caster, book("cleave"), InteractionHand.MAIN_HAND);
 		ItemStack afterCast = caster.getItemInHand(InteractionHand.MAIN_HAND);
@@ -340,7 +341,7 @@ public class SkillSchoolGameTest {
 		Boolean flagOnTheNextCast = seen.isEmpty() ? null : seen.get(0);
 		Awakening.setProbe(null);
 		LOG.info("[BEHAVIOR] test=aFighterBookCountsTowardAwakeningAndCarriesTheFlagOnTheNextCast RESULT countingCast={} awakened={} flagOnCountingCast={} nextCast={} flagOnNextCast={} castsToAwaken={} foeLost={}",
-			plain, awakenedNow, flagOnTheCountingCast, awakened, flagOnTheNextCast, Awakening.CASTS_TO_AWAKEN,
+			plain, awakenedNow, flagOnTheCountingCast, awakened, flagOnTheNextCast, threshold,
 			foe.getMaxHealth() - foe.getHealth());
 		helper.assertTrue(plain == SpellCasting.CastResult.CAST, "the counting cast went " + plain + ", so the case proves nothing");
 		helper.assertTrue(awakenedNow, "the last counted cast did not awaken the fighter book: cast went " + plain
@@ -513,7 +514,7 @@ public class SkillSchoolGameTest {
 	/** An awakened stack of this book, which is all the awakened flag reads. */
 	static ItemStack awakenedBook(final String path) {
 		ItemStack stack = new ItemStack(book(path));
-		stack.set(Awakening.COUNT, Awakening.CASTS_TO_AWAKEN);
+		stack.set(Awakening.COUNT, Awakening.threshold(stack));
 		stack.set(Awakening.AWAKENED, Unit.INSTANCE);
 		stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 		return stack;

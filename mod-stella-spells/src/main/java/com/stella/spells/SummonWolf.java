@@ -22,6 +22,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
@@ -40,6 +41,14 @@ public final class SummonWolf {
 	/** A tamed wolf health, and what each point of the caster six stats adds to it. */
 	public static final double BASE_HEALTH = 40.0;
 	public static final double HEALTH_PER_STAT = 0.5;
+	/** A tamed wolf bite damage, scaled with the caster DEX and total RPG stats. */
+	public static final double BASE_ATTACK_DAMAGE = 4.0;
+	public static final double DAMAGE_PER_DEX = 0.15;
+	public static final double DAMAGE_PER_STAT = 0.04;
+	/** Awakened wolf grants +35% HP and movement speed. */
+	public static final double AWAKENED_BONUS_FACTOR = 1.35;
+	public static final String AWAKENED_TAG = Spellbooks.MOD_ID + ".summoned_wolf_awakened";
+	public static final Identifier AWAKENED_SPEED_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "summoned_wolf_awakened_speed");
 	/** The share of its own maximum health a living wolf recovers when its master casts the spell again. */
 	public static final double RECALL_HEAL_FRACTION = 0.25;
 	private static final int REFRESH_INTERVAL_TICKS = 20;
@@ -99,6 +108,9 @@ public final class SummonWolf {
 	static boolean apply(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		SummonedWolf existing = find(caster.level().getServer(), caster.getUUID());
 		if (existing != null) {
+			if (modifiers.awakened()) {
+				existing.addTag(AWAKENED_TAG);
+			}
 			boolean recalled = recall(existing, caster);
 			if (recalled) {
 				existing.heal((float) (existing.getMaxHealth() * RECALL_HEAL_FRACTION));
@@ -112,6 +124,9 @@ public final class SummonWolf {
 		wolf.addTag(SummonSkeleton.SUMMON_TAG);
 		wolf.addTag(SummonSkeleton.OWNER_TAG_PREFIX + caster.getUUID());
 		wolf.addTag(MobSpells.NO_BEHAVIOR_TAG);
+		if (modifiers.awakened()) {
+			wolf.addTag(AWAKENED_TAG);
+		}
 		wolf.setPersistenceRequired();
 		wolf.tame(caster);
 		wolf.setCustomName(Component.literal(caster.getScoreboardName() + "'s Wolf"));
@@ -153,6 +168,14 @@ public final class SummonWolf {
 		return Double.isFinite(total) && total > 0.0 ? BASE_HEALTH + HEALTH_PER_STAT * total : BASE_HEALTH;
 	}
 
+	/** The wolf bite damage for this master: scales with DEX and total RPG stats. */
+	public static double attackDamageFor(final ServerPlayer master) {
+		double dex = Math.max(0.0, UnbrokenVow.rpgStat(master, "dex"));
+		double total = RpgBridge.statTotal(master);
+		double statBonus = Double.isFinite(total) && total > 0.0 ? DAMAGE_PER_STAT * total : 0.0;
+		return BASE_ATTACK_DAMAGE + DAMAGE_PER_DEX * dex + statBonus;
+	}
+
 	// A wolf whose master, when online, is bonded to another; a master with no bond yet adopts this one.
 	private static boolean stale(final SummonedWolf wolf) {
 		if (!(wolf.getOwner() instanceof ServerPlayer master)) {
@@ -167,11 +190,31 @@ public final class SummonWolf {
 	}
 
 	private static void refreshHealth(final SummonedWolf wolf, final ServerPlayer master, final boolean full) {
+		boolean awakened = wolf.entityTags().contains(AWAKENED_TAG);
+		AttributeInstance attack = wolf.getAttribute(Attributes.ATTACK_DAMAGE);
+		if (attack != null) {
+			double dmg = attackDamageFor(master);
+			if (attack.getBaseValue() != dmg) {
+				attack.setBaseValue(dmg);
+			}
+		}
+		AttributeInstance speed = wolf.getAttribute(Attributes.MOVEMENT_SPEED);
+		if (speed != null) {
+			if (awakened) {
+				if (!speed.hasModifier(AWAKENED_SPEED_ID)) {
+					speed.addTransientModifier(new AttributeModifier(
+						AWAKENED_SPEED_ID, AWAKENED_BONUS_FACTOR - 1.0, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+					));
+				}
+			} else {
+				speed.removeModifier(AWAKENED_SPEED_ID);
+			}
+		}
 		AttributeInstance health = wolf.getAttribute(Attributes.MAX_HEALTH);
 		if (health == null) {
 			return;
 		}
-		double base = maxHealthFor(master);
+		double base = maxHealthFor(master) * (awakened ? AWAKENED_BONUS_FACTOR : 1.0);
 		if (!full && health.getBaseValue() == base) {
 			return;
 		}

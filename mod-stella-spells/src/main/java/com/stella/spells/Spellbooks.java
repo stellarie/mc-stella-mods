@@ -42,8 +42,15 @@ public final class Spellbooks implements ModInitializer {
 	public static final CompendiumItem COMPENDIUM = Registry.register(
 		BuiltInRegistries.ITEM, COMPENDIUM_ID, new CompendiumItem(new Item.Properties()
 			.setId(ResourceKey.create(Registries.ITEM, COMPENDIUM_ID)).stacksTo(1)
-			.component(DataComponents.LORE, lore(block("compendium", ChatFormatting.AQUA),
-				line(Component.translatable("spellbook." + MOD_ID + ".cooldown", CompendiumItem.COOLDOWN_TICKS / 20), ChatFormatting.DARK_GRAY))))
+			.component(DataComponents.LORE, new ItemLore(block("compendium", ChatFormatting.AQUA))))
+	);
+	public static final Identifier TOME_OF_KNOWLEDGE_ID = Identifier.fromNamespaceAndPath(MOD_ID, "tome_of_knowledge");
+	public static final TomeOfKnowledge TOME_OF_KNOWLEDGE = Registry.register(
+		BuiltInRegistries.ITEM, TOME_OF_KNOWLEDGE_ID, new TomeOfKnowledge(new Item.Properties()
+			.setId(ResourceKey.create(Registries.ITEM, TOME_OF_KNOWLEDGE_ID)).stacksTo(16)
+			.component(DataComponents.LORE, new ItemLore(List.of(
+				line(Component.translatable("item." + MOD_ID + ".tome_of_knowledge.desc"), ChatFormatting.AQUA)
+			))))
 	);
 	/** Scrolls whose paper-and-material pair is already a vanilla recipe take one more of the material. */
 	public static final java.util.Set<Identifier> SCROLLS_WITH_DOUBLE_MATERIAL = java.util.Set.of(
@@ -88,6 +95,9 @@ public final class Spellbooks implements ModInitializer {
 		PriestSkills.register();
 		SpellbookLoot.register();
 		SpellStorms.register();
+		MagicCirclePayload.register();
+		SpellEffectPayload.register();
+		SpellSounds.register();
 		SpellVisuals.register();
 		DragonCharge.register();
 		SpellBolt.register();
@@ -96,6 +106,7 @@ public final class Spellbooks implements ModInitializer {
 		SpellTimers.register();
 		BookRefine.register();
 		ManaCrystal.register();
+		TomeOfKnowledge.register();
 		LOGGER.info("{} initialized", MOD_ID);
 	}
 

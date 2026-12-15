@@ -1,0 +1,18 @@
+{
+	"spellbook.mod-stella-spells.cooldown_active": "该法术仍在冷却中。",
+	"spellbook.mod-stella-spells.no_target": "视野内没有有效目标。",
+	"spellbook.mod-stella-spells.compendium.slots": "槽位：%s/%s",
+	"spellbook.mod-stella-spells.awakens_next": "下次施法时觉醒",
+	"spellbook.mod-stella-spells.combo.activated": "连携：%s！",
+	"spellbook.mod-stella-spells.combo.thermal_shock": "热能冲击",
+	"spellbook.mod-stella-spells.combo.blight_bloom": "枯萎绽放",
+	"spellbook.mod-stella-spells.combo.riptide_current": "激流涌动",
+	"spellbook.mod-stella-spells.combo.bastion": "壁垒",
+	"spellbook.mod-stella-spells.combo.frozen_meteor": "冰封陨星",
+	"spellbook.mod-stella-spells.combo.crushing_verdict": "粉碎裁决",
+	"spellbook.mod-stella-spells.combo.iron_bulwark": "钢铁壁垒",
+	"spellbook.mod-stella-spells.combo.pinning_volley": "压制齐射",
+	"spellbook.mod-stella-spells.combo.hawkeye_focus": "鹰眼专注",
+	"spellbook.mod-stella-spells.combo.sacred_judgment": "神圣裁决",
+	"spellbook.mod-stella-spells.combo.radiant_blessing": "光辉祝福"
+}

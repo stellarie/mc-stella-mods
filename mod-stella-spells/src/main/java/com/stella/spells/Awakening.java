@@ -24,11 +24,15 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * A spellbook counts its casts that hit something and awakens at {@link #CASTS_TO_AWAKEN}. The awakened state is
- * a flag on the stack; every other component stays as it was.
+ * A spellbook counts its casts that hit something and awakens at its cooldown-scaled threshold
+ * ({@link #threshold(ItemStack)}). The awakened state is a flag on the stack; every other component stays as it was.
  */
 public final class Awakening {
-	public static final int CASTS_TO_AWAKEN = 120;
+	public static final int REFERENCE_COOLDOWN_TICKS = 100;
+	public static final int REFERENCE_CASTS = 120;
+	public static final int MIN_CASTS = 20;
+	public static final int MAX_CASTS = 240;
+	public static final int CASTS_TO_AWAKEN = REFERENCE_CASTS;
 	public static final DataComponentType<Integer> COUNT = Registry.register(
 		BuiltInRegistries.DATA_COMPONENT_TYPE, Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "awakening"),
 		DataComponentType.<Integer>builder().persistent(Codec.INT).networkSynchronized(ByteBufCodecs.VAR_INT).build()
@@ -78,9 +82,40 @@ public final class Awakening {
 		return stack.getOrDefault(COUNT, 0);
 	}
 
+	/** Bounded inverse threshold for a spell's base cooldown using overflow-safe ceiling division. */
+	public static int thresholdForCooldown(final int baseCooldownTicks) {
+		long cooldown = Math.max(1L, baseCooldownTicks);
+		long numerator = (long) REFERENCE_COOLDOWN_TICKS * REFERENCE_CASTS;
+		long scaled = (numerator + cooldown - 1L) / cooldown;
+		return Math.clamp(scaled, MIN_CASTS, MAX_CASTS);
+	}
+
+	/** Casts required to awaken a spell with this definition. */
+	public static int threshold(final SpellDefinition definition) {
+		return thresholdForCooldown(definition.baseCooldownTicks());
+	}
+
+	/** Casts required to awaken this stack; falls back to {@link #REFERENCE_CASTS} for non-spellbooks. */
+	public static int threshold(final ItemStack stack) {
+		if (stack.getItem() instanceof SpellbookItem book) {
+			return threshold(book.definition());
+		}
+		return REFERENCE_CASTS;
+	}
+
 	/** Casts a plain book still needs; zero once it is awakened. */
 	public static int castsLeft(final ItemStack stack) {
-		return isAwakened(stack) ? 0 : Math.max(0, CASTS_TO_AWAKEN - count(stack));
+		return isAwakened(stack) ? 0 : Math.max(0, threshold(stack) - count(stack));
+	}
+
+	/** True when a legacy unawakened book already meets or exceeds its current threshold. */
+	public static boolean readyToAwaken(final ItemStack stack) {
+		return !isAwakened(stack) && stack.getItem() instanceof SpellbookItem && count(stack) >= threshold(stack);
+	}
+
+	/** Display cast count clamped to the current threshold so legacy progress never renders as 80/20. */
+	public static int displayCount(final ItemStack stack) {
+		return Math.min(count(stack), threshold(stack));
 	}
 
 	/** Adds one landed cast to the book and awakens it at the threshold; true on the flip. */
@@ -89,7 +124,7 @@ public final class Awakening {
 			return false;
 		}
 		int next = count(book) + 1;
-		if (next >= CASTS_TO_AWAKEN) {
+		if (next >= threshold(book)) {
 			awaken(caster, book);
 			return true;
 		}
@@ -99,7 +134,7 @@ public final class Awakening {
 
 	/** Sets the count to the threshold and awakens the very stack given; it is never copied. */
 	static void awaken(final ServerPlayer owner, final ItemStack book) {
-		book.set(COUNT, CASTS_TO_AWAKEN);
+		book.set(COUNT, threshold(book));
 		book.set(AWAKENED, Unit.INSTANCE);
 		book.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 		ServerLevel level = owner.level();

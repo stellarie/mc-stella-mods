@@ -14,6 +14,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -32,6 +33,18 @@ public class SpellCombosGameTest {
 	private static final Logger LOG = LoggerFactory.getLogger("mod-stella-spells-test.combos");
 	private static final Identifier FROSTBIND = Identifier.parse("mod-stella-spells:frostbind");
 	private static final Identifier SPARK_SHOT = Identifier.parse("mod-stella-spells:spark_shot");
+	private static final Identifier LEAP_SLAM = Identifier.parse("mod-stella-spells:leap_slam");
+	private static final Identifier EXECUTE = Identifier.parse("mod-stella-spells:execute");
+	private static final Identifier WAR_CRY = Identifier.parse("mod-stella-spells:war_cry");
+	private static final Identifier IRON_SKIN = Identifier.parse("mod-stella-spells:iron_skin");
+	private static final Identifier RAPID_FIRE = Identifier.parse("mod-stella-spells:rapid_fire");
+	private static final Identifier ARROW_REPEL = Identifier.parse("mod-stella-spells:arrow_repel");
+	private static final Identifier EAGLE_EYE = Identifier.parse("mod-stella-spells:eagle_eye");
+	private static final Identifier VULTURES_EYE = Identifier.parse("mod-stella-spells:vultures_eye");
+	private static final Identifier CONSECRATE = Identifier.parse("mod-stella-spells:consecrate");
+	private static final Identifier SMITE = Identifier.parse("mod-stella-spells:smite");
+	private static final Identifier BLESSING_OF_FORTITUDE = Identifier.parse("mod-stella-spells:blessing_of_fortitude");
+	private static final Identifier HOLY_ARMS = Identifier.parse("mod-stella-spells:holy_arms");
 	private static final String THERMAL_SHOCK = "Thermal Shock";
 	private static final Map<UUID, List<String>> LANDED = new ConcurrentHashMap<>();
 
@@ -48,7 +61,7 @@ public class SpellCombosGameTest {
 			helper.assertTrue(isBook(combo.first()) && isBook(combo.second()) && !combo.first().equals(combo.second()), combo.name() + " does not join two different spellbooks");
 			helper.assertTrue(names.add(combo.name()), "two combos share the name " + combo.name());
 		}
-		helper.assertTrue(names.size() >= 4, "only " + names.size() + " combos exist");
+		helper.assertTrue(names.size() >= 11, "only " + names.size() + " combos exist");
 		LOG.info("[SPELLTEST] test=everyComboJoinsTwoRealSpellsAndHasItsOwnName RESULT combos={}", names);
 		helper.succeed();
 	}
@@ -113,6 +126,110 @@ public class SpellCombosGameTest {
 			LOG.info("[SPELLTEST] test=theComboWindowCloses RESULT combos=0 window={}", SpellCombos.WINDOW_TICKS);
 			helper.succeed();
 		});
+	}
+
+	@GameTest
+	public void leapSlamThenExecuteLandsCrushingVerdict(final GameTestHelper helper) {
+		helper.setTime(18_000L);
+		ServerPlayer caster = caster(helper, 2.5);
+		Mob comboTarget = target(helper, 2);
+		cast(helper, caster, LEAP_SLAM);
+		face(caster, comboTarget);
+		float before = comboTarget.getHealth();
+		cast(helper, caster, EXECUTE);
+		float comboDrop = before - comboTarget.getHealth();
+
+		helper.assertTrue(LANDED.getOrDefault(caster.getUUID(), List.of()).contains("Crushing Verdict@" + comboTarget.getUUID()), "no Crushing Verdict landed: " + LANDED.get(caster.getUUID()));
+		helper.assertTrue(comboDrop >= SpellCombos.CRUSHING_VERDICT_DAMAGE, "Crushing Verdict did not deal bonus damage: " + comboDrop);
+		LOG.info("[SPELLTEST] test=leapSlamThenExecuteLandsCrushingVerdict RESULT comboDrop={}", comboDrop);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void warCryThenIronSkinLandsIronBulwark(final GameTestHelper helper) {
+		helper.setTime(18_000L);
+		ServerPlayer caster = caster(helper, 2.5);
+		cast(helper, caster, WAR_CRY);
+		cast(helper, caster, IRON_SKIN);
+
+		helper.assertTrue(LANDED.getOrDefault(caster.getUUID(), List.of()).contains("Iron Bulwark@" + caster.getUUID()), "no Iron Bulwark landed: " + LANDED.get(caster.getUUID()));
+		helper.assertTrue(caster.hasEffect(MobEffects.STRENGTH), "Iron Bulwark did not grant Strength");
+		helper.assertTrue(caster.hasEffect(MobEffects.ABSORPTION), "Iron Bulwark did not grant Absorption");
+		LOG.info("[SPELLTEST] test=warCryThenIronSkinLandsIronBulwark RESULT combos={}", LANDED.get(caster.getUUID()));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void rapidFireThenArrowRepelLandsPinningVolley(final GameTestHelper helper) {
+		helper.setTime(18_000L);
+		ServerPlayer caster = caster(helper, 2.5);
+		caster.setItemInHand(InteractionHand.OFF_HAND, Items.BOW.getDefaultInstance());
+		Mob comboTarget = target(helper, 2);
+		cast(helper, caster, RAPID_FIRE);
+		cast(helper, caster, ARROW_REPEL);
+
+		helper.assertTrue(LANDED.getOrDefault(caster.getUUID(), List.of()).contains("Pinning Volley@" + comboTarget.getUUID()), "no Pinning Volley landed: " + LANDED.get(caster.getUUID()));
+		helper.assertTrue(comboTarget.hasEffect(MobEffects.SLOWNESS), "Pinning Volley did not slow target");
+		LOG.info("[SPELLTEST] test=rapidFireThenArrowRepelLandsPinningVolley RESULT combos={}", LANDED.get(caster.getUUID()));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void eagleEyeThenVulturesEyeLandsHawkeyeFocus(final GameTestHelper helper) {
+		helper.setTime(18_000L);
+		ServerPlayer caster = caster(helper, 2.5);
+		caster.setItemInHand(InteractionHand.OFF_HAND, Items.BOW.getDefaultInstance());
+		cast(helper, caster, EAGLE_EYE);
+		cast(helper, caster, VULTURES_EYE);
+
+		helper.assertTrue(LANDED.getOrDefault(caster.getUUID(), List.of()).contains("Hawkeye Focus@" + caster.getUUID()), "no Hawkeye Focus landed: " + LANDED.get(caster.getUUID()));
+		helper.assertTrue(caster.hasEffect(MobEffects.SPEED), "Hawkeye Focus did not grant Speed");
+		LOG.info("[SPELLTEST] test=eagleEyeThenVulturesEyeLandsHawkeyeFocus RESULT combos={}", LANDED.get(caster.getUUID()));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void consecrateThenSmiteLandsSacredJudgment(final GameTestHelper helper) {
+		helper.setTime(18_000L);
+		ServerPlayer caster = caster(helper, 2.5);
+		Mob comboTarget = target(helper, 2);
+		facePoint(caster, comboTarget.position().subtract(0.0, 0.5, 0.0));
+		cast(helper, caster, CONSECRATE);
+		face(caster, comboTarget);
+		float before = comboTarget.getHealth();
+		cast(helper, caster, SMITE);
+		float comboDrop = before - comboTarget.getHealth();
+
+		helper.assertTrue(LANDED.getOrDefault(caster.getUUID(), List.of()).contains("Sacred Judgment@" + comboTarget.getUUID()), "no Sacred Judgment landed: " + LANDED.get(caster.getUUID()));
+		helper.assertTrue(comboDrop >= SpellCombos.SACRED_JUDGMENT_DAMAGE, "Sacred Judgment did not deal bonus holy damage: " + comboDrop);
+		LOG.info("[SPELLTEST] test=consecrateThenSmiteLandsSacredJudgment RESULT comboDrop={}", comboDrop);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void blessingOfFortitudeThenHolyArmsLandsRadiantBlessing(final GameTestHelper helper) {
+		helper.setTime(18_000L);
+		ServerPlayer caster = caster(helper, 2.5);
+		cast(helper, caster, BLESSING_OF_FORTITUDE);
+		cast(helper, caster, HOLY_ARMS);
+
+		helper.assertTrue(LANDED.getOrDefault(caster.getUUID(), List.of()).contains("Radiant Blessing@" + caster.getUUID()), "no Radiant Blessing landed: " + LANDED.get(caster.getUUID()));
+		helper.assertTrue(caster.hasEffect(MobEffects.REGENERATION), "Radiant Blessing did not grant Regeneration");
+		LOG.info("[SPELLTEST] test=blessingOfFortitudeThenHolyArmsLandsRadiantBlessing RESULT combos={}", LANDED.get(caster.getUUID()));
+		helper.succeed();
+	}
+
+	private static void face(final ServerPlayer caster, final Mob target) {
+		facePoint(caster, target.position().add(0.0, target.getBbHeight() / 2.0, 0.0));
+	}
+
+	private static void facePoint(final ServerPlayer caster, final Vec3 point) {
+		Vec3 delta = point.subtract(caster.getEyePosition());
+		double horizontal = Math.hypot(delta.x, delta.z);
+		float yaw = (float) (Math.toDegrees(Math.atan2(-delta.x, delta.z)));
+		float pitch = (float) (-Math.toDegrees(Math.atan2(delta.y, horizontal)));
+		caster.setYRot(yaw);
+		caster.setXRot(pitch);
 	}
 
 	private static boolean isBook(final Identifier id) {

@@ -106,6 +106,9 @@ final class ArcherVisuals {
 			if (placed % 3 == 0) {
 				SpellVisuals.particle(level, caster, spell, ParticleTypes.CRIT, at, 1, 0.05, 0.0);
 			}
+			if (placed % 4 == 2) {
+				SpellVisuals.particle(level, caster, spell, ParticleTypes.WAX_OFF, at, 1, 0.04, 0.01);
+			}
 		}
 		SpellVisuals.particle(level, caster, spell, ParticleTypes.END_ROD, from.add(step.scale(Math.min(1.0, reach))), 3, 0.1, 0.02);
 	}
@@ -115,6 +118,8 @@ final class ArcherVisuals {
 		ring(level, caster, spell, at, 0.7, color, IMPACT_RING_POINTS);
 		SpellVisuals.particle(level, caster, spell, ParticleTypes.FIREWORK, at, 10, 0.3, 0.06);
 		SpellVisuals.particle(level, caster, spell, ParticleTypes.ENCHANTED_HIT, at, 8, 0.3, 0.1);
+		SpellVisuals.particle(level, caster, spell, ParticleTypes.END_ROD, at, 4, 0.2, 0.04);
+		SpellVisuals.particle(level, caster, spell, ParticleTypes.WAX_OFF, at, 6, 0.25, 0.03);
 		SpellVisuals.sound(level, caster, spell, SoundEvents.ARROW_HIT, at, 0.7F, 1.4F);
 		SpellVisuals.sound(level, caster, spell, SoundEvents.FIREWORK_ROCKET_TWINKLE, at, 0.5F, 1.2F);
 	}
