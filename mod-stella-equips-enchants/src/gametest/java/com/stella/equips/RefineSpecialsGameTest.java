@@ -428,7 +428,7 @@ public class RefineSpecialsGameTest {
 				set.name + " has Thorned at the wrong level");
 			float[] pricked = thornedExchange(helper, set, Refine.RENDING_LEVEL, 3);
 			float[] spared = thornedExchange(helper, set, Refine.RENDING_LEVEL - 1, 5);
-			helper.assertTrue(pricked[0] > 0.0F && Math.abs(pricked[1] - RefineEffects.THORN_SHARE * set.factor * pricked[0]) < TOLERANCE, set.name + " +12 pricked for " + pricked[1] + " after " + pricked[0]);
+			helper.assertTrue(pricked[0] > 0.0F && Math.abs(pricked[1] - RefineEffects.THORN_SHARE * set.factor * (HIT / 2)) < TOLERANCE, set.name + " +12 pricked for " + pricked[1] + " after " + pricked[0]);
 			helper.assertTrue(spared[1] == 0.0F, set.name + " +11 pricked for " + spared[1]);
 
 			Mob blessed = wearing(helper, set, Refine.ASCENDED_LEVEL, 3);
@@ -541,8 +541,9 @@ public class RefineSpecialsGameTest {
 	private static Mob pig(final GameTestHelper helper, final int z) {
 		Mob pig = helper.spawnMob(EntityTypes.PIG, 3, 2, z).withNoFreeWill().spawn();
 		pig.setPersistenceRequired();
-		pig.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
-		pig.setHealth(100.0F);
+		pig.getAttribute(Attributes.ARMOR).setBaseValue(0.0);
+		pig.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000.0);
+		pig.setHealth(1000.0F);
 		return pig;
 	}
 
@@ -639,15 +640,15 @@ public class RefineSpecialsGameTest {
 		return hurt(wearer, source, 50.0F);
 	}
 
-	/** A blow on a wearer of chainmail: the blow, then the health its attacker lost. */
+	/** A blow on a wearer of chainmail: the primary health loss, then the health its attacker lost. */
 	private static float[] riposte(final GameTestHelper helper, final int level, final boolean win, final int z) {
 		Mob attacker = spider(helper, 5, z);
 		Mob wearer = pig(helper, z);
 		wearer.setItemSlot(EquipmentSlot.CHEST, refined(SETS.get(1).chestplate(), level));
 		RefineRolls.force(wearer, win);
 		float attackerBefore = attacker.getHealth();
-		hurt(wearer, helper.getLevel().damageSources().mobAttack(attacker), HIT / 2);
-		return new float[] {HIT / 2, attackerBefore - attacker.getHealth()};
+		float primary = hurt(wearer, helper.getLevel().damageSources().mobAttack(attacker), HIT / 2);
+		return new float[] {primary, attackerBefore - attacker.getHealth()};
 	}
 
 	private static float[] thornedExchange(final GameTestHelper helper, final ArmourSet set, final int level, final int z) {
@@ -655,8 +656,8 @@ public class RefineSpecialsGameTest {
 		Mob wearer = pig(helper, z);
 		wearer.setItemSlot(EquipmentSlot.CHEST, refined(set.chestplate(), level));
 		float attackerBefore = attacker.getHealth();
-		hurt(wearer, helper.getLevel().damageSources().mobAttack(attacker), HIT / 2);
-		return new float[] {HIT / 2, attackerBefore - attacker.getHealth()};
+		float primary = hurt(wearer, helper.getLevel().damageSources().mobAttack(attacker), HIT / 2);
+		return new float[] {primary, attackerBefore - attacker.getHealth()};
 	}
 
 	@GameTest

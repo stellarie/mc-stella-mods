@@ -187,7 +187,8 @@ public class CraftedBowsGameTest {
 		double total = 0.0;
 		for (int shot = 0; shot < SAMPLES; shot++) {
 			AbstractArrow arrow = fullShot(helper, weapon.copy());
-			total += (RefineEffects.baseDamage(arrow) - (flatOut ? level * Refine.DAMAGE_PER_LEVEL : 0.0)) * arrow.getDeltaMovement().length();
+			double speed = arrow.getDeltaMovement().length();
+			total += RefineEffects.baseDamage(arrow) * speed - (flatOut ? level * Refine.DAMAGE_PER_LEVEL : 0.0);
 			arrow.discard();
 		}
 		return total / SAMPLES;

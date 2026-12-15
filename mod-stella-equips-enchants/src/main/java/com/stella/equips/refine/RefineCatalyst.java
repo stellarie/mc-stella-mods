@@ -37,7 +37,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class RefineCatalyst {
 	public static final Identifier ID = Identifier.fromNamespaceAndPath(StellaEquips.MOD_ID, "refine_catalyst");
 	/** The share of a deep ore break that drops one. */
-	public static final double DROP_CHANCE = 0.05;
+	public static final double DROP_CHANCE = 0.12;
 	/** A piece at this level or higher can use a catalyst. */
 	public static final int MIN_LEVEL = 7;
 	public static final Set<Block> SOURCES = Set.of(Blocks.DEEPSLATE_DIAMOND_ORE, Blocks.DEEPSLATE_EMERALD_ORE, Blocks.ANCIENT_DEBRIS);
