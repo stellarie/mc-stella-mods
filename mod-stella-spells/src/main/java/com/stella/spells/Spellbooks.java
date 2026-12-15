@@ -97,6 +97,7 @@ public final class Spellbooks implements ModInitializer {
 		SpellStorms.register();
 		MagicCirclePayload.register();
 		SpellEffectPayload.register();
+		SpellSounds.register();
 		SpellVisuals.register();
 		DragonCharge.register();
 		SpellBolt.register();

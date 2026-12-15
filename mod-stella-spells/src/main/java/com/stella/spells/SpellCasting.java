@@ -298,6 +298,7 @@ public final class SpellCasting {
 			boolean skip = SKIP_COOLDOWN.get() != null;
 			SKIP_COOLDOWN.remove();
 			SpellVisuals.play(caster, definition, target, point, departure, modifiers);
+			SpellSounds.playForSpell(caster.level(), caster.position(), definition.id().getPath());
 			if (definition.school() == School.ARCHER) {
 				ArcherDraw.play(caster);
 			}
