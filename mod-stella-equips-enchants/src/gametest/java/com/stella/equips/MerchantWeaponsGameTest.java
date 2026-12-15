@@ -157,9 +157,9 @@ public class MerchantWeaponsGameTest {
 	// ---- the catalog ----
 
 	@GameTest
-	public void sixItemsExistWithNetheriteStats(final GameTestHelper helper) {
-		int netheriteDurability = new ItemStack(Items.NETHERITE_SWORD).getMaxDamage();
-		helper.assertTrue(netheriteDurability == 2031, "the netherite durability is " + netheriteDurability);
+	public void sixItemsExistWithDiamondStats(final GameTestHelper helper) {
+		int diamondDurability = new ItemStack(Items.DIAMOND_SWORD).getMaxDamage();
+		helper.assertTrue(diamondDurability == 1561, "the diamond durability is " + diamondDurability);
 		helper.assertTrue(MerchantWeapons.all().size() == TABLE.size(), "the registry holds " + MerchantWeapons.all().size() + " weapons");
 		List<String> seen = new ArrayList<>();
 		for (Row row : TABLE) {
@@ -167,8 +167,8 @@ public class MerchantWeaponsGameTest {
 			helper.assertTrue(BuiltInRegistries.ITEM.containsKey(Identifier.fromNamespaceAndPath(NAMESPACE, row.id())), row.id() + " is not registered");
 			MerchantDef def = MerchantWeapons.def(stack);
 			helper.assertTrue(def != null && def.kind() == row.kind() && def.name().equals(row.name()), row.id() + " def " + def);
-			helper.assertTrue(stack.getMaxDamage() == netheriteDurability, row.id() + " durability " + stack.getMaxDamage());
-			helper.assertTrue(Refine.material(stack) == Items.NETHERITE_INGOT, row.id() + " is not mended with netherite");
+			helper.assertTrue(stack.getMaxDamage() == diamondDurability, row.id() + " durability " + stack.getMaxDamage());
+			helper.assertTrue(Refine.material(stack) == Items.DIAMOND, row.id() + " is not mended with diamond");
 			helper.assertTrue(stack.getOrDefault(DataComponents.RARITY, Rarity.COMMON) == Rarity.EPIC, row.id() + " rarity");
 			helper.assertTrue(stack.getHoverName().getString().equals(row.name()), row.id() + " is named " + stack.getHoverName().getString());
 			helper.assertTrue(stack.get(DataComponents.ENCHANTABLE) != null, row.id() + " cannot be enchanted");
@@ -647,16 +647,16 @@ public class MerchantWeaponsGameTest {
 	// ---- refine and tooltips ----
 
 	@GameTest
-	public void everyWeaponRefinesWithNetheriteToFifteen(final GameTestHelper helper) {
+	public void everyWeaponRefinesWithDiamondToFifteen(final GameTestHelper helper) {
 		for (Row row : TABLE) {
 			ItemStack piece = stack(row.id(), 0);
 			helper.assertTrue(Refine.canRefine(piece), row.id() + " cannot be refined");
-			helper.assertTrue(Refine.grade(piece) == Refine.Grade.WEAPON_4, row.id() + " grade " + Refine.grade(piece));
-			helper.assertTrue(Refine.isMaterial(piece, new ItemStack(Items.NETHERITE_INGOT)), row.id() + " does not take netherite");
+			helper.assertTrue(Refine.grade(piece) == Refine.Grade.WEAPON_3, row.id() + " grade " + Refine.grade(piece));
+			helper.assertTrue(Refine.isMaterial(piece, new ItemStack(Items.DIAMOND)), row.id() + " does not take diamond");
 			helper.assertTrue(!Refine.isMaterial(piece, new ItemStack(Items.IRON_INGOT)), row.id() + " takes iron");
-			// The first four steps of a netherite weapon are certain, so the real station refines them with no rigged roll.
+			// The first four steps of a diamond weapon are certain, so the real station refines them with no rigged roll.
 			ServerPlayer player = helper.makeMockServerPlayerInLevel();
-			player.getInventory().add(new ItemStack(Items.NETHERITE_INGOT, 10));
+			player.getInventory().add(new ItemStack(Items.DIAMOND, 10));
 			AnvilMenu menu = new AnvilMenu(1, player.getInventory(), ContainerLevelAccess.NULL);
 			player.containerMenu = menu;
 			menu.getSlot(0).set(piece);
@@ -665,7 +665,7 @@ public class MerchantWeaponsGameTest {
 				helper.assertTrue(result == RefineStation.Result.SUCCESS && Refine.level(menu.getSlot(0).getItem()) == step,
 					row.id() + " step " + step + " gave " + result + " +" + Refine.level(menu.getSlot(0).getItem()));
 			}
-			helper.assertTrue(player.getInventory().countItem(Items.NETHERITE_INGOT) == 10 - 5, row.id() + " the four steps cost " + (10 - player.getInventory().countItem(Items.NETHERITE_INGOT)));
+			helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 10 - 5, row.id() + " the four steps cost " + (10 - player.getInventory().countItem(Items.DIAMOND)));
 			ItemStack top = stack(row.id(), Refine.MAX_LEVEL);
 			helper.assertTrue(Refine.level(top) == 15 && Refine.canRefine(top), row.id() + " does not reach +15");
 			int expectedCap = piece.getMaxDamage() - 50 * 4 + 50 * 15;

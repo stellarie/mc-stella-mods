@@ -61,9 +61,9 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The six netherite-tier weapons of the ghost merchant: Soulreaver (sword), Gravecleaver (axe), Wraithstring (bow),
+ * The six diamond-tier weapons of the ghost merchant: Soulreaver (sword), Gravecleaver (axe), Wraithstring (bow),
  * Hexbolt (crossbow), Wraithpike (spear) and the Archmage's Staff. Each carries fixed rolls from creation, refines
- * with netherite like any weapon, and grows its effect at +7, +10, +12 and +15. The catalog is {@link #DEFS}; every
+ * with diamonds like any weapon, and grows its effect at +7, +10, +12 and +15. The catalog is {@link #DEFS}; every
  * number of an effect is a constant below.
  *
  * <p>The fixed rolls are default components under the component types of mod-stella-rpg, looked up by id when the
@@ -214,16 +214,16 @@ public final class MerchantWeapons {
 		ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id(def));
 		Item.Properties properties = new Item.Properties().setId(key);
 		return switch (def.kind()) {
-			case SWORD -> new MerchantItem(finish(properties.sword(ToolMaterial.NETHERITE, 3.0F, -2.4F)), def);
-			case AXE -> new MerchantItem(finish(properties.axe(ToolMaterial.NETHERITE, 5.0F, -3.0F)), def);
-			// The numbers of the vanilla netherite spear, then one block more reach.
-			case SPEAR -> new MerchantItem(finish(properties.spear(ToolMaterial.NETHERITE, 1.15F, 1.2F, 0.4F, 2.5F, 9.0F, 5.5F, 5.1F, 8.75F, 4.6F)
+			case SWORD -> new MerchantItem(finish(properties.sword(ToolMaterial.DIAMOND, 3.0F, -2.4F)), def);
+			case AXE -> new MerchantItem(finish(properties.axe(ToolMaterial.DIAMOND, 5.0F, -3.0F)), def);
+			// The numbers of the vanilla diamond spear, then one block more reach.
+			case SPEAR -> new MerchantItem(finish(properties.spear(ToolMaterial.DIAMOND, 1.15F, 1.2F, 0.4F, 2.5F, 9.0F, 5.5F, 5.1F, 8.75F, 4.6F)
 				.component(DataComponents.ATTACK_RANGE, reach(0))), def);
-			case BOW -> new MerchantBowItem(finish(properties.durability(ToolMaterial.NETHERITE.durability()).repairable(Items.NETHERITE_INGOT)
+			case BOW -> new MerchantBowItem(finish(properties.durability(ToolMaterial.DIAMOND.durability()).repairable(Items.DIAMOND)
 				.enchantable(ENCHANTABILITY)), def);
-			case CROSSBOW -> new MerchantCrossbowItem(finish(properties.stacksTo(1).durability(ToolMaterial.NETHERITE.durability())
-				.repairable(Items.NETHERITE_INGOT).enchantable(ENCHANTABILITY).component(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY)), def);
-			case STAFF -> new MerchantItem(finish(properties.durability(ToolMaterial.NETHERITE.durability()).repairable(Items.NETHERITE_INGOT)
+			case CROSSBOW -> new MerchantCrossbowItem(finish(properties.stacksTo(1).durability(ToolMaterial.DIAMOND.durability())
+				.repairable(Items.DIAMOND).enchantable(ENCHANTABILITY).component(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY)), def);
+			case STAFF -> new MerchantItem(finish(properties.durability(ToolMaterial.DIAMOND.durability()).repairable(Items.DIAMOND)
 				.enchantable(ENCHANTABILITY).attributes(staffAttributes()).component(DataComponents.WEAPON, new Weapon(1))), def);
 		};
 	}
