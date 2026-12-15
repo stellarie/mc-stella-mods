@@ -61,7 +61,7 @@ public record SpellNumbers(
 	public static final SpellNumbers MENDING_WORD = builder("mending_word").heal(4.0f).build();
 	public static final SpellNumbers STONEGUARD = builder("stoneguard").duration(BUFF_TICKS, Scale.FIXED).build();
 	public static final SpellNumbers STATIC_LASH = builder("static_lash").damage(3.0f).radius(4.0).targets(2).build();
-	public static final SpellNumbers BRIAR_SNARE = builder("briar_snare").duration(160, Scale.OFFENSIVE).amplifier(3).control().build();
+	public static final SpellNumbers BRIAR_SNARE = builder("briar_snare").damage(2.5f).duration(160, Scale.OFFENSIVE).amplifier(3).control().build();
 	public static final SpellNumbers TIDAL_PUSH = builder("tidal_push").build();
 	public static final SpellNumbers OWLS_GAZE = builder("owls_gaze").duration(BUFF_TICKS, Scale.FIXED).build();
 	public static final SpellNumbers SLIMEBOUND = builder("slimebound").duration(BUFF_TICKS, Scale.FIXED).amplifier(1).build();
@@ -72,8 +72,8 @@ public record SpellNumbers(
 	public static final SpellNumbers VOID_WELL = builder("void_well").radius(5.0).duration(120, Scale.OFFENSIVE).amplifier(1).control().build();
 	public static final SpellNumbers WARDENS_ROAR = builder("wardens_roar").damage(6.0f).radius(5.0).build();
 	public static final SpellNumbers AEGIS_OF_THE_DEEP = builder("aegis_of_the_deep").duration(BUFF_TICKS, Scale.FIXED).amplifier(1).build();
-	public static final SpellNumbers WITHER_SEAL = builder("wither_seal").duration(300, Scale.OFFENSIVE).amplifier(1).build();
-	public static final SpellNumbers TIME_LOCK = builder("time_lock").radius(5.0).duration(200, Scale.OFFENSIVE).amplifier(1).control().build();
+	public static final SpellNumbers WITHER_SEAL = builder("wither_seal").damage(3.5f).duration(300, Scale.OFFENSIVE).amplifier(1).build();
+	public static final SpellNumbers TIME_LOCK = builder("time_lock").damage(4.0f).radius(5.0).duration(200, Scale.OFFENSIVE).amplifier(1).control().build();
 	public static final SpellNumbers DRAGONFALL = builder("dragonfall").damage(10.0f).radius(3.0).build();
 	/** Ice Lance's radius is its reach in blocks. */
 	public static final SpellNumbers ICE_LANCE = builder("ice_lance").damage(5.0f).radius(16.0).duration(280, Scale.OFFENSIVE).control().build();
@@ -82,7 +82,7 @@ public record SpellNumbers(
 	/** Sapping Hex lasts its duration for every hostile it weakens, up to the cap; the extra timing is the caster's Strength. */
 	public static final SpellNumbers SAPPING_HEX = builder("sapping_hex").radius(6.0).duration(180, Scale.OFFENSIVE)
 		.extra(180, Scale.DEFENSIVE).cap(900).amplifier(1).extraAmplifier(1).build();
-	public static final SpellNumbers BLINDING_FLASH = builder("blinding_flash").duration(300, Scale.OFFENSIVE).extra(600, Scale.OFFENSIVE).build();
+	public static final SpellNumbers BLINDING_FLASH = builder("blinding_flash").damage(3.0f).duration(300, Scale.OFFENSIVE).extra(600, Scale.OFFENSIVE).build();
 	public static final SpellNumbers EMBER_BRAND = builder("ember_brand").damage(2.0f).duration(600, Scale.OFFENSIVE).build();
 	public static final SpellNumbers QUICKSILVER = builder("quicksilver").duration(BUFF_TICKS, Scale.FIXED).amplifier(1).build();
 	public static final SpellNumbers TIDE_LUNGS = builder("tide_lungs").duration(BUFF_TICKS, Scale.FIXED).extra(BUFF_TICKS, Scale.FIXED).build();
@@ -96,7 +96,7 @@ public record SpellNumbers(
 	public static final SpellNumbers FROST_NOVA = builder("frost_nova").damage(3.0f).radius(5.0).duration(120, Scale.OFFENSIVE).amplifier(3).control().build();
 	public static final SpellNumbers EARTHSPIKE = builder("earthspike").damage(4.0f).radius(3.0).build();
 	/** Plague Cloud's duration is the cloud's; the extra timing is its Poison, which the cast does not scale. */
-	public static final SpellNumbers PLAGUE_CLOUD = builder("plague_cloud").radius(3.0).duration(300, Scale.OFFENSIVE)
+	public static final SpellNumbers PLAGUE_CLOUD = builder("plague_cloud").damage(3.5f).radius(3.0).duration(300, Scale.OFFENSIVE)
 		.extra(300, Scale.FIXED).build();
 	/** Flame Ring's duration is its aura; the extra timing is the fire it sets on each hostile. */
 	public static final SpellNumbers FLAME_RING = builder("flame_ring").damage(3.0f).radius(5.0).duration(6000, Scale.DEFENSIVE)
@@ -109,7 +109,7 @@ public record SpellNumbers(
 	/** Memorize: its targets are the fully charged staff attacks it lasts for. */
 	public static final SpellNumbers MEMORIZE = builder("memorize").targets(10).build();
 	/** Soul Vulcan: a minute, the cast does not stretch it; its targets are the extra bolts per staff attack. */
-	public static final SpellNumbers SOUL_VULCAN = builder("soul_vulcan").duration(1200, Scale.FIXED).targets(5).build();
+	public static final SpellNumbers SOUL_VULCAN = builder("soul_vulcan").damage(0.5f).duration(1200, Scale.FIXED).targets(5).build();
 	/** Spell Writer: its targets are the scrolls one cast writes. */
 	public static final SpellNumbers SPELL_WRITER = builder("spell_writer").targets(32).build();
 
