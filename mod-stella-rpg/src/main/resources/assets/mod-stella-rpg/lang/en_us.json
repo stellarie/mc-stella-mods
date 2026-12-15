@@ -120,5 +120,10 @@
 	"item.mod-stella-rpg.seal_of_ascension": "Seal of Ascension",
 	"item.mod-stella-rpg.seal_of_ascension.requires": "Lv. 45+ Tier-1 Job",
 	"item.mod-stella-rpg.seal_of_ascension.desc": "Summons the Twin Wardens of Ascension. Defeat both to ascend to Tier 2. Reusable on failure (60s cooldown).",
+	"item.mod-stella-rpg.echo_of_ascension": "Echo of Ascension",
+	"item.mod-stella-rpg.ironheart_aegis": "Ironheart Aegis",
+	"item.mod-stella-rpg.starlight_astrolabe": "Starlight Astrolabe",
+	"entity.mod-stella-rpg.aurelius_warden": "Aurelius, Warden of Iron",
+	"entity.mod-stella-rpg.vespera_warden": "Vespera, Warden of Starlight",
 	"message.mod-stella-rpg.second_wind": "Second Wind! You are restored. (ready again in 5 minutes)"
 }
