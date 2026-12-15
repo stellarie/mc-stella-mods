@@ -9,15 +9,15 @@ import net.minecraft.world.entity.player.Player;
  * Emerald payment through the equips mod's purse, so emerald bags count. Without that mod it counts and takes
  * the loose emeralds in the inventory.
  */
-final class Purse {
-	static final String COUNT_SHARE = "mod-stella-equips-enchants:emerald-count";
-	static final String SPEND_SHARE = "mod-stella-equips-enchants:emerald-spend";
+public final class Purse {
+	public static final String COUNT_SHARE = "mod-stella-equips-enchants:emerald-count";
+	public static final String SPEND_SHARE = "mod-stella-equips-enchants:emerald-spend";
 
 	private Purse() {
 	}
 
 	@SuppressWarnings("unchecked")
-	static int count(final Player player) {
+	public static int count(final Player player) {
 		Object shared = FabricLoader.getInstance().getObjectShare().get(COUNT_SHARE);
 		if (shared instanceof Function<?, ?> function) {
 			Integer value = ((Function<Object, Integer>) function).apply(player);
@@ -30,7 +30,10 @@ final class Purse {
 
 	/** Takes the whole price, or nothing when the player carries too few. */
 	@SuppressWarnings("unchecked")
-	static boolean spend(final Player player, final int price) {
+	public static boolean spend(final Player player, final int price) {
+		if (price <= 0) {
+			return true;
+		}
 		Object shared = FabricLoader.getInstance().getObjectShare().get(SPEND_SHARE);
 		if (shared instanceof BiFunction<?, ?, ?> function) {
 			Boolean paid = ((BiFunction<Object, Integer, Boolean>) function).apply(player, price);

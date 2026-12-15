@@ -59,7 +59,8 @@ public final class SlayerContract {
 		icon.set(DataComponents.LORE, new ItemLore(List.of(
 			Component.literal("Slayer contract: one enraged red slime, level " + LEVEL + ", " + (int) HEALTH + " health"),
 			Component.literal("Somewhere " + MIN_DISTANCE + " to " + MAX_DISTANCE + " blocks from the village"),
-			Component.literal("Reward: Apprentice's Chestplate"),
+			Component.literal("Reward: Apprentice's Chestplate (or "
+				+ com.stella.villages.item.ApprenticeChestplate.DUPLICATE_RECYCLE_EMERALDS + " Emeralds if owned)"),
 			Component.literal("Repeatable, one at a time"),
 			Component.literal("Click to accept")
 		)));
@@ -78,6 +79,7 @@ public final class SlayerContract {
 			return null;
 		}
 		QuestMissions.place(slime, Vec3.atBottomCenterOf(mission.targetPosition()), mission);
+		SlayerState.attachBoss(slime, mission.id());
 		slime.addTag(McStellaVillages.NO_SPAWN_ROLL_TAG);
 		((AttachmentTarget) slime).setAttached(ThreatState.TYPE, new ThreatState(LEVEL, 0, 0, 0));
 		restoreHealth(slime);

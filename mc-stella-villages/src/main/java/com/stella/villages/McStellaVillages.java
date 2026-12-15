@@ -1,7 +1,9 @@
 package com.stella.villages;
 
+import com.stella.villages.civic.CivicCenter;
 import com.stella.villages.mission.MissionService;
 import com.stella.villages.mission.NemesisState;
+import com.stella.villages.network.BossTelegraphPayload;
 import com.stella.villages.patrol.BellRally;
 import com.stella.villages.patrol.Conversation;
 import com.stella.villages.patrol.DefenderGrowth;
@@ -24,6 +26,7 @@ public final class McStellaVillages implements ModInitializer {
 	public void onInitialize() {
 		PatrolState.register();
 		NemesisState.register();
+		BossTelegraphPayload.register();
 		PatrolService.register();
 		DefenderGrowth.register();
 		com.stella.villages.patrol.NpcScaling.register();
@@ -35,6 +38,7 @@ public final class McStellaVillages implements ModInitializer {
 		VillageRaids.register();
 		SmithHardening.register();
 		com.stella.villages.dummy.DummyService.register();
+		CivicCenter.register();
 		LOGGER.info("{} initialized", MOD_ID);
 	}
 }

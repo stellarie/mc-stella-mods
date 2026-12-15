@@ -23,9 +23,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class JobKits {
 	public static final String SPELLS = "mod-stella-spells";
-	/** The priest's heal book and buff book. */
-	public static final Identifier HEAL_BOOK = spells("mending_word");
-	public static final Identifier BUFF_BOOK = spells("stoneguard");
+	/** The priest's heal book and buff book (Priest school). */
+	public static final Identifier HEAL_BOOK = spells("holy_light");
+	public static final Identifier BUFF_BOOK = spells("blessing_of_fortitude");
+	/** The fighter's starter skillbook (Fighter school). */
+	public static final Identifier FIGHTER_BOOK = spells("cleave");
 	public static final Identifier DOUBLECAST = spells("doublecast");
 
 	/** Test seam: the item of a spells mod id, or empty. Null reads the item registry. */
@@ -53,7 +55,7 @@ public final class JobKits {
 		return lookup != null ? lookup.apply(id) : BuiltInRegistries.ITEM.getOptional(id);
 	}
 
-	/** The books a job adds: a priest gets a heal and a buff. A mage gets none, because the rpg mod hands over the starter books. */
+	/** The books a job adds: a priest gets a heal and a buff, and a fighter gets a starter skillbook. Archer and mage get none here. */
 	public static List<ItemStack> books(final ServerLevel level, final String job, final RandomSource random) {
 		List<ItemStack> books = new ArrayList<>();
 		switch (job) {
@@ -61,6 +63,7 @@ public final class JobKits {
 				add(level, books, item(HEAL_BOOK).orElse(null));
 				add(level, books, item(BUFF_BOOK).orElse(null));
 			}
+			case "fighter" -> add(level, books, item(FIGHTER_BOOK).orElse(null));
 			default -> {
 			}
 		}

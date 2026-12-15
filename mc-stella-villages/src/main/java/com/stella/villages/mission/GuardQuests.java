@@ -3,6 +3,7 @@ package com.stella.villages.mission;
 import com.mojang.serialization.Codec;
 import com.stella.villages.McStellaVillages;
 import com.stella.villages.data.VillageWorldData;
+import com.stella.villages.data.VillageWorldData.MissionKind;
 import com.stella.villages.data.VillageWorldData.VillageRecord;
 import com.stella.villages.patrol.PatrolState;
 import java.util.HashMap;
@@ -23,6 +24,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A guard gives each player one small kill quest a day. The guard keeps, per player, the day of its last quest.
@@ -73,6 +75,57 @@ public final class GuardQuests {
 		}
 		offer(level, serverPlayer, guard);
 		return InteractionResult.SUCCESS;
+	}
+
+	/** Snapshot of guard quest availability for a player in a village. */
+	public record GuardStatus(int totalGuards, int availableGuards, boolean hasActiveGuardQuest) {
+	}
+
+	/** Computes guard quest availability for the player in the given village. */
+	public static GuardStatus statusFor(final ServerLevel level, final ServerPlayer player, final VillageRecord village) {
+		long today = day(level);
+		int total = 0;
+		int available = 0;
+		for (var member : village.members()) {
+			if (!member.alive()) {
+				continue;
+			}
+			Entity entity = level.getEntity(member.id());
+			if (entity instanceof Mob mob && mob.isAlive() && isGuard(mob)) {
+				total++;
+				if (!gaveToday(mob, player.getUUID(), today)) {
+					available++;
+				}
+			}
+		}
+		boolean active = VillageWorldData.get(level).missions().stream()
+			.anyMatch(mission -> mission.kind() == MissionKind.GUARD && mission.ownerId().equals(player.getUUID()));
+		return new GuardStatus(total, available, active);
+	}
+
+	/** Returns the first living guard in the village that has not given a quest today to the player. */
+	public static @Nullable Mob firstAvailableGuard(final ServerLevel level, final ServerPlayer player, final VillageRecord village) {
+		long today = day(level);
+		for (var member : village.members()) {
+			if (!member.alive()) {
+				continue;
+			}
+			Entity entity = level.getEntity(member.id());
+			if (entity instanceof Mob mob && mob.isAlive() && isGuard(mob) && !gaveToday(mob, player.getUUID(), today)) {
+				return mob;
+			}
+		}
+		return null;
+	}
+
+	/** Requests a guard daily quest through the unified Mission Board, revalidating guard availability server-side. */
+	public static boolean offerFromBoard(final ServerLevel level, final ServerPlayer player, final VillageRecord village) {
+		Mob guard = firstAvailableGuard(level, player, village);
+		if (guard == null) {
+			player.sendSystemMessage(Component.literal("The village guards have no more work for you today.").withStyle(ChatFormatting.GRAY));
+			return false;
+		}
+		return offer(level, player, guard);
 	}
 
 	/** Gives the day's quest, or says why not. Returns true when a quest started. */

@@ -1,16 +1,33 @@
 package com.stella.villages;
 
+import com.stella.villages.civic.CivicBuilders;
+import com.stella.villages.civic.CivicCenter;
+import com.stella.villages.data.VillageProgression;
 import com.stella.villages.data.VillageWorldData;
+import com.stella.villages.mission.MissionBoardMenu;
+import com.stella.villages.mission.MissionService;
+import com.stella.villages.mission.VillageContracts;
 import com.stella.villages.patrol.MobPatrolAccess;
 import com.stella.villages.patrol.PatrolService;
 import com.stella.villages.patrol.PatrolState;
+import com.stella.villages.patrol.Purse;
+import com.stella.villages.patrol.VillageAura;
+import com.stella.villages.patrol.WitchShop;
+import com.stella.villages.raid.SiegeWaves;
+import com.stella.villages.smith.SmithHardening;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.tags.PoiTypeTags;
@@ -1419,5 +1436,230 @@ public final class VillagePatrolGameTest {
 			}
 		}
 		helper.getLevel().setBlockAndUpdate(candidate.below(), support.defaultBlockState());
+	}
+
+	@GameTest(maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void wave3CivicDiscoveryContractsAndRankUnlockFlow(final GameTestHelper helper) {
+		String test = "wave3CivicDiscoveryContractsAndRankUnlockFlow";
+		if (!PatrolTestSupport.loadVillage(helper, test, false)) {
+			return;
+		}
+
+		ServerLevel level = helper.getLevel();
+		UUID villageId = PatrolTestSupport.villageId(helper);
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageWorldData.VillageRecord village = data.village(villageId).orElse(null);
+		helper.assertTrue(village != null, "loaded village record missing");
+
+		BlockPos bell = PatrolService.bellOf(level, village);
+		for (int dx = -12; dx <= 12; dx++) {
+			for (int dz = -12; dz <= 12; dz++) {
+				BlockPos floor = bell.offset(dx, -1, dz);
+				level.setBlockAndUpdate(floor, Blocks.GRASS_BLOCK.defaultBlockState());
+				for (int y = 0; y <= 5; y++) {
+					BlockPos clear = bell.offset(dx, y, dz);
+					if (!clear.equals(bell)) {
+						level.setBlockAndUpdate(clear, Blocks.AIR.defaultBlockState());
+					}
+				}
+			}
+		}
+
+		List<VillageProgression.CivicRecord> firstPass = CivicCenter.ensureLandmarks(level, village);
+		List<VillageProgression.CivicRecord> secondPass = CivicCenter.ensureLandmarks(level, village);
+		Optional<VillageProgression.CivicRecord> noticeBoard = village.civicRecord(CivicBuilders.NOTICE_BOARD_KEY);
+		helper.assertTrue(!firstPass.isEmpty(), "expected civic landmarks to be placed on clear site");
+		helper.assertTrue(secondPass.isEmpty(), "civic landmark reload created duplicates");
+		helper.assertTrue(noticeBoard.isPresent(), "expected Notice Board civic record");
+
+		BlockPos boardPos = noticeBoard.get().position();
+		ServerPlayer player = helper.makeMockServerPlayerInLevel();
+		player.snapTo(Vec3.atBottomCenterOf(boardPos.above()), player.getYRot(), player.getXRot());
+		boolean opened = CivicCenter.useNoticeBoard(player, level, boardPos);
+		helper.assertTrue(opened, "Notice Board did not open unified Mission Board");
+		helper.assertTrue(player.containerMenu instanceof MissionBoardMenu, "containerMenu is not MissionBoardMenu");
+
+		String acceptResult = MissionService.handleBoardContractAction(
+			player, village.id(), VillageContracts.ContractType.SUPPLY
+		);
+		helper.assertValueEqual(acceptResult, "accepted", "supply contract accept result");
+
+		int standingBefore = village.standing();
+		player.getInventory().add(new ItemStack(MissionService.DEFAULT_SUPPLY_ITEM, MissionService.DEFAULT_SUPPLY_COUNT));
+		String claimResult = MissionService.handleBoardContractAction(
+			player, village.id(), VillageContracts.ContractType.SUPPLY
+		);
+		helper.assertValueEqual(claimResult, "claimed", "supply contract claim result");
+		helper.assertValueEqual(
+			Integer.valueOf(village.standing() - standingBefore),
+			Integer.valueOf(VillageContracts.SUPPLY_STANDING_REWARD),
+			"supply contract standing delta"
+		);
+
+		data.setStanding(village, VillageProgression.Rank.STRONGHOLD.minStanding());
+		helper.assertValueEqual(village.rank(), VillageProgression.Rank.STRONGHOLD, "village rank after standing unlock");
+
+		VillageAura.AuraSpec outpostSpec = VillageAura.specFor(village.specialty(), VillageProgression.Rank.OUTPOST);
+		VillageAura.AuraSpec strongholdSpec = VillageAura.specFor(village.specialty(), village.rank());
+		helper.assertTrue(strongholdSpec.radius() > outpostSpec.radius(), "Stronghold aura radius did not scale");
+		helper.assertTrue(strongholdSpec.durationTicks() > outpostSpec.durationTicks(), "Stronghold aura duration did not scale");
+		helper.assertTrue(strongholdSpec.amplifier() > outpostSpec.amplifier(), "Stronghold aura amplifier did not scale");
+
+		boolean packEnchantPresent;
+		try {
+			WitchShop.setPackEnchantMatcher(id -> id.getPath().equals("sharpness"));
+			List<VillageWorldData.ShopOffer> tier3Offers = WitchShop.rollOffers(level, level.getRandom(), village.rank().tier());
+			helper.assertValueEqual(Integer.valueOf(tier3Offers.size()), Integer.valueOf(WitchShop.OFFER_COUNT), "Tier 3 offer count");
+			packEnchantPresent = tier3Offers.stream().anyMatch(offer -> offer.enchantment().getPath().equals("sharpness"));
+			helper.assertTrue(packEnchantPresent, "Tier 3 refresh did not include eligible pack enchant");
+		} finally {
+			WitchShop.setPackEnchantMatcher(null);
+		}
+
+		PatrolTestSupport.result(
+			test,
+			"placed=" + firstPass.size() + " reloadPlaced=" + secondPass.size()
+				+ " boardOpened=" + opened + " supplyClaim=" + claimResult
+				+ " rank=" + village.rank().name() + " packEnchant=" + packEnchantPresent
+		);
+		helper.succeed();
+	}
+
+	@GameTest(maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void wave3PurchasesAndMasterForgeHardeningFlow(final GameTestHelper helper) {
+		String test = "wave3PurchasesAndMasterForgeHardeningFlow";
+		if (!PatrolTestSupport.loadVillage(helper, test, false)) {
+			return;
+		}
+
+		ServerLevel level = helper.getLevel();
+		UUID villageId = PatrolTestSupport.villageId(helper);
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageWorldData.VillageRecord village = data.village(villageId).orElse(null);
+		helper.assertTrue(village != null, "loaded village record missing");
+
+		data.setSpecialty(village, VillageProgression.Specialty.MASTER_FORGE);
+		Mob witch = PatrolTestSupport.activeRole(helper, test, PatrolState.Role.VILLAGE_WITCH.name());
+		helper.assertTrue(witch != null, "village witch missing");
+
+		List<VillageWorldData.ShopOffer> offers = WitchShop.offersOf(level, village);
+		helper.assertTrue(!offers.isEmpty(), "witch shop offers empty");
+		int price = offers.getFirst().price();
+
+		ServerPlayer buyer = helper.makeMockServerPlayerInLevel();
+		buyer.snapTo(witch.position(), buyer.getYRot(), buyer.getXRot());
+		boolean failedBuy = WitchShop.buy(buyer, witch, 0);
+		helper.assertFalse(failedBuy, "purchase succeeded with zero emeralds");
+
+		buyer.getInventory().add(new ItemStack(Items.EMERALD, price));
+		boolean paidBuy = WitchShop.buy(buyer, witch, 0);
+		helper.assertTrue(paidBuy, "purchase failed with exact loose emeralds");
+		helper.assertValueEqual(Integer.valueOf(Purse.count(buyer)), Integer.valueOf(0), "remaining emeralds after purchase");
+
+		Villager smith = EntityTypes.VILLAGER.create(level, EntitySpawnReason.EVENT);
+		helper.assertTrue(smith != null, "could not create smith villager");
+		smith.snapTo(Vec3.atBottomCenterOf(village.anchor().above(2)), 0.0F, 0.0F);
+		level.addFreshEntity(smith);
+
+		ItemStack chestplate = new ItemStack(Items.IRON_CHESTPLATE);
+		boolean masterForge = SmithHardening.isMasterForge(level, smith);
+		int expectedCost = Math.max(1, SmithHardening.ARMOR_COST_EMERALDS - SmithHardening.MASTER_FORGE_DISCOUNT);
+		int expectedCap = SmithHardening.ARMOR_MAX_LEVEL + SmithHardening.MASTER_FORGE_BONUS_LEVEL;
+		int actualCost = SmithHardening.costFor(level, smith, chestplate);
+		int actualCap = SmithHardening.maxLevelFor(level, smith, chestplate);
+		String hint = SmithHardening.hintFor(level, smith, chestplate).getString();
+
+		helper.assertTrue(masterForge, "smith was not recognized as Master Forge");
+		helper.assertValueEqual(Integer.valueOf(actualCost), Integer.valueOf(expectedCost), "Master Forge armor tempering cost");
+		helper.assertValueEqual(Integer.valueOf(actualCap), Integer.valueOf(expectedCap), "Master Forge armor tempering cap");
+		helper.assertTrue(hint.contains("Tempering") && hint.contains("[Master Forge]"), "smith hint missing Tempering or Master Forge tag");
+
+		PatrolTestSupport.result(
+			test,
+			"failedBuy=" + failedBuy + " paidBuy=" + paidBuy + " price=" + price
+				+ " masterForge=" + masterForge + " armorCost=" + actualCost + " armorCap=" + actualCap
+		);
+		helper.succeed();
+	}
+
+	@GameTest(maxTicks = 200, padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void wave3SiegeParticipationAndDefenseContractFlow(final GameTestHelper helper) {
+		String test = "wave3SiegeParticipationAndDefenseContractFlow";
+		if (!PatrolTestSupport.loadVillage(helper, test, false)) {
+			return;
+		}
+
+		ServerLevel level = helper.getLevel();
+		UUID villageId = PatrolTestSupport.villageId(helper);
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageWorldData.VillageRecord village = data.village(villageId).orElse(null);
+		helper.assertTrue(village != null, "loaded village record missing");
+
+		BlockPos bellPos = PatrolService.bellOf(level, village);
+		level.setBlockAndUpdate(bellPos, Blocks.BELL.defaultBlockState());
+
+		ServerPlayer defender = helper.makeMockServerPlayerInLevel();
+		defender.snapTo(Vec3.atBottomCenterOf(bellPos.above()), defender.getYRot(), defender.getXRot());
+		defender.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOAT_HORN));
+
+		VillageContracts.ContractSpec defenseContract = VillageContracts.createDefenseContract(
+			data, village, defender.getUUID()
+		);
+		SiegeWaves.SiegeState siege = null;
+		try {
+			SiegeWaves.TriggerResult first = SiegeWaves.tryTriggerWithWarHorn(
+				defender, InteractionHand.MAIN_HAND, bellPos, 1, 200
+			);
+			helper.assertValueEqual(first.status(), SiegeWaves.TriggerStatus.STARTED, "first War Horn trigger status");
+			siege = first.siege();
+			helper.assertTrue(siege != null && siege.isActive(), "siege state not active after start");
+			int activeAfterFirst = SiegeWaves.activeCount();
+
+			SiegeWaves.TriggerResult concurrent = SiegeWaves.tryTriggerWithWarHorn(
+				defender, InteractionHand.MAIN_HAND, bellPos, 1, 200
+			);
+			helper.assertValueEqual(concurrent.status(), SiegeWaves.TriggerStatus.ALREADY_ACTIVE, "concurrent War Horn trigger status");
+			helper.assertValueEqual(Integer.valueOf(SiegeWaves.activeCount()), Integer.valueOf(activeAfterFirst), "concurrent trigger duplicated siege");
+
+			for (UUID raiderId : List.copyOf(siege.waveRaiders())) {
+				Entity raider = level.getEntity(raiderId);
+				if (raider != null) {
+					raider.discard();
+				}
+			}
+			SiegeWaves.tickSiege(level, siege);
+			helper.assertFalse(siege.isActive(), "siege remained active after final wave cleared");
+			helper.assertValueEqual(siege.outcome(), SiegeWaves.Outcome.VICTORY, "siege outcome");
+			helper.assertTrue(SiegeWaves.activeSiege(village.id()).isEmpty(), "active siege map not cleared after victory");
+
+			VillageContracts.ContractSpec credited = SiegeWaves.applyDefenseCredit(data, village, defenseContract, siege);
+			int standingBefore = village.standing();
+			VillageContracts.ClaimResult claim = VillageContracts.claim(
+				data, village, credited, defender.getUUID(), defender.getInventory()
+			);
+			helper.assertValueEqual(claim.status(), VillageContracts.ClaimStatus.CLAIMED, "defense contract claim status");
+			helper.assertValueEqual(
+				Integer.valueOf(village.standing() - standingBefore),
+				Integer.valueOf(VillageContracts.DEFENSE_STANDING_REWARD),
+				"defense contract standing reward"
+			);
+
+			VillageContracts.ClaimResult repeat = VillageContracts.claim(
+				data, village, credited.markClaimed(), defender.getUUID(), defender.getInventory()
+			);
+			helper.assertValueEqual(repeat.status(), VillageContracts.ClaimStatus.ALREADY_CLAIMED, "repeated defense claim status");
+
+			PatrolTestSupport.result(
+				test,
+				"trigger=" + first.status().name() + " concurrent=" + concurrent.status().name()
+					+ " outcome=" + siege.outcome().name() + " claim=" + claim.status().name()
+					+ " repeat=" + repeat.status().name()
+			);
+		} finally {
+			if (siege != null && siege.isActive()) {
+				SiegeWaves.endSiege(level, siege, SiegeWaves.Outcome.SHUTDOWN);
+			}
+		}
+		helper.succeed();
 	}
 }

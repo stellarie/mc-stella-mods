@@ -13,13 +13,33 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Mob;
 import org.jspecify.annotations.Nullable;
 
-public record NemesisState(UUID missionId, boolean rewardPaid, boolean enraged, int buffIndex, Optional<UUID> companionId) {
+public record NemesisState(
+	UUID missionId,
+	boolean rewardPaid,
+	boolean enraged,
+	int buffIndex,
+	Optional<UUID> companionId,
+	boolean enragePending,
+	int enrageCountdown
+) {
+	public NemesisState(
+		final UUID missionId,
+		final boolean rewardPaid,
+		final boolean enraged,
+		final int buffIndex,
+		final Optional<UUID> companionId
+	) {
+		this(missionId, rewardPaid, enraged, buffIndex, companionId, false, 0);
+	}
+
 	public static final Codec<NemesisState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 		UUIDUtil.CODEC.fieldOf("mission_id").forGetter(NemesisState::missionId),
 		Codec.BOOL.optionalFieldOf("reward_paid", false).forGetter(NemesisState::rewardPaid),
 		Codec.BOOL.optionalFieldOf("enraged", false).forGetter(NemesisState::enraged),
 		Codec.INT.optionalFieldOf("buff_index", 0).forGetter(NemesisState::buffIndex),
-		UUIDUtil.CODEC.optionalFieldOf("companion_id").forGetter(NemesisState::companionId)
+		UUIDUtil.CODEC.optionalFieldOf("companion_id").forGetter(NemesisState::companionId),
+		Codec.BOOL.optionalFieldOf("enrage_pending", false).forGetter(NemesisState::enragePending),
+		Codec.INT.optionalFieldOf("enrage_countdown", 0).forGetter(NemesisState::enrageCountdown)
 	).apply(instance, NemesisState::new));
 	public static final AttachmentType<NemesisState> TYPE = AttachmentRegistry.createPersistent(
 		Identifier.fromNamespaceAndPath(McStellaVillages.MOD_ID, "nemesis_state"), CODEC
@@ -34,7 +54,7 @@ public record NemesisState(UUID missionId, boolean rewardPaid, boolean enraged, 
 	}
 
 	public static void attach(final Mob mob, final UUID missionId, final int buffIndex) {
-		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(missionId, false, false, buffIndex, Optional.empty()));
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(missionId, false, false, buffIndex, Optional.empty(), false, 0));
 	}
 
 	public static void attach(final Mob mob, final UUID missionId) {
@@ -46,7 +66,10 @@ public record NemesisState(UUID missionId, boolean rewardPaid, boolean enraged, 
 		if (state == null || state.rewardPaid()) {
 			return false;
 		}
-		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(state.missionId(), true, state.enraged(), state.buffIndex(), state.companionId()));
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
+			state.missionId(), true, state.enraged(), state.buffIndex(), state.companionId(),
+			state.enragePending(), state.enrageCountdown()
+		));
 		return true;
 	}
 
@@ -55,7 +78,55 @@ public record NemesisState(UUID missionId, boolean rewardPaid, boolean enraged, 
 		if (state == null || state.enraged()) {
 			return false;
 		}
-		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(state.missionId(), state.rewardPaid(), true, state.buffIndex(), state.companionId()));
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
+			state.missionId(), state.rewardPaid(), true, state.buffIndex(), state.companionId(), false, 0
+		));
+		return true;
+	}
+
+	public static boolean startEnrageWarning(final Mob mob, final int countdownTicks) {
+		NemesisState state = get(mob);
+		if (state == null || state.enraged() || state.enragePending()) {
+			return false;
+		}
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
+			state.missionId(), state.rewardPaid(), false, state.buffIndex(), state.companionId(),
+			true, Math.max(0, countdownTicks)
+		));
+		return true;
+	}
+
+	public static int tickEnrageCountdown(final Mob mob) {
+		NemesisState state = get(mob);
+		if (state == null || !state.enragePending() || state.enraged()) {
+			return -1;
+		}
+		int next = Math.max(0, state.enrageCountdown() - 1);
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
+			state.missionId(), state.rewardPaid(), false, state.buffIndex(), state.companionId(), true, next
+		));
+		return next;
+	}
+
+	public static boolean completeEnrage(final Mob mob) {
+		NemesisState state = get(mob);
+		if (state == null || state.enraged() || !state.enragePending()) {
+			return false;
+		}
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
+			state.missionId(), state.rewardPaid(), true, state.buffIndex(), state.companionId(), false, 0
+		));
+		return true;
+	}
+
+	public static boolean cancelEnragePending(final Mob mob) {
+		NemesisState state = get(mob);
+		if (state == null || !state.enragePending()) {
+			return false;
+		}
+		((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
+			state.missionId(), state.rewardPaid(), state.enraged(), state.buffIndex(), state.companionId(), false, 0
+		));
 		return true;
 	}
 
@@ -63,7 +134,8 @@ public record NemesisState(UUID missionId, boolean rewardPaid, boolean enraged, 
 		NemesisState state = get(mob);
 		if (state != null) {
 			((AttachmentTarget) mob).setAttached(TYPE, new NemesisState(
-				state.missionId(), state.rewardPaid(), state.enraged(), state.buffIndex(), Optional.of(companionId)
+				state.missionId(), state.rewardPaid(), state.enraged(), state.buffIndex(), Optional.of(companionId),
+				state.enragePending(), state.enrageCountdown()
 			));
 		}
 	}

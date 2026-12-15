@@ -19,18 +19,24 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -106,25 +112,51 @@ public final class MissionService {
 		net.minecraft.world.entity.MobCategory.WATER_CREATURE, net.minecraft.world.entity.MobCategory.WATER_AMBIENT,
 		net.minecraft.world.entity.MobCategory.UNDERGROUND_WATER_CREATURE, net.minecraft.world.entity.MobCategory.AXOLOTLS
 	);
+	/** Default supply contract item and quantity offered through the unified Mission Board. */
+	public static final Item DEFAULT_SUPPLY_ITEM = Items.IRON_INGOT;
+	public static final int DEFAULT_SUPPLY_COUNT = 16;
 	/** Test seam: the kinds a board draws from; null draws from eligible spawn-egg kinds. */
 	private static volatile @Nullable List<Identifier> offerPool;
 	/** Test seam: the spell books a reward draws from; null reads the spells mod's item tag. */
 	private static volatile @Nullable List<Item> spellBookPool;
+	/** Test seam: overrides sibling structure availability for Ruins/Tower expedition contracts. */
+	private static volatile ExpeditionBridge.@Nullable StructureProbe expeditionProbeOverride;
 	/** Test seam: where a bell's target search looks, instead of a random spot; null searches at random. */
 	private static final Map<BlockPos, TargetCandidateSource> CANDIDATE_SOURCES = new ConcurrentHashMap<>();
+	private record ActiveContractKey(UUID villageId, VillageContracts.ContractType type) {
+	}
+
 	private static final Map<UUID, MissionBoard> BOARDS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Map<ActiveContractKey, VillageContracts.ContractSpec>> ACTIVE_CONTRACTS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Mob> ACTIVE_NEMESES = new ConcurrentHashMap<>();
 	private static final Map<UUID, String> LAST_REJECTIONS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> LAST_ACCEPTED_NEMESIS_BUFFS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> MISSING_COMPANION_TICKS = new ConcurrentHashMap<>();
+	private static final List<Consumer<ServerPlayer>> JOIN_CALLBACKS = new CopyOnWriteArrayList<>();
 
 	private MissionService() {
+	}
+
+	/** Registers an additional player-join callback (used by S04 pending trial delivery). */
+	public static void registerJoinCallback(final Consumer<ServerPlayer> callback) {
+		if (callback != null && !JOIN_CALLBACKS.contains(callback)) {
+			JOIN_CALLBACKS.add(callback);
+		}
 	}
 
 	public static void register() {
 		NemesisCompanionDeaths.register();
 		NemesisMapItem.register();
 		QuestMobState.register();
-		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> QuestMissions.payPending(handler.getPlayer()));
+		SlayerChoreography.register();
+		JobTrials.register();
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+			ServerPlayer player = handler.getPlayer();
+			QuestMissions.payPending(player);
+			for (Consumer<ServerPlayer> callback : JOIN_CALLBACKS) {
+				callback.accept(player);
+			}
+		});
 		UseEntityCallback.EVENT.register(MissionService::onUseEntity);
 		UseEntityCallback.EVENT.register(JobTrainer::onUseEntity);
 		UseEntityCallback.EVENT.register(GuardQuests::onUseEntity);
@@ -147,17 +179,21 @@ public final class MissionService {
 		return LAST_REJECTIONS.getOrDefault(playerId, "unknown");
 	}
 
+	/** The disclosed buff name for the player's most recently accepted Nemesis contract, or empty. */
+	public static String lastAcceptedNemesisBuff(final UUID playerId) {
+		Integer index = LAST_ACCEPTED_NEMESIS_BUFFS.get(playerId);
+		return index == null ? "" : NemesisKit.buffName(index);
+	}
+
 	public static boolean acceptOffer(final ServerPlayer player, final UUID headId, final UUID offerId) {
 		if (!(player.level() instanceof ServerLevel level)) {
 			return false;
 		}
 		MissionBoard board = BOARDS.get(player.getUUID());
-		if (board == null || !board.headId().equals(headId)) {
+		if (board == null || !board.boardKey().equals(headId)) {
 			return reject(player, headId, offerId, "stale_or_foreign_head");
 		}
-		Mob head = board.head();
-		if (head.level() != level || !head.isAlive() || !isRegisteredHead(level, head)
-			|| player.distanceToSqr(head) > (double) MISSION_MENU_RANGE * MISSION_MENU_RANGE) {
+		if (!board.stillValid(level, player)) {
 			return reject(player, headId, offerId, "head_missing_or_out_of_range");
 		}
 		MissionOffer offer = board.offers().stream().filter(candidate -> candidate.id().equals(offerId)).findFirst().orElse(null);
@@ -166,7 +202,7 @@ public final class MissionService {
 		}
 
 		VillageWorldData data = VillageWorldData.get(level);
-		VillageRecord village = data.villageForMember(headId).orElse(null);
+		VillageRecord village = data.village(board.villageId()).orElse(null);
 		if (village == null || !village.dimension().equals(level.dimension())) {
 			return reject(player, headId, offerId, "head_not_registered");
 		}
@@ -175,9 +211,12 @@ public final class MissionService {
 			return reject(player, headId, offerId, "no_safe_target");
 		}
 
+		int nemesisBuffIndex = offer.kind() == MissionKind.NEMESIS ? NemesisKit.randomBuff(level.getRandom()) : 0;
 		ItemStack map;
 		try {
-			map = NemesisMapItem.create(level, targetPosition.get());
+			map = offer.kind() == MissionKind.NEMESIS
+				? NemesisMapItem.create(level, targetPosition.get(), nemesisBuffIndex)
+				: NemesisMapItem.create(level, targetPosition.get());
 		} catch (IllegalArgumentException | IllegalStateException error) {
 			return reject(player, headId, offerId, "map_creation_failed");
 		}
@@ -185,14 +224,21 @@ public final class MissionService {
 		if (mapId == null) {
 			return reject(player, headId, offerId, "map_id_missing");
 		}
+		int remaining = offer.kind() == MissionKind.KILL ? offer.count()
+			: offer.kind() == MissionKind.NEMESIS ? nemesisBuffIndex : 0;
 		MissionRecord mission = new MissionRecord(
 			UUID.randomUUID(), player.getUUID(), offer.targetType(), targetPosition.get(),
 			Optional.empty(), MissionStatus.TARGET_PENDING, Optional.of(mapId), level.dimension(),
-			offer.kind(), offer.kind() == MissionKind.KILL ? offer.count() : 0, List.of()
+			offer.kind(), remaining, List.of()
 		);
 		data.addMission(mission);
+		if (offer.kind() == MissionKind.NEMESIS) {
+			LAST_ACCEPTED_NEMESIS_BUFFS.put(player.getUUID(), nemesisBuffIndex);
+		} else {
+			LAST_ACCEPTED_NEMESIS_BUFFS.remove(player.getUUID());
+		}
 		deliverMap(level, player, map, mapId);
-		BOARDS.put(player.getUUID(), new MissionBoard(headId, head, createOffers(level)));
+		BOARDS.put(player.getUUID(), new MissionBoard(board.boardKey(), board.villageId(), board.head(), board.boardPos(), createOffers(level)));
 		McStellaVillages.LOGGER.info(
 			"[BEHAVIOR] mod={} event=mission_accepted mission={} owner={} head={} offer={} kind={} target_type={} target_position={} map_id={}",
 			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), headId, offerId,
@@ -276,15 +322,297 @@ public final class MissionService {
 				McStellaVillages.MOD_ID, serverPlayer.getUUID());
 			return InteractionResult.SUCCESS;
 		}
-		List<MissionOffer> offers = createOffers(level);
-		BOARDS.put(serverPlayer.getUUID(), new MissionBoard(head.getUUID(), head, offers));
-		// V2: the board is a chest menu, so a player without the mod reads and accepts offers too.
-		MissionBoardMenu.open(serverPlayer, head, offers);
-		McStellaVillages.LOGGER.info(
-			"[BEHAVIOR] mod={} event=mission_board_opened owner={} head={} offers={}",
-			McStellaVillages.MOD_ID, serverPlayer.getUUID(), head.getUUID(), offers
-		);
+		if (!openBoardForHead(serverPlayer, head)) {
+			return InteractionResult.PASS;
+		}
 		return InteractionResult.SUCCESS;
+	}
+
+	/** Opens the unified Mission Board from a village head mob. */
+	public static boolean openBoardForHead(final ServerPlayer player, final Mob head) {
+		if (!(player.level() instanceof ServerLevel level) || head.level() != level || !head.isAlive()
+			|| !isRegisteredHead(level, head)
+			|| player.distanceToSqr(head) > (double) MISSION_MENU_RANGE * MISSION_MENU_RANGE) {
+			return false;
+		}
+		VillageRecord village = VillageWorldData.get(level).villageForMember(head.getUUID()).orElse(null);
+		if (village == null || !village.dimension().equals(level.dimension())) {
+			return false;
+		}
+		List<MissionOffer> offers = createOffers(level);
+		BOARDS.put(player.getUUID(), new MissionBoard(head.getUUID(), village.id(), head, null, offers));
+		MissionBoardMenu.open(player, village, head, null, offers);
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=mission_board_opened source=village_head owner={} head={} village={} offers={}",
+			McStellaVillages.MOD_ID, player.getUUID(), head.getUUID(), village.id(), offers
+		);
+		return true;
+	}
+
+	/** Opens the unified Mission Board from a village Notice Board block position. */
+	public static boolean openBoardForNoticeBoard(final ServerPlayer player, final ServerLevel level, final BlockPos boardPos) {
+		if (player.level() != level || boardPos == null
+			|| player.distanceToSqr(Vec3.atCenterOf(boardPos)) > (double) MISSION_MENU_RANGE * MISSION_MENU_RANGE) {
+			return false;
+		}
+		VillageRecord village = VillageWorldData.get(level).findNearest(level.dimension(), boardPos).orElse(null);
+		if (village == null || !village.dimension().equals(level.dimension())) {
+			return false;
+		}
+		Mob livingHead = null;
+		for (var member : village.members()) {
+			if (member.alive() && member.role().equals(PatrolState.Role.HEAD.name())) {
+				Entity entity = level.getEntity(member.id());
+				if (entity instanceof Mob mob && mob.isAlive()) {
+					livingHead = mob;
+					break;
+				}
+			}
+		}
+		List<MissionOffer> offers = createOffers(level);
+		BOARDS.put(player.getUUID(), new MissionBoard(village.id(), village.id(), livingHead, boardPos.immutable(), offers));
+		MissionBoardMenu.open(player, village, livingHead, boardPos.immutable(), offers);
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=mission_board_opened source=notice_board owner={} village={} pos={} offers={}",
+			McStellaVillages.MOD_ID, player.getUUID(), village.id(), boardPos, offers
+		);
+		return true;
+	}
+
+	/** Test seam: overrides sibling structure availability for Ruins/Tower expedition contracts. */
+	public static void setExpeditionProbe(final ExpeditionBridge.@Nullable StructureProbe probe) {
+		expeditionProbeOverride = probe;
+	}
+
+	/** Returns the contract types currently available for this level (Supply, Defense, and available siblings). */
+	public static Set<VillageContracts.ContractType> availableContracts(final ServerLevel level) {
+		ExpeditionBridge.StructureProbe probe = expeditionProbeOverride != null
+			? expeditionProbeOverride
+			: ExpeditionBridge.liveProbe(level);
+		return VillageContracts.availableContractTypes(probe);
+	}
+
+	/** Returns the player's active unclaimed village contract of the given type in this village, if any. */
+	public static Optional<VillageContracts.ContractSpec> activeContract(
+		final UUID playerId,
+		final UUID villageId,
+		final VillageContracts.ContractType type
+	) {
+		Map<ActiveContractKey, VillageContracts.ContractSpec> byKey = ACTIVE_CONTRACTS.get(playerId);
+		if (byKey == null) {
+			return Optional.empty();
+		}
+		VillageContracts.ContractSpec spec = byKey.get(new ActiveContractKey(villageId, type));
+		if (spec == null || !spec.villageId().equals(villageId) || spec.claimed()) {
+			return Optional.empty();
+		}
+		return Optional.of(spec);
+	}
+
+	/**
+	 * Returns the player's active unclaimed village contract of the given type in this village,
+	 * restoring it from {@link VillageWorldData} if not yet cached in memory.
+	 */
+	public static Optional<VillageContracts.ContractSpec> activeContract(
+		final ServerLevel level,
+		final UUID playerId,
+		final UUID villageId,
+		final VillageContracts.ContractType type
+	) {
+		Optional<VillageContracts.ContractSpec> cached = activeContract(playerId, villageId, type);
+		if (cached.isPresent() || level == null) {
+			return cached;
+		}
+		Optional<VillageContracts.ContractSpec> persisted = VillageWorldData.get(level).activeContract(playerId, villageId, type);
+		persisted.ifPresent(MissionService::registerActiveContract);
+		return persisted;
+	}
+
+	/** Registers or updates a player's active village contract in memory. */
+	public static void registerActiveContract(final VillageContracts.ContractSpec contract) {
+		ACTIVE_CONTRACTS.computeIfAbsent(contract.ownerId(), key -> new ConcurrentHashMap<>())
+			.put(new ActiveContractKey(contract.villageId(), contract.type()), contract);
+	}
+
+	/** Registers or updates a player's active village contract in memory and persists it to {@link VillageWorldData}. */
+	public static void registerActiveContract(final ServerLevel level, final VillageContracts.ContractSpec contract) {
+		registerActiveContract(contract);
+		if (level != null) {
+			VillageWorldData.get(level).putActiveContract(contract);
+		}
+	}
+
+	/**
+	 * Records expedition completion for all matching active unclaimed Ruins/Tower contracts owned by {@code actorId},
+	 * persisting each updated contract. Returns the number of contracts credited.
+	 */
+	public static int recordExpeditionCleared(
+		final ServerLevel level,
+		final UUID actorId,
+		final ExpeditionBridge.TargetKind kind,
+		final @Nullable Identifier structureId
+	) {
+		if (level == null || actorId == null || kind == null) {
+			return 0;
+		}
+		VillageContracts.ContractType targetType = kind == ExpeditionBridge.TargetKind.RUINS
+			? VillageContracts.ContractType.RUINS_EXPEDITION
+			: VillageContracts.ContractType.TOWER_EXPEDITION;
+		VillageWorldData data = VillageWorldData.get(level);
+		List<VillageContracts.ContractSpec> candidates = new ArrayList<>(data.activeContractsFor(actorId));
+		Map<ActiveContractKey, VillageContracts.ContractSpec> cached = ACTIVE_CONTRACTS.get(actorId);
+		if (cached != null) {
+			for (VillageContracts.ContractSpec spec : cached.values()) {
+				if (!spec.claimed() && candidates.stream().noneMatch(existing -> existing.id().equals(spec.id()))) {
+					candidates.add(spec);
+				}
+			}
+		}
+		int credited = 0;
+		for (VillageContracts.ContractSpec contract : candidates) {
+			if (contract.type() != targetType || contract.expeditionCleared() || contract.claimed()) {
+				continue;
+			}
+			if (structureId != null
+				&& contract.expeditionStructureId().isPresent()
+				&& !contract.expeditionStructureId().get().equals(structureId)) {
+				continue;
+			}
+			Optional<VillageRecord> village = data.village(contract.villageId());
+			if (village.isEmpty()) {
+				continue;
+			}
+			VillageContracts.ContractSpec updated = VillageContracts.recordExpeditionCleared(
+				data, village.get(), contract, actorId
+			);
+			registerActiveContract(level, updated);
+			credited++;
+		}
+		return credited;
+	}
+
+	/** Revalidates and handles accepting or claiming a Supply, Defense, Ruins, or Tower contract from the board. */
+	public static String handleBoardContractAction(
+		final ServerPlayer player,
+		final UUID boardKey,
+		final VillageContracts.ContractType type
+	) {
+		if (!(player.level() instanceof ServerLevel level)) {
+			return "stale_or_foreign_head";
+		}
+		MissionBoard board = BOARDS.get(player.getUUID());
+		if (board == null || !board.boardKey().equals(boardKey)) {
+			return "stale_or_foreign_head";
+		}
+		if (!board.stillValid(level, player)) {
+			return "head_missing_or_out_of_range";
+		}
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageRecord village = data.village(board.villageId()).orElse(null);
+		if (village == null || !village.dimension().equals(level.dimension())) {
+			return "head_not_registered";
+		}
+		if (!availableContracts(level).contains(type)) {
+			return "contract_unavailable";
+		}
+		Optional<VillageContracts.ContractSpec> existing = activeContract(level, player.getUUID(), village.id(), type);
+		if (existing.isPresent()) {
+			VillageContracts.ClaimResult result = VillageContracts.claim(
+				data, village, existing.get(), player.getUUID(), player.getInventory()
+			);
+			if (result.succeeded()) {
+				registerActiveContract(level, existing.get().markClaimed());
+				return "claimed";
+			}
+			return "claim_" + result.status().name().toLowerCase(java.util.Locale.ROOT);
+		}
+		ExpeditionBridge.StructureProbe probe = expeditionProbeOverride != null
+			? expeditionProbeOverride
+			: ExpeditionBridge.liveProbe(level);
+		VillageContracts.ContractSpec created = switch (type) {
+			case SUPPLY -> VillageContracts.createSupplyContract(
+				data, village, player.getUUID(), DEFAULT_SUPPLY_ITEM, DEFAULT_SUPPLY_COUNT
+			);
+			case DEFENSE -> VillageContracts.createDefenseContract(data, village, player.getUUID());
+			case RUINS_EXPEDITION -> VillageContracts.createExpeditionContract(
+				data, village, player.getUUID(), ExpeditionBridge.TargetKind.RUINS, probe, level.getRandom()
+			).orElse(null);
+			case TOWER_EXPEDITION -> VillageContracts.createExpeditionContract(
+				data, village, player.getUUID(), ExpeditionBridge.TargetKind.TOWER, probe, level.getRandom()
+			).orElse(null);
+		};
+		if (created == null) {
+			return "contract_unavailable";
+		}
+		registerActiveContract(level, created);
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=board_contract_accepted type={} contract={} village={} owner={}",
+			McStellaVillages.MOD_ID, type.name().toLowerCase(java.util.Locale.ROOT), created.id(), village.id(), player.getUUID()
+		);
+		return "accepted";
+	}
+
+	/** Revalidates and handles requesting a daily guard quest through the unified Mission Board. */
+	public static String handleBoardGuardAction(final ServerPlayer player, final UUID boardKey) {
+		if (!(player.level() instanceof ServerLevel level)) {
+			return "stale_or_foreign_head";
+		}
+		MissionBoard board = BOARDS.get(player.getUUID());
+		if (board == null || !board.boardKey().equals(boardKey)) {
+			return "stale_or_foreign_head";
+		}
+		if (!board.stillValid(level, player)) {
+			return "head_missing_or_out_of_range";
+		}
+		VillageRecord village = VillageWorldData.get(level).village(board.villageId()).orElse(null);
+		if (village == null || !village.dimension().equals(level.dimension())) {
+			return "head_not_registered";
+		}
+		return GuardQuests.offerFromBoard(level, player, village) ? "accepted" : "guard_unavailable";
+	}
+
+	/** Revalidates and handles turning in one valid mob head through the unified Mission Board. */
+	public static String handleBoardHeadTurnIn(final ServerPlayer player, final UUID boardKey) {
+		if (!(player.level() instanceof ServerLevel level)) {
+			return "stale_or_foreign_head";
+		}
+		MissionBoard board = BOARDS.get(player.getUUID());
+		if (board == null || !board.boardKey().equals(boardKey)) {
+			return "stale_or_foreign_head";
+		}
+		if (!board.stillValid(level, player)) {
+			return "head_missing_or_out_of_range";
+		}
+		if (!NemesisHead.tradeFromInventory(level, player)) {
+			return "no_valid_head";
+		}
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=nemesis_head_traded source=mission_board player={} books=3",
+			McStellaVillages.MOD_ID, player.getUUID()
+		);
+		return "traded";
+	}
+
+	/** Revalidates and handles turning in one authenticated Nemesis Head for the high-tier reward. */
+	public static String handleBoardHighTierHeadTurnIn(final ServerPlayer player, final UUID boardKey) {
+		if (!(player.level() instanceof ServerLevel level)) {
+			return "stale_or_foreign_head";
+		}
+		MissionBoard board = BOARDS.get(player.getUUID());
+		if (board == null || !board.boardKey().equals(boardKey)) {
+			return "stale_or_foreign_head";
+		}
+		if (!board.stillValid(level, player)) {
+			return "head_missing_or_out_of_range";
+		}
+		if (!NemesisHead.tradeHighTierFromInventory(level, player)) {
+			return "no_authentic_nemesis_head";
+		}
+		McStellaVillages.LOGGER.info(
+			"[BEHAVIOR] mod={} event=nemesis_head_high_tier_traded source=mission_board player={} books={} diamonds={}",
+			McStellaVillages.MOD_ID, player.getUUID(), NemesisHead.HIGH_TIER_BOOK_COUNT, NemesisHead.HIGH_TIER_DIAMONDS
+		);
+		return "traded_high_tier";
 	}
 
 	private static void onChunkLoad(final ServerLevel level, final LevelChunk chunk) {
@@ -321,7 +649,7 @@ public final class MissionService {
 		nemesis.addTag(NEMESIS_TAG);
 		ReactiveState.get(nemesis).setGearApplied(true);
 		EliteState.setSummoned(nemesis, true);
-		int buffIndex = NemesisKit.randomBuff(nemesis);
+		int buffIndex = NemesisKit.normalizeBuffIndex(mission.remaining());
 		GearTier tier = nemesis.getRandom().nextBoolean() ? GearTier.DIAMOND : GearTier.NETHERITE;
 		NemesisState.attach(nemesis, mission.id(), buffIndex);
 		NemesisKit.applyElite(nemesis, tier, buffIndex);
@@ -340,7 +668,8 @@ public final class MissionService {
 		VillageWorldData data = VillageWorldData.get(level);
 		data.addMission(new MissionRecord(
 			mission.id(), mission.ownerId(), mission.targetType(), mission.targetPosition(),
-			Optional.of(nemesis.getUUID()), MissionStatus.ACTIVE, mission.mapId(), mission.dimension()
+			Optional.of(nemesis.getUUID()), MissionStatus.ACTIVE, mission.mapId(), mission.dimension(),
+			MissionKind.NEMESIS, buffIndex, mission.mobIds()
 		));
 		ACTIVE_NEMESES.put(nemesis.getUUID(), nemesis);
 		spawnCompanion(level, nemesis, buffIndex, tier);
@@ -375,7 +704,11 @@ public final class MissionService {
 
 	private static void tick(final ServerLevel level) {
 		for (Mob nemesis : List.copyOf(ACTIVE_NEMESES.values())) {
-			if (nemesis.level() != level || !nemesis.isAlive() || nemesis.tickCount % 20 != 0) {
+			if (nemesis.level() != level || !nemesis.isAlive()) {
+				continue;
+			}
+			NemesisEnrage.tick(level, nemesis);
+			if (nemesis.tickCount % 20 != 0) {
 				continue;
 			}
 			NemesisState state = NemesisState.get(nemesis);
@@ -519,22 +852,45 @@ public final class MissionService {
 		if (!(victim instanceof Mob nemesis) || !(victim.level() instanceof ServerLevel level) || damage <= 0.0F) {
 			return;
 		}
-		NemesisState state = NemesisState.get(nemesis);
-		if (state == null || state.enraged() || nemesis.getHealth() > nemesis.getMaxHealth() * 0.5F
-			|| !NemesisState.markEnraged(nemesis)) {
-			return;
+		NemesisEnrage.onDamage(level, nemesis, damage);
+	}
+
+	private static void checkExpeditionKillCredit(
+		final ServerLevel level,
+		final ServerPlayer killer,
+		final Mob killed
+	) {
+		Identifier entityId = BuiltInRegistries.ENTITY_TYPE.getKey(killed.getType());
+		String namespace = entityId == null ? "" : entityId.getNamespace();
+		VillageWorldData data = VillageWorldData.get(level);
+		for (VillageContracts.ContractSpec contract : data.activeContractsFor(killer.getUUID())) {
+			if (contract.claimed() || contract.expeditionCleared()) {
+				continue;
+			}
+			ExpeditionBridge.TargetKind kind = switch (contract.type()) {
+				case RUINS_EXPEDITION -> ExpeditionBridge.TargetKind.RUINS;
+				case TOWER_EXPEDITION -> ExpeditionBridge.TargetKind.TOWER;
+				default -> null;
+			};
+			if (kind == null) {
+				continue;
+			}
+			Identifier structureId = contract.expeditionStructureId().orElse(null);
+			boolean inStructure = structureId != null
+				&& ExpeditionBridge.isInsideStructure(level, killed.blockPosition(), structureId);
+			boolean fromSibling = kind.modId().equals(namespace);
+			if (inStructure || fromSibling) {
+				recordExpeditionCleared(level, killer.getUUID(), kind, structureId);
+			}
 		}
-		nemesis.addEffect(new MobEffectInstance(MobEffects.STRENGTH, NEMESIS_ENRAGE_DURATION, 0));
-		nemesis.addEffect(new MobEffectInstance(MobEffects.SPEED, NEMESIS_ENRAGE_DURATION, 0));
-		McStellaVillages.LOGGER.info(
-			"[BEHAVIOR] mod={} event=nemesis_enraged mission={} entity={} duration={}",
-			McStellaVillages.MOD_ID, state.missionId(), nemesis.getUUID(), NEMESIS_ENRAGE_DURATION
-		);
 	}
 
 	private static void onAfterDeath(final LivingEntity entity, final net.minecraft.world.damagesource.DamageSource source) {
 		if (!(entity instanceof Mob nemesis) || !(entity.level() instanceof ServerLevel level)) {
 			return;
+		}
+		if (source != null && source.getEntity() instanceof ServerPlayer killer) {
+			checkExpeditionKillCredit(level, killer, nemesis);
 		}
 		QuestMissions.onDeath(level, nemesis);
 		UUID companionMission = NemesisCompanionDeaths.missionOf(nemesis);
@@ -554,6 +910,10 @@ public final class MissionService {
 		}
 		ACTIVE_NEMESES.remove(nemesis.getUUID(), nemesis);
 		MISSING_COMPANION_TICKS.remove(nemesis.getUUID());
+		NemesisEnrage.cancel(nemesis, "death");
+		boolean companionFirstBonus = NemesisCompanionDeaths.consumeCompanionFirstCredit(
+			level, state.missionId(), state.companionId().orElse(null)
+		);
 		NemesisCompanionDeaths.clear(level, state.missionId());
 		state.companionId().map(level::getEntity).ifPresent(Entity::discard);
 		VillageWorldData data = VillageWorldData.get(level);
@@ -574,13 +934,50 @@ public final class MissionService {
 			McStellaVillages.MOD_ID, mission.id(), nemesis.getUUID(), source.getEntity() == null ? "unknown" : source.getEntity().getUUID()
 		);
 		List<ItemStack> reward = rollReward(level, nemesis, nemesis.getRandom());
+		if (companionFirstBonus) {
+			reward.add(companionFirstBonus(level, nemesis.getRandom()));
+		}
 		reward.forEach(stack -> drop(level, nemesis, stack));
+		ServerPlayer hero = source != null && source.getEntity() instanceof ServerPlayer killer
+			? killer
+			: level.getServer().getPlayerList().getPlayer(mission.ownerId());
+		grantHerosWelcome(level, hero);
 		data.removeMission(mission.id());
 		McStellaVillages.LOGGER.info(
-			"[BEHAVIOR] mod={} event=mission_reward mission={} owner={} emerald_stacks={} potions={} book={} diamonds={} ancient_debris={} items={}",
+			"[BEHAVIOR] mod={} event=mission_reward mission={} owner={} emerald_stacks={} potions={} book={} diamonds={} ancient_debris={} companion_bonus={} items={}",
 			McStellaVillages.MOD_ID, mission.id(), mission.ownerId(), REWARD_EMERALD_STACKS, REWARD_POTIONS,
 			reward.get(0).getItem(), rewardCount(reward, Items.DIAMOND),
-			rewardCount(reward, Items.ANCIENT_DEBRIS), reward.size()
+			rewardCount(reward, Items.ANCIENT_DEBRIS), companionFirstBonus, reward.size()
+		);
+	}
+
+	/** Bonus reward granted once when the Nemesis's associated companion was defeated before the Nemesis. */
+	public static ItemStack companionFirstBonus(final ServerLevel level, final RandomSource random) {
+		return NemesisHead.randomEnchantedBook(level, random);
+	}
+
+	static final int HEROS_STRIDE_TICKS = 3_600;
+	static final int HEROS_REGEN_TICKS = 200;
+
+	static void grantHerosWelcome(final ServerLevel level, final @Nullable ServerPlayer player) {
+		if (player == null) {
+			return;
+		}
+		player.addEffect(new MobEffectInstance(MobEffects.SPEED, HEROS_STRIDE_TICKS, 0));
+		player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, HEROS_REGEN_TICKS, 0));
+		level.playSound(
+			null,
+			player.getX(),
+			player.getY(),
+			player.getZ(),
+			SoundEvents.BELL_RESONATE,
+			SoundSource.PLAYERS,
+			1.0F,
+			1.0F
+		);
+		player.sendSystemMessage(
+			Component.literal("[*] Hero's Welcome! The village celebrates your victory!").withStyle(ChatFormatting.GOLD),
+			false
 		);
 	}
 
@@ -792,12 +1189,13 @@ public final class MissionService {
 		return startQuest(level, player, village, type, MissionKind.GUARD, count, GuardQuests.MIN_DISTANCE, GuardQuests.MAX_DISTANCE);
 	}
 
-	/** Starts a slayer contract from a duke's board. Returns null on success, else the reason it refused. */
+	/** Starts a slayer contract from a duke's board or Notice Board. Returns null on success, else the reason it refused. */
 	public static @Nullable String acceptSlayerContract(final ServerPlayer player, final UUID headId) {
 		if (!(player.level() instanceof ServerLevel level)) {
 			return "head_not_registered";
 		}
-		VillageRecord village = VillageWorldData.get(level).villageForMember(headId).orElse(null);
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageRecord village = data.villageForMember(headId).or(() -> data.village(headId)).orElse(null);
 		if (village == null || !village.dimension().equals(level.dimension())) {
 			return "head_not_registered";
 		}
@@ -926,6 +1324,20 @@ public final class MissionService {
 		}
 	}
 
-	private record MissionBoard(UUID headId, Mob head, List<MissionOffer> offers) {
+	private record MissionBoard(
+		UUID boardKey,
+		UUID villageId,
+		@Nullable Mob head,
+		@Nullable BlockPos boardPos,
+		List<MissionOffer> offers
+	) {
+		boolean stillValid(final ServerLevel level, final ServerPlayer player) {
+			double rangeSq = (double) MISSION_MENU_RANGE * MISSION_MENU_RANGE;
+			if (this.boardPos != null) {
+				return player.distanceToSqr(Vec3.atCenterOf(this.boardPos)) <= rangeSq;
+			}
+			return this.head != null && this.head.level() == level && this.head.isAlive()
+				&& isRegisteredHead(level, this.head) && player.distanceToSqr(this.head) <= rangeSq;
+		}
 	}
 }

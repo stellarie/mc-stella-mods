@@ -1,5 +1,10 @@
 package com.stella.villages;
 
+import com.stella.villages.civic.CivicBuilders;
+import com.stella.villages.civic.CivicCenter;
+import com.stella.villages.data.VillageProgression;
+import com.stella.villages.data.VillageWorldData;
+import com.stella.villages.mission.MissionService;
 import com.stella.villages.patrol.MobPatrolAccess;
 import com.stella.villages.patrol.PatrolService;
 import com.stella.villages.patrol.PatrolState;
@@ -11,12 +16,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.LocalMobCapCalculator;
 import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 
@@ -113,6 +120,72 @@ public class VillageCoverageGameTest {
 			SCANNING.remove(visitor.getUUID());
 			PatrolTestSupport.result(test, "newHeadAfter=" + firstSeen[0] + " members=" + members.size());
 		});
+	}
+
+	@GameTest(padding = PatrolTestSupport.VILLAGE_PADDING)
+	public void civicLandmarksPlaceSafelyIdempotentlyAndOpenBoard(final GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		// Build an open-sky stone plaza outside the test area's barrier roof.
+		BlockPos bell = helper.absolutePos(BlockPos.ZERO).offset(192, 2, 192);
+		int radius = PatrolService.HEAD_BELL_RADIUS + 1;
+		for (int dx = -radius; dx <= radius; dx++) {
+			for (int dz = -radius; dz <= radius; dz++) {
+				BlockPos floor = bell.offset(dx, -1, dz);
+				level.getChunkAt(floor);
+				level.setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
+				for (int dy = 0; dy <= 4; dy++) {
+					level.setBlockAndUpdate(bell.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
+				}
+			}
+		}
+		level.setBlockAndUpdate(bell, Blocks.BELL.defaultBlockState());
+
+		VillageWorldData data = VillageWorldData.get(level);
+		VillageWorldData.VillageRecord village = data.findOrCreate(level.dimension(), bell);
+		List<VillageProgression.CivicRecord> firstPass = CivicCenter.ensureLandmarks(level, village);
+		List<VillageProgression.CivicRecord> secondPass = CivicCenter.ensureLandmarks(level, village);
+
+		boolean bellPreserved = level.getBlockState(bell).is(Blocks.BELL);
+		int expectedCount = CivicBuilders.all().size();
+		boolean allWithinBounds = village.civicRecords().stream().allMatch(record -> {
+			int dist = Math.max(Math.abs(record.position().getX() - bell.getX()), Math.abs(record.position().getZ() - bell.getZ()));
+			return dist > CivicBuilders.BELL_CLEARANCE_RADIUS && dist <= PatrolService.HEAD_BELL_RADIUS;
+		});
+
+		BlockPos noticePos = village.civicRecord(CivicBuilders.NOTICE_BOARD_KEY)
+			.map(VillageProgression.CivicRecord::position)
+			.orElse(null);
+		boolean boardOpened = false;
+		int offerCount = 0;
+		if (noticePos != null) {
+			ServerPlayer player = helper.makeMockServerPlayerInLevel();
+			Vec3 stand = Vec3.atBottomCenterOf(noticePos).add(1.0, 0.0, 0.0);
+			player.setPos(stand.x, stand.y, stand.z);
+			boardOpened = CivicCenter.useNoticeBoard(player, level, noticePos);
+			offerCount = MissionService.offersFor(player.getUUID()).size();
+		}
+
+		PatrolTestSupport.result(
+			"civicLandmarksPlaceSafelyIdempotentlyAndOpenBoard",
+			"firstPass=" + firstPass.size() + " secondPass=" + secondPass.size() + " bellPreserved=" + bellPreserved
+				+ " withinBounds=" + allWithinBounds + " boardOpened=" + boardOpened + " offers=" + offerCount
+		);
+
+		// Clean up the temporary plaza outside the test box.
+		for (int dx = -radius; dx <= radius; dx++) {
+			for (int dz = -radius; dz <= radius; dz++) {
+				for (int dy = -1; dy <= 4; dy++) {
+					level.setBlockAndUpdate(bell.offset(dx, dy, dz), Blocks.AIR.defaultBlockState());
+				}
+			}
+		}
+
+		helper.assertTrue(firstPass.size() == expectedCount, "expected " + expectedCount + " landmarks on first pass, got " + firstPass.size());
+		helper.assertTrue(secondPass.isEmpty(), "reload pass should create no duplicates, got " + secondPass.size());
+		helper.assertTrue(bellPreserved, "bell block was overwritten by civic placement");
+		helper.assertTrue(allWithinBounds, "one or more landmarks violated HEAD_BELL_RADIUS or BELL_CLEARANCE_RADIUS");
+		helper.assertTrue(boardOpened && offerCount > 0, "Notice Board failed to open unified Mission Board");
+		helper.succeed();
 	}
 
 	// A vindicator as the world spawns one: the test helper's own spawn marks every mob persistent.
