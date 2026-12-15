@@ -8,6 +8,7 @@ import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -86,6 +87,8 @@ public final class SpellStatus {
 	/** The last two priest skills: the wear the vow carries, and the prayer that refuses harm. */
 	public static final Holder<MobEffect> UNBROKEN_VOW = register("unbroken_vow", new Status(MobEffectCategory.BENEFICIAL, 0xC8D2DE));
 	public static final Holder<MobEffect> STEADFAST_PRAYER = register("steadfast_prayer", new Status(MobEffectCategory.BENEFICIAL, 0xF0E6B8));
+	public static final Holder<MobEffect> SILENCED = register("silenced", new Status(MobEffectCategory.HARMFUL, 0x7A8BFF));
+	public static final Holder<MobEffect> DISARMED = register("disarmed", new Status(MobEffectCategory.HARMFUL, 0xE04F5F));
 
 	/** Who made a mob bleed, so the damage can credit them. Weak, and gone with the effect or the mob. */
 	private static final Map<LivingEntity, UUID> BLEED_SOURCES = Collections.synchronizedMap(new WeakHashMap<>());
@@ -95,6 +98,12 @@ public final class SpellStatus {
 
 	static void register() {
 		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> recoverStun(entity));
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register((victim, source, amount) -> {
+			if (source.getEntity() instanceof LivingEntity attacker && attacker.hasEffect(DISARMED)) {
+				return false;
+			}
+			return true;
+		});
 	}
 
 	static Identifier id(final String path) {

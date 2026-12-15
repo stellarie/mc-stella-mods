@@ -30,7 +30,11 @@ import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.illager.AbstractIllager;
 import net.minecraft.world.entity.monster.illager.Evoker;
 import net.minecraft.world.entity.monster.illager.Illusioner;
+import net.minecraft.world.entity.monster.illager.Pillager;
+import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.skeleton.Stray;
+import net.minecraft.world.entity.monster.skeleton.WitherSkeleton;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.npc.villager.AbstractVillager;
@@ -61,8 +65,8 @@ public final class MobSpells {
 		"mending_word", "stoneguard", "phoenix_mantle", "life_bloom", "aegis_of_the_deep", "berserk",
 		"shadow_veil", "purify", "quicksilver");
 	public static final List<String> PACK_AREA_OFFENSIVE = List.of("void_well", "dragonfall", "wardens_roar",
-		"sapping_hex", "frost_nova", "earthspike", "plague_cloud", "flame_ring", "gravity");
-	public static final List<String> WITCH_SIGNATURE = List.of("plague_cloud", "wither_seal");
+		"sapping_hex", "frost_nova", "earthspike", "plague_cloud", "flame_ring", "gravity", "silent_zone");
+	public static final List<String> WITCH_SIGNATURE = List.of("plague_cloud", "wither_seal", "silent_zone");
 	public static final List<String> WITCH_RANDOM_POOL = List.of(
 		"spark_shot", "frostbind", "briar_snare", "ember_brand", "soul_siphon",
 		"void_well", "frost_nova", "blinding_flash", "tidal_push"
@@ -139,6 +143,9 @@ public final class MobSpells {
 			witch.getGoalSelector().addGoal(1, new Caster(witch, false));
 		} else if (mob instanceof Stray stray) {
 			stray.getGoalSelector().addGoal(1, new Caster(stray, false));
+		} else if (mob instanceof WitherSkeleton || mob instanceof Pillager
+			|| (isBoss(mob) && (mob instanceof Skeleton || mob instanceof Zombie))) {
+			mob.getGoalSelector().addGoal(1, new Caster(mob, false));
 		} else if (mob instanceof Evoker || mob instanceof Illusioner) {
 			mob.getGoalSelector().addGoal(1, new IllagerMend((AbstractIllager) mob));
 		}
@@ -200,6 +207,12 @@ public final class MobSpells {
 		if (mob instanceof Stray) {
 			return isElite(mob) ? List.of("ice_lance", FROZEN_METEOR) : List.of("ice_lance");
 		}
+		if (mob instanceof WitherSkeleton || (isBoss(mob) && (mob instanceof Skeleton || mob instanceof Zombie))) {
+			return List.of("disarm");
+		}
+		if (mob instanceof Pillager) {
+			return List.of("aimed_bolt");
+		}
 		return spellsOf(mob).stream()
 			.filter(spell -> OFFENSIVE.contains(spell) || PACK_AREA_OFFENSIVE.contains(spell))
 			.toList();
@@ -216,6 +229,11 @@ public final class MobSpells {
 	public static boolean isElite(final Mob mob) {
 		AttributeInstance scale = mob.getAttribute(Attributes.SCALE);
 		return scale != null && (scale.getModifier(ELITE_SCALE) != null || scale.getModifier(BOSS_SCALE) != null);
+	}
+
+	public static boolean isBoss(final Mob mob) {
+		AttributeInstance scale = mob.getAttribute(Attributes.SCALE);
+		return scale != null && scale.getModifier(BOSS_SCALE) != null;
 	}
 
 	public static int cooldownOf(final String spell) {
@@ -278,6 +296,7 @@ public final class MobSpells {
 			case "plague_cloud" -> MoreSpells.PLAGUE_RADIUS;
 			case "flame_ring" -> MoreSpells.FLAME_RING_RADIUS;
 			case "gravity" -> MoreSpells.GRAVITY_RADIUS;
+			case "silent_zone" -> MoreSpells.SILENT_ZONE_RADIUS;
 			default -> 0.0;
 		};
 		List<LivingEntity> foes = level.getEntitiesOfClass(LivingEntity.class, new AABB(point, point).inflate(radius),
@@ -325,8 +344,12 @@ public final class MobSpells {
 						SpellTimers.ground(mob, MoreSpells.GRAVITY_TICKS);
 					}
 				}
+				case "silent_zone" -> foe.addEffect(new MobEffectInstance(SpellStatus.SILENCED, 150, 0), caster);
 				default -> { }
 			}
+		}
+		if ("silent_zone".equals(spell) && !foes.isEmpty()) {
+			MagicCirclePayload.sendToNearby(level, "void", point, (float) radius, 0x7A8BFF, 150, MagicCirclePayload.NO_ANCHOR);
 		}
 		if ("sapping_hex".equals(spell) && !foes.isEmpty()) {
 			caster.addEffect(new MobEffectInstance(MobEffects.STRENGTH,
@@ -506,6 +529,9 @@ public final class MobSpells {
 		@Override
 		public void tick() {
 			this.ticks++;
+			if (this.mob.hasEffect(SpellStatus.SILENCED) || this.mob.hasEffect(SpellStatus.DISARMED)) {
+				return;
+			}
 			if (this.village) {
 				this.tickVillageWitch();
 				return;
@@ -605,6 +631,9 @@ public final class MobSpells {
 		@Override
 		public void tick() {
 			if (++this.ticks % THINK_INTERVAL_TICKS != 0 || this.ticks < this.readyAt || !(this.caster.level() instanceof ServerLevel level)) {
+				return;
+			}
+			if (this.caster.hasEffect(SpellStatus.SILENCED) || this.caster.hasEffect(SpellStatus.DISARMED)) {
 				return;
 			}
 			List<AbstractIllager> hurt = level.getEntitiesOfClass(AbstractIllager.class, this.caster.getBoundingBox().inflate(SANCTUARY_RADIUS),

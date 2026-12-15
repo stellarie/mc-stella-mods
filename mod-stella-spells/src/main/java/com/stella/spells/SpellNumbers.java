@@ -112,6 +112,7 @@ public record SpellNumbers(
 	public static final SpellNumbers SOUL_VULCAN = builder("soul_vulcan").damage(0.8f).duration(1200, Scale.FIXED).targets(5).build();
 	/** Spell Writer: its targets are the scrolls one cast writes. */
 	public static final SpellNumbers SPELL_WRITER = builder("spell_writer").targets(32).build();
+	public static final SpellNumbers SILENT_ZONE = builder("silent_zone").radius(8.0).duration(300, Scale.OFFENSIVE).build();
 
 	// ---- fighter books: damage is flat, and the bridge turns it into the caster's Strength percent. ----
 	/** Cleave's own reach is its radius; its duration is the bleed it leaves. */
@@ -131,6 +132,7 @@ public record SpellNumbers(
 	public static final SpellNumbers IRON_SKIN = builder("iron_skin").duration(BUFF_TICKS, Scale.FIXED).amplifier(0).build();
 	/** Earthsplitter's radius is the length of the broken ground; its width is {@code EARTHSPLITTER_WIDTH}. */
 	public static final SpellNumbers EARTHSPLITTER = builder("earthsplitter").damage(3.0f).radius(8.0).build();
+	public static final SpellNumbers DISARM = builder("disarm").duration(120, Scale.OFFENSIVE).build();
 
 	// ---- archer books: a ray reads its reach from the radius, and its damage once. ----
 	/** The amplifier that stops a body where it stands, shared by every root the mod applies. */

@@ -44,7 +44,12 @@ public final class SpellTimers {
 		CastHits.PendingCredit credit) {
 	}
 
+	record SilentZone(ResourceKey<Level> dimension, UUID caster, Vec3 center, double radius, int endsAt, int nextPulse,
+		boolean awakened, CastHits.PendingCredit credit) {
+	}
+
 	private static final List<Zone> ZONES = new CopyOnWriteArrayList<>();
+	private static final List<SilentZone> SILENT_ZONES = new CopyOnWriteArrayList<>();
 	private static final Map<UUID, Aura> AURAS = new ConcurrentHashMap<>();
 	/** Each grounded mob, and the tick its jump comes back. The modifier is transient, so a reload clears it too. */
 	private static final Map<Mob, Integer> GROUNDED = new ConcurrentHashMap<>();
@@ -58,6 +63,7 @@ public final class SpellTimers {
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			AURAS.clear();
 			ZONES.clear();
+			SILENT_ZONES.clear();
 			GROUNDED.clear();
 			VEILED.clear();
 		});
@@ -91,6 +97,13 @@ public final class SpellTimers {
 	static void sanctuary(final ServerPlayer caster, final Vec3 center, final double radius, final int ticks, final double power) {
 		int now = caster.level().getServer().getTickCount();
 		ZONES.add(new Zone(caster.level().dimension(), caster.getUUID(), center, radius, now + ticks, now + 1, power, CastHits.deferred(caster)));
+	}
+
+	static void silentZone(final ServerPlayer caster, final Vec3 center, final double radius, final int ticks, final boolean awakened) {
+		int now = caster.level().getServer().getTickCount();
+		SILENT_ZONES.add(new SilentZone(
+			caster.level().dimension(), caster.getUUID(), center, radius, now + ticks, now + 1, awakened, CastHits.deferred(caster)
+		));
 	}
 
 	static void ground(final Mob mob, final int ticks) {
@@ -134,6 +147,7 @@ public final class SpellTimers {
 		}
 
 		tickZones(server, now);
+		tickSilentZones(server, now);
 
 		for (Iterator<Map.Entry<Mob, Integer>> it = GROUNDED.entrySet().iterator(); it.hasNext(); ) {
 			Map.Entry<Mob, Integer> entry = it.next();
@@ -184,6 +198,36 @@ public final class SpellTimers {
 				if (zone.credit() != null) {
 					zone.credit().fire(server);
 				}
+			}
+		}
+	}
+
+	private static void tickSilentZones(final MinecraftServer server, final int now) {
+		for (SilentZone zone : SILENT_ZONES) {
+			ServerLevel level = server.getLevel(zone.dimension());
+			ServerPlayer caster = server.getPlayerList().getPlayer(zone.caster());
+			if (level == null || caster == null || !caster.isAlive() || now >= zone.endsAt()) {
+				SILENT_ZONES.remove(zone);
+				continue;
+			}
+			if (now < zone.nextPulse()) {
+				continue;
+			}
+			int index = SILENT_ZONES.indexOf(zone);
+			if (index >= 0) {
+				SILENT_ZONES.set(index, new SilentZone(zone.dimension(), zone.caster(), zone.center(), zone.radius(),
+					zone.endsAt(), now + 10, zone.awakened(), zone.credit()));
+			}
+			boolean touched = false;
+			for (Mob hostile : MoreSpells.hostiles(level, zone.center(), zone.radius())) {
+				hostile.addEffect(new MobEffectInstance(SpellStatus.SILENCED, 30, 0), caster);
+				if (zone.awakened()) {
+					hostile.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 30, 1), caster);
+				}
+				touched = true;
+			}
+			if (touched && zone.credit() != null) {
+				zone.credit().fire(server);
 			}
 		}
 	}

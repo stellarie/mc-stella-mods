@@ -147,6 +147,7 @@ public final class SpellVisuals {
 		visual("memorize", ParticleTypes.DRIPPING_DRIPSTONE_WATER, ParticleTypes.END_ROD, 0.0),
 		visual("soul_vulcan", ParticleTypes.DRIPPING_DRIPSTONE_LAVA, ParticleTypes.SOUL_FIRE_FLAME, 0.0),
 		visual("spell_writer", ParticleTypes.PALE_OAK_LEAVES, ParticleTypes.END_ROD, 0.0),
+		areaVisual("silent_zone", ParticleTypes.REVERSE_PORTAL, ParticleTypes.ENCHANT, SpellNumbers.SILENT_ZONE.radius(), 0x7A8BFF),
 		visual("cleave", ParticleTypes.DAMAGE_INDICATOR, ParticleTypes.CRIT, 0.0),
 		areaVisual("leap_slam", ParticleTypes.EXPLOSION_EMITTER, ParticleTypes.POOF, FighterSkills.CHARGE_WIDTH + 2.5, 0xB33A3A),
 		areaVisual("whirlwind", ParticleTypes.CLOUD, ParticleTypes.CRIT, FighterSkills.CHARGE_WIDTH + 1.5, 0xB33A3A),
@@ -157,6 +158,7 @@ public final class SpellVisuals {
 		visual("counter_stance", ParticleTypes.WAX_ON, ParticleTypes.ENCHANT, 0.0),
 		visual("iron_skin", ParticleTypes.ASH, ParticleTypes.POOF, 0.0),
 		areaVisual("earthsplitter", ParticleTypes.SPORE_BLOSSOM_AIR, ParticleTypes.MYCELIUM, SpellNumbers.EARTHSPLITTER.radius(), 0xB33A3A),
+		visual("disarm", ParticleTypes.CRIT, ParticleTypes.DAMAGE_INDICATOR, 0.0),
 		visual("arrow_crafting", ParticleTypes.WAX_OFF, ParticleTypes.CRIT, 0.0),
 		visual("multishot", ParticleTypes.GUST_EMITTER_LARGE, ParticleTypes.ENCHANTED_HIT, 0.0),
 		// The piercing shot draws its own line, not an area ring, and owns the bursting arrow's spark.
@@ -1510,6 +1512,7 @@ public final class SpellVisuals {
 			case "memorize" -> Motif.SIGIL;
 			case "soul_vulcan" -> Motif.SOUL_TETHER;
 			case "spell_writer" -> Motif.SIGIL;
+			case "silent_zone" -> Motif.SEAL;
 			case "cleave", "earthsplitter" -> Motif.SPIKE;
 			case "leap_slam", "shield_bash" -> Motif.NOVA;
 			case "whirlwind" -> Motif.VORTEX;
@@ -1518,6 +1521,7 @@ public final class SpellVisuals {
 			case "war_cry" -> Motif.SIGIL;
 			case "counter_stance" -> Motif.SHIELD;
 			case "iron_skin" -> Motif.WARD;
+			case "disarm" -> Motif.DART;
 			case "multishot", "arrow_crafting" -> Motif.DART;
 			case "piercing_shot" -> Motif.LANCE;
 			case "rapid_fire" -> Motif.VOLLEY;

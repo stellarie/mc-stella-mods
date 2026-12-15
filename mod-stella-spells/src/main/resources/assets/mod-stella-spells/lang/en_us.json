@@ -694,5 +694,15 @@
 	"spellbook.mod-stella-spells.sig.spell_writer": "Fine Ink",
 	"spellbook.mod-stella-spells.sig.spell_writer.text": "Gives Luck I for 30 seconds.",
 	"item.mod-stella-spells.tome_of_knowledge": "Tome of Knowledge",
-	"item.mod-stella-spells.tome_of_knowledge.desc": "Right-click to learn a random spell or skill book for your current job. Earned every 10 levels."
+	"item.mod-stella-spells.tome_of_knowledge.desc": "Right-click to learn a random spell or skill book for your current job. Earned every 10 levels.",
+	"item.mod-stella-spells.silent_zone": "Silent Zone Spellbook",
+	"item.mod-stella-spells.silent_zone.requires": "none",
+	"item.mod-stella-spells.silent_zone.desc": "Creates an 8-block zone for 15s that silences enemies inside, causing their spells and skills to fizzle. 30s cooldown. Awakened: 10-block radius and slows silenced foes.",
+	"item.mod-stella-spells.silent_zone.desc_live": "Creates an 8-block zone for 15s that silences enemies inside, causing their spells and skills to fizzle. 30s cooldown. Awakened: 10-block radius and slows silenced foes.",
+	"item.mod-stella-spells.disarm": "Disarm Skillbook",
+	"item.mod-stella-spells.disarm.requires": "none",
+	"item.mod-stella-spells.disarm.desc": "Silences a single foe and reduces all of its outgoing damage to 0 for 6s. 30s cooldown. Awakened: 8s duration and staggers the target.",
+	"item.mod-stella-spells.disarm.desc_live": "Silences a single foe and reduces all of its outgoing damage to 0 for 6s. 30s cooldown. Awakened: 8s duration and staggers the target.",
+	"effect.mod-stella-spells.silenced": "Silenced",
+	"effect.mod-stella-spells.disarmed": "Disarmed"
 }

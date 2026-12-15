@@ -473,6 +473,27 @@ public final class FighterSkills {
 		return true;
 	}
 
+	/** Disarm: silences the target and reduces all of its outgoing damage to 0 for 6s (8s + 2s Stagger when awakened). */
+	static boolean applyDisarm(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		if (target == null) {
+			return point != null;
+		}
+		ServerLevel level = caster.level();
+		int baseTicks = modifiers.awakened() ? 160 : SpellNumbers.DISARM.duration().ticks();
+		int duration = SpellNumbers.DISARM.duration().scaled(baseTicks, modifiers);
+		target.addEffect(new MobEffectInstance(SpellStatus.DISARMED, duration, 0), caster);
+		if (modifiers.awakened()) {
+			SpellStatusApi.stagger(target, 40, caster);
+		}
+		Vec3 from = caster.getEyePosition();
+		Vec3 to = target.getBoundingBox().getCenter();
+		int seed = level.getRandom().nextInt();
+		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_BEAM, "disarm", from, to, 0.35F, 0xE04F5F, 12, seed);
+		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_FLARE, "disarm", to, to, 1.5F, 0xE04F5F, 12, seed);
+		SpellEffectPayload.sendToNearby(level, SpellEffectPayload.KIND_SHOCKWAVE, "disarm", to, to, 2.0F, 0xE04F5F, 12, seed);
+		return true;
+	}
+
 	// ---- shared helpers ----
 
 	/** A hit: the target's own hurt cooldown is set aside so the skill's damage is not swallowed. */

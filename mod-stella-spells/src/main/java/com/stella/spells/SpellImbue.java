@@ -135,7 +135,8 @@ public final class SpellImbue {
 	/** The spells a mob's imbued weapon casts: every spell that strikes a single foe. */
 	public static final java.util.Set<Identifier> MOB_SPELLS = java.util.Set.of(
 		id("spark_shot"), id("frostbind"), id("briar_snare"), id("static_lash"), id("tidal_push"), id("wither_seal"),
-		id("ice_lance"), id("soul_siphon"), id("venom_dart"), id("blinding_flash"), id("ember_brand")
+		id("ice_lance"), id("soul_siphon"), id("venom_dart"), id("blinding_flash"), id("ember_brand"),
+		id("disarm"), id("aimed_bolt")
 	);
 	/**
 	 * Spells no weapon takes. An ally book is not here: heal-on-hit is a playstyle, and an imbued ally book

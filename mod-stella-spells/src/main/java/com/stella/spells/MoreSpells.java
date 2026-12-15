@@ -85,6 +85,7 @@ public final class MoreSpells {
 	public static final int TAILWIND_AMPLIFIER = SpellNumbers.TAILWIND.amplifier();
 	public static final int BATTLE_HYMN_TICKS = SpellNumbers.BATTLE_HYMN.duration().ticks();
 	public static final int BATTLE_HYMN_AMPLIFIER = SpellNumbers.BATTLE_HYMN.amplifier();
+	public static final double SILENT_ZONE_RADIUS = SpellNumbers.SILENT_ZONE.radius();
 
 	/** Test seam: each cloud a spell left, as it was added to the level. */
 	public interface Recorder {
@@ -423,6 +424,28 @@ public final class MoreSpells {
 
 	static boolean applyBattleHymn(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		return bless(caster, modifiers, new MobEffectInstance(MobEffects.STRENGTH, SpellNumbers.BATTLE_HYMN.durationTicks(modifiers), BATTLE_HYMN_AMPLIFIER), "battle_hymn");
+	}
+
+	// Lingering 15s (300t) silence zone at point; ticks every 10t refreshing SILENCED (and Slowness II when awakened).
+	static boolean applySilentZone(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		if (point == null) {
+			return false;
+		}
+		ServerLevel level = caster.level();
+		double radius = (modifiers.awakened() ? 10.0 : SILENT_ZONE_RADIUS) * modifiers.radiusMultiplier();
+		int duration = SpellNumbers.SILENT_ZONE.durationTicks(modifiers);
+		SpellTimers.silentZone(caster, point, radius, duration, modifiers.awakened());
+		MagicCirclePayload.sendToNearby(level, "void", point, (float) radius, 0x7A8BFF, duration, MagicCirclePayload.NO_ANCHOR);
+		int seed = level.getRandom().nextInt();
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_PILLAR, "silent_zone",
+			point, point.add(0.0, radius * 1.5, 0.0), (float) radius, 0x7A8BFF, 16, seed
+		);
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_SHOCKWAVE, "silent_zone",
+			point, point, (float) radius, 0x7A8BFF, 16, seed
+		);
+		return true;
 	}
 
 	// The caster and every ally around: players, villagers, golems and tamed pets, never a hostile.

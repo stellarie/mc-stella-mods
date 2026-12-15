@@ -265,6 +265,13 @@ public final class SpellCasting {
 			return fail(caster, definition, CastResult.NO_TARGET, target, modifiers, stack, !free);
 		}
 
+		if (caster.hasEffect(SpellStatus.SILENCED) || caster.hasEffect(SpellStatus.DISARMED)) {
+			caster.level().playSound(null, caster.blockPosition(), SoundEvents.FIRE_EXTINGUISH, SoundSource.PLAYERS, 0.6F, 1.4F);
+			caster.sendSystemMessage(Component.literal("Silenced! Your spell fizzled."), true);
+			log(caster, definition, CastResult.FIZZLE, target, modifiers, stack);
+			return CastResult.FIZZLE;
+		}
+
 		if (caster.hasEffect(MobEffects.NAUSEA) && fizzleRoll.fizzles(caster)) {
 			if (!free) {
 				caster.getCooldowns().addCooldown(stack, scroll ? SCROLL_COOLDOWN_TICKS : TowerBridge.cooldown(caster, modifiers.cooldownTicks()));
