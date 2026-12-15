@@ -40,6 +40,7 @@ public final class StellaFood implements ModInitializer {
 		FoodLoot.register();
 		PotionStacks.register();
 		WellRested.register();
+		CropQuality.register();
 		LOGGER.info("{} initialized", MOD_ID);
 	}
 

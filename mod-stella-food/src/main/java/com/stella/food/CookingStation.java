@@ -105,7 +105,9 @@ public final class CookingStation {
 						bottles.add(slot);
 					}
 				}
-				return new Match(new ItemStack(recipe.output()), List.copyOf(matched), Set.copyOf(bottles));
+				ItemStack dishResult = new ItemStack(recipe.output());
+				CropQuality.transferHighest(input, matched, dishResult);
+				return new Match(dishResult, List.copyOf(matched), Set.copyOf(bottles));
 			}
 		}
 		return null;
@@ -119,7 +121,9 @@ public final class CookingStation {
 		ItemStack source = input.getItem(slot);
 		Item vanilla = VANILLA_COOKING.get(source.getItem());
 		if (vanilla != null) {
-			return new Match(new ItemStack(vanilla), List.of(slot), Set.of());
+			ItemStack cooked = new ItemStack(vanilla);
+			CropQuality.copyIfPresent(source, cooked);
+			return new Match(cooked, List.of(slot), Set.of());
 		}
 		FoodProperties food = source.get(DataComponents.FOOD);
 		if (food == null || !source.has(DataComponents.CONSUMABLE) || FoodItems.isDish(source.getItem())

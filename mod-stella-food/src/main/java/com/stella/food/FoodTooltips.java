@@ -29,9 +29,13 @@ public final class FoodTooltips {
 		final TooltipDisplay display,
 		final Consumer<Component> lines
 	) {
+		if (display.hideTooltip()) {
+			return;
+		}
+		CropQuality.appendTooltip(stack, lines);
 		TooltipDisplay requested = stack.getOrDefault(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT);
 		boolean cake = stack.is(Items.CAKE);
-		if (display.hideTooltip() || !requested.shows(DataComponents.FOOD)
+		if (!requested.shows(DataComponents.FOOD)
 			|| !cake && (stack.get(DataComponents.FOOD) == null || stack.get(DataComponents.CONSUMABLE) == null)) {
 			return;
 		}
