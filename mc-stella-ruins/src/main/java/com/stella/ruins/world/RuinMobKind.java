@@ -55,6 +55,7 @@ public final class RuinMobKind {
 	private static final Identifier HEALTH_ID = StellaRuins.id("kind_health");
 	private static final Identifier DAMAGE_ID = StellaRuins.id("kind_damage");
 	private static final Identifier SPEED_ID = StellaRuins.id("kind_speed");
+	private static final Identifier KNOCKBACK_RESISTANCE_ID = StellaRuins.id("kind_knockback_resistance");
 
 	/** An effect a mob carries without end. */
 	public record Effect(Holder<MobEffect> effect, int amplifier) {
@@ -67,6 +68,7 @@ public final class RuinMobKind {
 	private final double health;
 	private final double damage;
 	private final double speed;
+	private final double knockbackResistance;
 	private final Map<EquipmentSlot, Supplier<ItemStack>> gear;
 	private final List<Effect> effects;
 	private final @Nullable MobAbility ability;
@@ -82,6 +84,7 @@ public final class RuinMobKind {
 		this.health = b.health;
 		this.damage = b.damage;
 		this.speed = b.speed;
+		this.knockbackResistance = b.knockbackResistance;
 		this.gear = new EnumMap<>(b.gear);
 		this.effects = List.copyOf(b.effects);
 		this.ability = b.ability;
@@ -199,6 +202,12 @@ public final class RuinMobKind {
 		multiply(mob, Attributes.MAX_HEALTH, HEALTH_ID, healthFactor);
 		multiply(mob, Attributes.ATTACK_DAMAGE, DAMAGE_ID, this.damage);
 		multiply(mob, Attributes.MOVEMENT_SPEED, SPEED_ID, this.speed);
+		if (this.knockbackResistance > 0.0) {
+			AttributeInstance kb = mob.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
+			if (kb != null) {
+				kb.addPermanentModifier(new AttributeModifier(KNOCKBACK_RESISTANCE_ID, this.knockbackResistance, AttributeModifier.Operation.ADD_VALUE));
+			}
+		}
 		mob.setHealth(mob.getMaxHealth());
 	}
 
@@ -217,6 +226,7 @@ public final class RuinMobKind {
 		private double health = 1.0;
 		private double damage = 1.0;
 		private double speed = 1.0;
+		private double knockbackResistance = 0.0;
 		private final Map<EquipmentSlot, Supplier<ItemStack>> gear = new EnumMap<>(EquipmentSlot.class);
 		private final List<Effect> effects = new ArrayList<>();
 		private @Nullable MobAbility ability;
@@ -261,6 +271,11 @@ public final class RuinMobKind {
 
 		public Builder speed(final double multiplier) {
 			this.speed = multiplier;
+			return this;
+		}
+
+		public Builder knockbackResistance(final double value) {
+			this.knockbackResistance = value;
 			return this;
 		}
 

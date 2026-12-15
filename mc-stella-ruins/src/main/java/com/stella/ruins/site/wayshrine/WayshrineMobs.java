@@ -44,7 +44,38 @@ public final class WayshrineMobs {
 	public static final String PILGRIM = "hollow_pilgrim";
 	public static final String WISP = "lantern_wisp";
 	public static final String ACOLYTE = "fallen_acolyte";
-	public static final Set<String> KIND_IDS = Set.of(PILGRIM, WISP, ACOLYTE);
+	public static final String SHRINE_VANGUARD = "shrine_vanguard";
+	public static final String HEXBOUND_WARDEN = "hexbound_warden";
+	public static final String FALLEN_SHRINE_CHAMPION = "fallen_shrine_champion";
+	public static final String SHRINE_ELITE_MELEE = "shrine_elite_melee";
+	public static final String SHRINE_ELITE_ARCHER = "shrine_elite_archer";
+	public static final String SHRINE_ELITE_CASTER = "shrine_elite_caster";
+	public static final String SHRINE_ZOMBIE = "shrine_zombie";
+	public static final String SHRINE_SKELETON = "shrine_skeleton";
+	public static final String SHRINE_VINDICATOR = "shrine_vindicator";
+	public static final String SHRINE_PILLAGER = "shrine_pillager";
+	public static final Set<String> ORDINARY_IDS = Set.of(
+		PILGRIM,
+		SHRINE_ZOMBIE,
+		SHRINE_SKELETON,
+		SHRINE_VINDICATOR,
+		SHRINE_PILLAGER
+	);
+	public static final Set<String> KIND_IDS = Set.of(
+		PILGRIM,
+		WISP,
+		ACOLYTE,
+		SHRINE_VANGUARD,
+		HEXBOUND_WARDEN,
+		FALLEN_SHRINE_CHAMPION,
+		SHRINE_ELITE_MELEE,
+		SHRINE_ELITE_ARCHER,
+		SHRINE_ELITE_CASTER,
+		SHRINE_ZOMBIE,
+		SHRINE_SKELETON,
+		SHRINE_VINDICATOR,
+		SHRINE_PILLAGER
+	);
 
 	public static final int HEAL_PERIOD = 100;
 	public static final double HEAL_RANGE = 6.0;
@@ -106,6 +137,16 @@ public final class WayshrineMobs {
 	private static RuinMobKind pilgrim;
 	private static RuinMobKind wisp;
 	private static RuinMobKind acolyte;
+	private static RuinMobKind shrineVanguard;
+	private static RuinMobKind hexboundWarden;
+	private static RuinMobKind fallenShrineChampion;
+	private static RuinMobKind shrineEliteMelee;
+	private static RuinMobKind shrineEliteArcher;
+	private static RuinMobKind shrineEliteCaster;
+	private static RuinMobKind shrineZombie;
+	private static RuinMobKind shrineSkeleton;
+	private static RuinMobKind shrineVindicator;
+	private static RuinMobKind shrinePillager;
 
 	private WayshrineMobs() {
 	}
@@ -126,6 +167,51 @@ public final class WayshrineMobs {
 		return acolyte;
 	}
 
+	public static RuinMobKind shrineVanguard() {
+		return shrineVanguard;
+	}
+
+	public static RuinMobKind hexboundWarden() {
+		return hexboundWarden;
+	}
+
+	public static RuinMobKind fallenShrineChampion() {
+		return fallenShrineChampion;
+	}
+
+	public static RuinMobKind shrineEliteMelee() {
+		return shrineEliteMelee;
+	}
+
+	public static RuinMobKind shrineEliteArcher() {
+		return shrineEliteArcher;
+	}
+
+	public static RuinMobKind shrineEliteCaster() {
+		return shrineEliteCaster;
+	}
+
+	public static RuinMobKind shrineZombie() {
+		return shrineZombie;
+	}
+
+	public static RuinMobKind shrineSkeleton() {
+		return shrineSkeleton;
+	}
+
+	public static RuinMobKind shrineVindicator() {
+		return shrineVindicator;
+	}
+
+	public static RuinMobKind shrinePillager() {
+		return shrinePillager;
+	}
+
+	/** True for an ordinary siege mob that spawns from both approaches during the final wave. */
+	public static boolean isOrdinaryMob(final String kindId) {
+		return ORDINARY_IDS.contains(kindId);
+	}
+
 	/** True for a mob of one of the wayshrine's kinds. */
 	public static boolean isShrineMob(final Entity entity) {
 		RuinMobKind kind = RuinMobs.kindOf(entity);
@@ -136,6 +222,12 @@ public final class WayshrineMobs {
 	static ItemStack robe(final Item leather) {
 		ItemStack stack = new ItemStack(leather);
 		stack.set(DataComponents.DYED_COLOR, new DyedItemColor(WHITE));
+		stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		return stack;
+	}
+
+	private static ItemStack unbreakable(final Item item) {
+		ItemStack stack = new ItemStack(item);
 		stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 		return stack;
 	}
@@ -163,6 +255,106 @@ public final class WayshrineMobs {
 			.ability(new AcolyteAbility())
 			.drops(ACOLYTE_DROPS)
 			.boss(true)
+			.register();
+		shrineVanguard = RuinMobKind.builder(SHRINE_VANGUARD)
+			.base(EntityTypes.HUSK)
+			.scale(1.15F)
+			.health(3.0)
+			.damage(1.25)
+			.gear(EquipmentSlot.HEAD, () -> unbreakable(Items.DIAMOND_HELMET))
+			.gear(EquipmentSlot.CHEST, () -> unbreakable(Items.IRON_CHESTPLATE))
+			.gear(EquipmentSlot.LEGS, () -> unbreakable(Items.IRON_LEGGINGS))
+			.gear(EquipmentSlot.FEET, () -> unbreakable(Items.IRON_BOOTS))
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.IRON_SWORD))
+			.gear(EquipmentSlot.OFFHAND, () -> unbreakable(Items.SHIELD))
+			.effect(MobEffects.GLOWING, 0)
+			.drops(ACOLYTE_DROPS)
+			.boss(true)
+			.hostile()
+			.register();
+		hexboundWarden = RuinMobKind.builder(HEXBOUND_WARDEN)
+			.base(EntityTypes.VINDICATOR)
+			.scale(1.2F)
+			.health(4.0)
+			.damage(1.35)
+			.knockbackResistance(0.8)
+			.gear(EquipmentSlot.HEAD, () -> unbreakable(Items.IRON_HELMET))
+			.gear(EquipmentSlot.CHEST, () -> unbreakable(Items.IRON_CHESTPLATE))
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.DIAMOND_AXE))
+			.drops(ACOLYTE_DROPS)
+			.boss(true)
+			.hostile()
+			.register();
+		fallenShrineChampion = RuinMobKind.builder(FALLEN_SHRINE_CHAMPION)
+			.base(EntityTypes.WITHER_SKELETON)
+			.scale(1.25F)
+			.health(5.0)
+			.damage(1.5)
+			.knockbackResistance(1.0)
+			.gear(EquipmentSlot.HEAD, () -> unbreakable(Items.NETHERITE_HELMET))
+			.gear(EquipmentSlot.CHEST, () -> unbreakable(Items.DIAMOND_CHESTPLATE))
+			.gear(EquipmentSlot.LEGS, () -> unbreakable(Items.DIAMOND_LEGGINGS))
+			.gear(EquipmentSlot.FEET, () -> unbreakable(Items.NETHERITE_BOOTS))
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.NETHERITE_SWORD))
+			.gear(EquipmentSlot.OFFHAND, () -> unbreakable(Items.SHIELD))
+			.effect(MobEffects.GLOWING, 0)
+			.drops(ACOLYTE_DROPS)
+			.boss(true)
+			.hostile()
+			.register();
+		shrineEliteMelee = RuinMobKind.builder(SHRINE_ELITE_MELEE)
+			.base(EntityTypes.ZOMBIE)
+			.scale(1.08F)
+			.health(2.0)
+			.damage(1.25)
+			.gear(EquipmentSlot.HEAD, () -> unbreakable(Items.IRON_HELMET))
+			.gear(EquipmentSlot.CHEST, () -> unbreakable(Items.IRON_CHESTPLATE))
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.IRON_SWORD))
+			.drops(PILGRIM_DROPS)
+			.hostile()
+			.register();
+		shrineEliteArcher = RuinMobKind.builder(SHRINE_ELITE_ARCHER)
+			.base(EntityTypes.SKELETON)
+			.scale(1.05F)
+			.health(1.8)
+			.damage(1.2)
+			.gear(EquipmentSlot.HEAD, () -> unbreakable(Items.CHAINMAIL_HELMET))
+			.gear(EquipmentSlot.CHEST, () -> unbreakable(Items.CHAINMAIL_CHESTPLATE))
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.BOW))
+			.drops(PILGRIM_DROPS)
+			.hostile()
+			.register();
+		shrineEliteCaster = RuinMobKind.builder(SHRINE_ELITE_CASTER)
+			.base(EntityTypes.WITCH)
+			.scale(1.08F)
+			.health(2.0)
+			.drops(PILGRIM_DROPS)
+			.hostile()
+			.register();
+		shrineZombie = RuinMobKind.builder(SHRINE_ZOMBIE)
+			.base(EntityTypes.ZOMBIE)
+			.gear(EquipmentSlot.HEAD, () -> robe(Items.LEATHER_HELMET))
+			.drops(PILGRIM_DROPS)
+			.hostile()
+			.register();
+		shrineSkeleton = RuinMobKind.builder(SHRINE_SKELETON)
+			.base(EntityTypes.SKELETON)
+			.gear(EquipmentSlot.HEAD, () -> robe(Items.LEATHER_HELMET))
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.BOW))
+			.drops(PILGRIM_DROPS)
+			.hostile()
+			.register();
+		shrineVindicator = RuinMobKind.builder(SHRINE_VINDICATOR)
+			.base(EntityTypes.VINDICATOR)
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.IRON_AXE))
+			.drops(PILGRIM_DROPS)
+			.hostile()
+			.register();
+		shrinePillager = RuinMobKind.builder(SHRINE_PILLAGER)
+			.base(EntityTypes.PILLAGER)
+			.gear(EquipmentSlot.MAINHAND, () -> unbreakable(Items.CROSSBOW))
+			.drops(PILGRIM_DROPS)
+			.hostile()
 			.register();
 	}
 

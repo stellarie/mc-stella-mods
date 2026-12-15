@@ -1,5 +1,15 @@
 {
 	"itemGroup.mod-stella-ruins": "Stella Ruins",
 	"item.mod-stella-ruins.boss_token": "Boss Token",
-	"item.mod-stella-ruins.unique_salvage": "Unique Salvage"
+	"item.mod-stella-ruins.unique_salvage": "Unique Salvage",
+	"mob.mod-stella-ruins.shrine_vanguard": "Shrine Vanguard",
+	"mob.mod-stella-ruins.hexbound_warden": "Hexbound Warden",
+	"mob.mod-stella-ruins.fallen_shrine_champion": "Fallen Shrine Champion",
+	"mob.mod-stella-ruins.shrine_elite_melee": "Shrine Guard",
+	"mob.mod-stella-ruins.shrine_elite_archer": "Shrine Marksman",
+	"mob.mod-stella-ruins.shrine_elite_caster": "Shrine Hexweaver",
+	"mob.mod-stella-ruins.shrine_zombie": "Shrine Thrall",
+	"mob.mod-stella-ruins.shrine_skeleton": "Shrine Bonebow",
+	"mob.mod-stella-ruins.shrine_vindicator": "Shrine Zealot",
+	"mob.mod-stella-ruins.shrine_pillager": "Shrine Raider"
 }

@@ -1,9 +1,9 @@
 package com.stella.ruins.site.wayshrine;
 
+import com.stella.ruins.BossTelegraphPayload;
 import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.Objectives;
 import com.stella.ruins.world.Progress;
-import com.stella.ruins.world.RuinClock;
 import com.stella.ruins.world.RuinData;
 import com.stella.ruins.world.RuinPhase;
 import com.stella.ruins.world.SiteRun;
@@ -14,6 +14,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -28,12 +30,20 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class ShrineRite implements Objective {
 	public static final int WATCH_RADIUS = 32;
-	public static final long ABANDON_TICKS = 600L;
+	public static final long ABANDON_TICKS = 100L;
+	private static final int WARNING_NOTIFY_RADIUS = 64;
+	private static final long BOUNDARY_RING_REFRESH_TICKS = 40L;
+	private static final int BOUNDARY_RING_DURATION_TICKS = 45;
+	private static final int BOUNDARY_COLOR_ACTIVE = 0x5CE6FF;
+	private static final int BOUNDARY_COLOR_WARNING = 0xFF4D4D;
 	private static final int SWEEP = 48;
 
 	private final Supplier<Objective> factory;
 	private Objective inner;
-	private long seen;
+	private long outOfBoundsSince = -1L;
+	private long lastBoundaryRingTick = -1L;
+	private int lastWarnedSecond = -1;
+	private boolean lastRingWarning;
 	private boolean offered;
 
 	public ShrineRite(final Supplier<Objective> factory) {
@@ -48,19 +58,48 @@ public final class ShrineRite implements Objective {
 
 	@Override
 	public void start(final SiteRun run) {
-		this.seen = RuinClock.now(run.level());
+		this.outOfBoundsSince = -1L;
+		this.lastBoundaryRingTick = -1L;
+		this.lastWarnedSecond = -1;
+		this.lastRingWarning = false;
 		this.offered = false;
 		this.inner.start(run);
 	}
 
 	@Override
 	public Progress tick(final SiteRun run) {
-		long now = RuinClock.now(run.level());
-		if (watched(run)) {
-			this.seen = now;
-		} else if (now - this.seen >= ABANDON_TICKS) {
-			abandon(run);
-			return Progress.RUNNING;
+		long now = run.level().getGameTime();
+		boolean inside = watched(run);
+		if (inside) {
+			this.outOfBoundsSince = -1L;
+			this.lastWarnedSecond = -1;
+		} else {
+			if (this.outOfBoundsSince < 0L) {
+				this.outOfBoundsSince = now;
+				this.lastWarnedSecond = -1;
+			}
+			long elapsed = Math.max(0L, now - this.outOfBoundsSince);
+			if (elapsed >= ABANDON_TICKS) {
+				abandon(run);
+				return Progress.RUNNING;
+			}
+			if (this.offered) {
+				int remainingSeconds = Math.max(1, (int) ((ABANDON_TICKS - elapsed + 19L) / 20L));
+				if (remainingSeconds != this.lastWarnedSecond) {
+					this.lastWarnedSecond = remainingSeconds;
+					notifyOutOfBounds(run, remainingSeconds);
+				}
+			}
+		}
+		if (this.offered) {
+			boolean warning = !inside;
+			if (this.lastBoundaryRingTick < 0L
+				|| now - this.lastBoundaryRingTick >= BOUNDARY_RING_REFRESH_TICKS
+				|| warning != this.lastRingWarning) {
+				emitBoundaryRing(run, warning);
+				this.lastBoundaryRingTick = now;
+				this.lastRingWarning = warning;
+			}
 		}
 		return this.inner.tick(run);
 	}
@@ -74,8 +113,13 @@ public final class ShrineRite implements Objective {
 	public boolean onUse(final SiteRun run, final ServerPlayer player, final ItemStack held) {
 		boolean used = this.inner.onUse(run, player, held);
 		if (used) {
+			long now = run.level().getGameTime();
 			this.offered = true;
-			this.seen = RuinClock.now(run.level());
+			this.outOfBoundsSince = -1L;
+			this.lastWarnedSecond = -1;
+			this.lastRingWarning = false;
+			emitBoundaryRing(run, false);
+			this.lastBoundaryRingTick = now;
 		}
 		return used;
 	}
@@ -89,25 +133,59 @@ public final class ShrineRite implements Objective {
 	public Hud hud(final SiteRun run) {
 		if (!this.offered) {
 			return new Hud(
-				Component.literal("Wayshrine — Awaiting Offering"),
+				Component.literal("Wayshrine - Awaiting Offering"),
 				Component.literal("Offer Gold Ingot, Emerald, or Shrine Shard at the altar"),
 				0.0F,
 				true
 			);
 		}
 		if (!watched(run)) {
-			long now = RuinClock.now(run.level());
-			long absent = Math.max(0L, now - this.seen);
+			long now = run.level().getGameTime();
+			long absent = this.outOfBoundsSince < 0L ? 0L : Math.max(0L, now - this.outOfBoundsSince);
 			long remainingTicks = Math.max(0L, ABANDON_TICKS - absent);
-			long remainingSeconds = (remainingTicks + 19L) / 20L;
+			int remainingSeconds = Math.max(1, (int) ((remainingTicks + 19L) / 20L));
 			return new Hud(
-				Component.literal("Wayshrine — Rite Fading"),
+				Component.literal("Wayshrine - Out of Bounds"),
 				Component.literal("Return within " + WATCH_RADIUS + " blocks (" + remainingSeconds + "s left)"),
 				(float) remainingTicks / ABANDON_TICKS,
 				true
 			);
 		}
 		return this.inner.hud(run);
+	}
+
+	private static void emitBoundaryRing(final SiteRun run, final boolean warning) {
+		int color = warning ? BOUNDARY_COLOR_WARNING : BOUNDARY_COLOR_ACTIVE;
+		BossTelegraphPayload.sendToNearby(
+			run.level(),
+			BossTelegraphPayload.SHAPE_CIRCLE,
+			Vec3.atBottomCenterOf(run.core()),
+			0.0F,
+			WATCH_RADIUS,
+			0.0F,
+			color,
+			BOUNDARY_RING_DURATION_TICKS,
+			BossTelegraphPayload.NO_SOURCE
+		);
+	}
+
+	private static void notifyOutOfBounds(final SiteRun run, final int remainingSeconds) {
+		Vec3 core = Vec3.atCenterOf(run.core());
+		double innerLimit = (double) WATCH_RADIUS * WATCH_RADIUS;
+		double outerLimit = (double) WARNING_NOTIFY_RADIUS * WARNING_NOTIFY_RADIUS;
+		Component warning = Component.literal(
+			"[!] Out of bounds! Return to the Wayshrine within " + remainingSeconds + "s or the waves will reset!"
+		);
+		for (ServerPlayer player : run.level().players()) {
+			if (player.isSpectator() || !player.isAlive()) {
+				continue;
+			}
+			double distSq = player.position().distanceToSqr(core);
+			if (distSq > innerLimit && distSq <= outerLimit) {
+				player.sendSystemMessage(warning);
+				run.level().playSound(null, player.blockPosition(), SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 1.0F, 0.8F);
+			}
+		}
 	}
 
 	private static boolean watched(final SiteRun run) {
@@ -140,6 +218,10 @@ public final class ShrineRite implements Objective {
 			stray.discard();
 		}
 		this.offered = false;
+		this.outOfBoundsSince = -1L;
+		this.lastBoundaryRingTick = -1L;
+		this.lastWarnedSecond = -1;
+		this.lastRingWarning = false;
 		this.inner = this.factory.get();
 	}
 
@@ -147,7 +229,10 @@ public final class ShrineRite implements Objective {
 	public CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
 		tag.put("inner", this.inner.save());
-		tag.putLong("seen", this.seen);
+		tag.putLong("outOfBoundsSince", this.outOfBoundsSince);
+		tag.putLong("lastBoundaryRingTick", this.lastBoundaryRingTick);
+		tag.putInt("lastWarnedSecond", this.lastWarnedSecond);
+		tag.putBoolean("lastRingWarning", this.lastRingWarning);
 		tag.putBoolean("offered", this.offered);
 		return tag;
 	}
@@ -155,7 +240,10 @@ public final class ShrineRite implements Objective {
 	@Override
 	public void load(final CompoundTag tag) {
 		this.inner.load(tag.getCompoundOrEmpty("inner"));
-		this.seen = tag.getLongOr("seen", 0L);
+		this.outOfBoundsSince = tag.getLongOr("outOfBoundsSince", -1L);
+		this.lastBoundaryRingTick = tag.getLongOr("lastBoundaryRingTick", -1L);
+		this.lastWarnedSecond = tag.getIntOr("lastWarnedSecond", -1);
+		this.lastRingWarning = tag.getBooleanOr("lastRingWarning", false);
 		this.offered = tag.getBooleanOr("offered", false);
 	}
 
