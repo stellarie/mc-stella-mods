@@ -40,20 +40,20 @@ final class SoulVulcan {
 		final ServerLevel level;
 		final UUID casterId;
 		final double power;
-		final int totalWaves;
+		final int totalSouls;
 		final CastHits.PendingCredit credit;
-		int waveIndex;
-		int nextWaveTick;
+		int soulsFired;
+		int nextSoulTick;
 
 		Barrage(
-			final ServerLevel level, final UUID casterId, final double power, final int totalWaves,
-			final int nextWaveTick, final CastHits.PendingCredit credit
+			final ServerLevel level, final UUID casterId, final double power, final int totalSouls,
+			final int nextSoulTick, final CastHits.PendingCredit credit
 		) {
 			this.level = level;
 			this.casterId = casterId;
 			this.power = power;
-			this.totalWaves = totalWaves;
-			this.nextWaveTick = nextWaveTick;
+			this.totalSouls = totalSouls;
+			this.nextSoulTick = nextSoulTick;
 			this.credit = credit;
 		}
 	}
@@ -96,12 +96,13 @@ final class SoulVulcan {
 		}
 		int now = level.getServer().getTickCount();
 		int waves = modifiers.awakened() ? AWAKENED_WAVES : BASE_WAVES;
+		int totalSouls = waves * SOULS_PER_WAVE;
 		CastHits.PendingCredit credit = CastHits.deferred(caster);
-		Barrage barrage = new Barrage(level, caster.getUUID(), modifiers.powerMultiplier(), waves, now, credit);
-		fireWave(caster, barrage, now);
-		barrage.waveIndex = 1;
-		barrage.nextWaveTick = now + WAVE_INTERVAL_TICKS;
-		if (barrage.waveIndex < barrage.totalWaves) {
+		Barrage barrage = new Barrage(level, caster.getUUID(), modifiers.powerMultiplier(), totalSouls, now, credit);
+		fireSingleSoul(caster, barrage, now);
+		barrage.soulsFired = 1;
+		barrage.nextSoulTick = now + 1;
+		if (barrage.soulsFired < barrage.totalSouls) {
 			BARRAGES.add(barrage);
 		}
 		return true;
@@ -129,7 +130,7 @@ final class SoulVulcan {
 	) {
 	}
 
-	private static void fireWave(final ServerPlayer caster, final Barrage barrage, final int now) {
+	private static void fireSingleSoul(final ServerPlayer caster, final Barrage barrage, final int now) {
 		ServerLevel level = barrage.level;
 		Vec3 eye = caster.getEyePosition();
 		Vec3 look = caster.getLookAngle().normalize();
@@ -148,31 +149,30 @@ final class SoulVulcan {
 		}
 
 		RandomSource random = level.getRandom();
-		int wave = barrage.waveIndex;
-		for (int i = 0; i < SOULS_PER_WAVE; i++) {
-			LivingEntity chosen = candidates.isEmpty() ? null : candidates.get(random.nextInt(candidates.size()));
-			Vec3 impactPoint = chosen != null ? chosen.getBoundingBox().getCenter() : fallbackAim;
-			int parity = (wave + i) % 2;
-			int seed = (Math.abs(random.nextInt()) & ~1) | parity;
-			SpellEffectPayload.sendToNearby(
-				level, KIND_SOUL_ORB, "soul_vulcan", origin, impactPoint, 1.0F, SOUL_COLOR, 12, seed
-			);
-			if (chosen != null) {
-				IMPACTS.add(new ScheduledImpact(
-					level, barrage.casterId, chosen, barrage.power, now + BASE_IMPACT_TICKS + i, barrage.credit
-				));
-			}
+		int idx = barrage.soulsFired;
+		LivingEntity chosen = candidates.isEmpty() ? null : candidates.get(random.nextInt(candidates.size()));
+		Vec3 impactPoint = chosen != null ? chosen.getBoundingBox().getCenter() : fallbackAim;
+		int parity = idx % 2;
+		int seed = (Math.abs(random.nextInt()) & ~1) | parity;
+		int flightTicks = 18;
+		SpellEffectPayload.sendToNearby(
+			level, KIND_SOUL_ORB, "soul_vulcan", origin, impactPoint, 1.0F, SOUL_COLOR, flightTicks, seed
+		);
+		if (chosen != null) {
+			IMPACTS.add(new ScheduledImpact(
+				level, barrage.casterId, chosen, barrage.power, now + flightTicks, barrage.credit
+			));
 		}
 	}
 
 	private static void tick(final MinecraftServer server) {
 		int now = server.getTickCount();
 		for (Barrage barrage : BARRAGES) {
-			if (barrage.level.getServer() != server || barrage.waveIndex >= barrage.totalWaves) {
+			if (barrage.level.getServer() != server || barrage.soulsFired >= barrage.totalSouls) {
 				BARRAGES.remove(barrage);
 				continue;
 			}
-			if (now < barrage.nextWaveTick) {
+			if (now < barrage.nextSoulTick) {
 				continue;
 			}
 			ServerPlayer caster = server.getPlayerList().getPlayer(barrage.casterId);
@@ -180,10 +180,11 @@ final class SoulVulcan {
 				BARRAGES.remove(barrage);
 				continue;
 			}
-			fireWave(caster, barrage, now);
-			barrage.waveIndex++;
-			barrage.nextWaveTick = now + WAVE_INTERVAL_TICKS;
-			if (barrage.waveIndex >= barrage.totalWaves) {
+			fireSingleSoul(caster, barrage, now);
+			barrage.soulsFired++;
+			int delay = (barrage.soulsFired % SOULS_PER_WAVE == 0) ? 3 : 1;
+			barrage.nextSoulTick = now + delay;
+			if (barrage.soulsFired >= barrage.totalSouls) {
 				BARRAGES.remove(barrage);
 			}
 		}

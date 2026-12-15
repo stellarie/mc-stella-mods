@@ -296,24 +296,24 @@ final class SpellEffectRenderer {
 
 		double sideSign = (effect.seed & 1) == 0 ? 1.0 : -1.0;
 		int varBits = (effect.seed >>> 1) & 7;
-		double lateralArc = (2.5 + 1.5 * (varBits / 7.0)) * sideSign;
-		double upwardArc = 1.2 + 0.8 * (((varBits * 5) & 7) / 7.0);
+		double lateralArc = (2.0 + 1.4 * (varBits / 7.0)) * sideSign;
+		double upwardArc = 2.0 + 1.1 * (((varBits * 5) & 7) / 7.0);
 
-		Vec3 p1 = p0.lerp(p3, 0.30).add(lateral.scale(lateralArc)).add(0.0, upwardArc, 0.0);
-		Vec3 p2 = p0.lerp(p3, 0.72).add(lateral.scale(lateralArc * 0.45)).add(0.0, upwardArc * 0.65, 0.0);
+		Vec3 apex = p0.lerp(p3, 0.18).add(lateral.scale(lateralArc)).add(0.0, upwardArc, 0.0);
+		Vec3 diveCtrl = apex.lerp(p3, 0.55).add(lateral.scale(lateralArc * 0.25)).add(0.0, 0.6, 0.0);
 
 		float popIn = Mth.clamp(progress / 0.08F, 0.0F, 1.0F);
-		float endFade = progress > 0.90F ? Mth.clamp((1.0F - progress) / 0.10F, 0.0F, 1.0F) : 1.0F;
+		float endFade = progress > 0.92F ? Mth.clamp((1.0F - progress) / 0.08F, 0.0F, 1.0F) : 1.0F;
 		float orbFade = popIn * endFade;
 
-		// Tapered 8-segment luminous ribbon trail along the Bezier curve
+		// 3-phase staged path: 0..0.34 rise to apex, 0.34..0.58 hover pause at top, 0.58..1.00 converge onto target
 		int segments = 8;
-		double trailSpan = 0.38;
+		double trailSpan = 0.22;
 		double tStart = Math.max(0.0, progress - trailSpan);
 		Vec3[] trailPts = new Vec3[segments + 1];
 		for (int i = 0; i <= segments; i++) {
 			double t = Mth.lerp((double) i / segments, tStart, progress);
-			trailPts[i] = cubicBezier(p0, p1, p2, p3, t).subtract(camera.pos);
+			trailPts[i] = stagedSoulPoint(p0, apex, diveCtrl, p3, t).subtract(camera.pos);
 		}
 
 		int haloR = (effect.color >> 16) & 0xFF;
@@ -468,6 +468,28 @@ final class SpellEffectRenderer {
 			)
 		);
 		poseStack.popPose();
+	}
+
+	private static Vec3 stagedSoulPoint(final Vec3 p0, final Vec3 apex, final Vec3 diveCtrl, final Vec3 p3, final double t) {
+		if (t < 0.34) {
+			double u = t / 0.34;
+			double easeOut = 1.0 - Math.pow(1.0 - u, 3.0);
+			return p0.lerp(apex, easeOut);
+		}
+		if (t < 0.58) {
+			double u = (t - 0.34) / 0.24;
+			double bob = Math.sin(u * Math.PI) * 0.12;
+			return apex.add(0.0, bob, 0.0);
+		}
+		double u = (t - 0.58) / 0.42;
+		double dive = Math.pow(u, 2.1);
+		double inv = 1.0 - dive;
+		// Quadratic Bezier dive from apex -> diveCtrl -> p3
+		return new Vec3(
+			inv * inv * apex.x + 2.0 * inv * dive * diveCtrl.x + dive * dive * p3.x,
+			inv * inv * apex.y + 2.0 * inv * dive * diveCtrl.y + dive * dive * p3.y,
+			inv * inv * apex.z + 2.0 * inv * dive * diveCtrl.z + dive * dive * p3.z
+		);
 	}
 
 	private static Vec3 cubicBezier(final Vec3 p0, final Vec3 p1, final Vec3 p2, final Vec3 p3, final double t) {
