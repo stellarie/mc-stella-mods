@@ -6,10 +6,14 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * The health scale K. Every damage formula and constant stays in vanilla units.
@@ -22,6 +26,9 @@ public final class RpgScale {
 	 */
 	public static final double ATTRIBUTE_CAP = 1_000_000.0;
 	public static final Identifier MODIFIER_ID = StellaRpg.id("health_scale");
+	public static final Identifier MOB_HP_TIER_MODIFIER_ID = StellaRpg.id("mob_hp_tier");
+	public static final int MOB_HP_TIER_STEP = 20;
+	public static final double MOB_HP_TIER_MULTIPLIER = 1.30;
 
 	private RpgScale() {
 	}
@@ -61,6 +68,47 @@ public final class RpgScale {
 			float fraction = fraction(entity.getAbsorptionAmount(), entity.getMaxAbsorption());
 			absorption.addOrReplacePermanentModifier(modifier(amount));
 			entity.setAbsorptionAmount(fraction * entity.getMaxAbsorption());
+		}
+		if (entity instanceof Mob mob) {
+			applyMobHpTier(mob);
+		}
+	}
+
+	/** Every-20-levels HP multiplier for hostile mobs: 1.30^(level / 20). */
+	public static double mobHpTierFactor(final int level) {
+		int tier = Math.max(0, level / MOB_HP_TIER_STEP);
+		return Math.pow(MOB_HP_TIER_MULTIPLIER, tier);
+	}
+
+	/** Applies the every-20-levels HP tier step to hostile mobs only, excluding players, pets, and summoned allies. */
+	public static void applyMobHpTier(final Mob mob) {
+		if (mob.level().isClientSide()) {
+			return;
+		}
+		AttributeInstance health = mob.getAttribute(Attributes.MAX_HEALTH);
+		if (health == null) {
+			return;
+		}
+		boolean hostile = mob instanceof Enemy
+			&& !(mob instanceof OwnableEntity pet && pet.getOwner() instanceof Player)
+			&& !mob.entityTags().contains(RpgCombat.SUMMONED_TAG);
+		double tierFactor = hostile ? mobHpTierFactor(MobsBridge.threat(mob)) : 1.0;
+		double amount = tierFactor - 1.0;
+		AttributeModifier existing = health.getModifier(MOB_HP_TIER_MODIFIER_ID);
+		if (amount <= 0.0) {
+			if (existing != null) {
+				float fraction = fraction(mob.getHealth(), mob.getMaxHealth());
+				health.removeModifier(MOB_HP_TIER_MODIFIER_ID);
+				mob.setHealth(fraction * mob.getMaxHealth());
+			}
+			return;
+		}
+		if (existing == null || existing.amount() != amount) {
+			float fraction = fraction(mob.getHealth(), mob.getMaxHealth());
+			health.addOrReplacePermanentModifier(
+				new AttributeModifier(MOB_HP_TIER_MODIFIER_ID, amount, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL)
+			);
+			mob.setHealth(fraction * mob.getMaxHealth());
 		}
 	}
 
