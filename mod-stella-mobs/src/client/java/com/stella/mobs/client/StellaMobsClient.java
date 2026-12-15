@@ -19,6 +19,7 @@ public final class StellaMobsClient implements ClientModInitializer {
 		EntityRendererRegistry.register(StellaEntities.SKELETON_WORKER, SkeletonRenderer::new);
 		EntityRendererRegistry.register(StellaEntities.GHOST, GhostRenderer::new);
 		StatusFlashClient.register();
+		BossTelegraphRenderer.register();
 	}
 
 	private static Identifier slimeTexture(final String name) {

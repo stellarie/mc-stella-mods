@@ -22,6 +22,7 @@
 			"com.stella.mobs.BossAbilityGameTest",
 			"com.stella.mobs.BossBehaviourGameTest",
 			"com.stella.mobs.BossGameTest",
+			"com.stella.mobs.BossOverhaulGameTest",
 			"com.stella.mobs.ConfigMigrationGameTest",
 			"com.stella.mobs.DistanceGatesGameTest",
 			"com.stella.mobs.SpawnPressureGameTest",

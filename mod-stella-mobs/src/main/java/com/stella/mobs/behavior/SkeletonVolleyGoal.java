@@ -3,7 +3,10 @@ package com.stella.mobs.behavior;
 import com.stella.mobs.StellaMobs;
 import java.util.EnumSet;
 import java.util.Locale;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -54,6 +57,9 @@ public class SkeletonVolleyGoal extends Goal {
 	public static final int SHOT_INTERVAL_TICKS = 40;
 	/** The vanilla bow's own draw, so each release is seen coming. */
 	public static final int DRAW_TICKS = 20;
+	/** Telegraph before the first arrow of a boss skeleton's volley burst. */
+	public static final int BOSS_VOLLEY_WINDUP_TICKS = 20;
+	private static final int NO_WINDUP = -1;
 	private static final Identifier FOLLOW_RANGE_ID = Identifier.fromNamespaceAndPath(StellaMobs.MOD_ID, "skeleton_burst_range");
 	private static final float POWER = 1.6F;
 	private static final float UNCERTAINTY = 0.0F;
@@ -79,6 +85,7 @@ public class SkeletonVolleyGoal extends Goal {
 	private boolean clockwise;
 	// No wandering before the fight opens.
 	private boolean released;
+	private int volleyWindupReleaseTick = NO_WINDUP;
 
 	public SkeletonVolleyGoal(final Mob mob) {
 		this.mob = mob;
@@ -109,10 +116,12 @@ public class SkeletonVolleyGoal extends Goal {
 		}
 	}
 
-	/** True while the skeleton's running volley goal has burst arrows left. */
+	/** True while the skeleton's running volley goal has burst arrows left or is winding up a boss volley. */
 	public static boolean bursting(final Mob mob) {
 		for (WrappedGoal wrapped : mob.getGoalSelector().getAvailableGoals()) {
-			if (wrapped.isRunning() && wrapped.getGoal() instanceof SkeletonVolleyGoal volley && volley.burstLeft > 0) {
+			if (wrapped.isRunning()
+				&& wrapped.getGoal() instanceof SkeletonVolleyGoal volley
+				&& (volley.burstLeft > 0 || volley.volleyWindupReleaseTick != NO_WINDUP)) {
 				return true;
 			}
 		}
@@ -153,6 +162,7 @@ public class SkeletonVolleyGoal extends Goal {
 		this.mob.stopUsingItem();
 		this.attackTime = DRAW_TICKS;
 		this.released = false;
+		this.volleyWindupReleaseTick = NO_WINDUP;
 		this.endBurst("stopped");
 	}
 
@@ -164,7 +174,8 @@ public class SkeletonVolleyGoal extends Goal {
 	@Override
 	public void tick() {
 		LivingEntity target = this.mob.getTarget();
-		if (target == null) {
+		if (target == null || !target.isAlive()) {
+			this.volleyWindupReleaseTick = NO_WINDUP;
 			return;
 		}
 
@@ -172,6 +183,7 @@ public class SkeletonVolleyGoal extends Goal {
 		boolean inReach = this.mob.distanceToSqr(target) <= (double) (RANGE * RANGE)
 			&& this.mob.getSensing().hasLineOfSight(target);
 		if (!inReach) {
+			this.volleyWindupReleaseTick = NO_WINDUP;
 			this.mob.stopUsingItem();
 			this.mob.getNavigation().moveTo(target, CHASE_SPEED);
 			return;
@@ -182,12 +194,34 @@ public class SkeletonVolleyGoal extends Goal {
 			this.strafe(target);
 		}
 
+		if (this.volleyWindupReleaseTick != NO_WINDUP) {
+			if (!this.mob.isUsingItem()) {
+				this.mob.startUsingItem(ProjectileUtil.getWeaponHoldingHand(this.mob, Items.BOW));
+			}
+			if (!(this.mob.level() instanceof ServerLevel level)) {
+				this.volleyWindupReleaseTick = NO_WINDUP;
+				return;
+			}
+			if (level.getServer().getTickCount() < this.volleyWindupReleaseTick) {
+				return;
+			}
+			this.volleyWindupReleaseTick = NO_WINDUP;
+			this.mob.stopUsingItem();
+			this.release(target);
+			return;
+		}
+
 		--this.attackTime;
 		if (!this.mob.isUsingItem() && this.attackTime <= DRAW_TICKS) {
 			this.mob.startUsingItem(ProjectileUtil.getWeaponHoldingHand(this.mob, Items.BOW));
 		}
 
 		if (this.attackTime <= 0) {
+			if (this.shouldWarnBossVolley() && this.mob.level() instanceof ServerLevel level) {
+				this.volleyWindupReleaseTick = level.getServer().getTickCount() + BOSS_VOLLEY_WINDUP_TICKS;
+				this.warnBossVolley(level);
+				return;
+			}
 			this.mob.stopUsingItem();
 			this.release(target);
 		}
@@ -208,6 +242,36 @@ public class SkeletonVolleyGoal extends Goal {
 		this.mob.getMoveControl().strafe(forward, this.clockwise ? STRAFE_SPEED : -STRAFE_SPEED);
 		// Strafe axes follow the body, not the head.
 		this.mob.lookAt(target, LOOK_ROTATION_SPEED, LOOK_ROTATION_SPEED);
+	}
+
+	private boolean shouldWarnBossVolley() {
+		return Bosses.isBoss(this.mob)
+			&& this.burstLeft == 0
+			&& this.mob.tickCount - this.lastBurstArrow >= BURST_COOLDOWN_TICKS;
+	}
+
+	private void warnBossVolley(final ServerLevel level) {
+		level.sendParticles(
+			ParticleTypes.CRIT,
+			this.mob.getX(),
+			this.mob.getY(0.75),
+			this.mob.getZ(),
+			12,
+			0.5,
+			0.4,
+			0.5,
+			0.08
+		);
+		level.playSound(
+			null,
+			this.mob.getX(),
+			this.mob.getY(),
+			this.mob.getZ(),
+			SoundEvents.CROSSBOW_LOADING_END,
+			this.mob.getSoundSource(),
+			1.2F,
+			1.1F
+		);
 	}
 
 	/** The next burst arrow, or a single shot. */

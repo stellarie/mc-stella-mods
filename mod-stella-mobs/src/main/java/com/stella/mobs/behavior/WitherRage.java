@@ -1,10 +1,14 @@
 package com.stella.mobs.behavior;
 
 import com.stella.mobs.StellaMobs;
+import com.stella.mobs.boss.BossTelegraphPayload;
 import com.stella.mobs.config.WitherConfig;
 import com.stella.mobs.config.WitherConfigStore;
 import com.stella.mobs.projectile.WitherSkullShot;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.phys.Vec3;
@@ -16,6 +20,9 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class WitherRage {
 	private static final int HEADS = 3;
+	private static final int TELEGRAPH_TICKS = 20;
+	private static final int TELEGRAPH_COLOR = 0xAA44FF;
+	private static final int RING_POINTS = 16;
 	private static final double GOLDEN_ANGLE = Math.PI * (3.0 - Math.sqrt(5.0));
 
 	private WitherRage() {
@@ -30,7 +37,7 @@ public final class WitherRage {
 		WitherConfig config = WitherConfigStore.get();
 		double fraction = wither.getHealth() / wither.getMaxHealth();
 		if (fraction <= config.get(WitherConfig.SPHERE_THRESHOLD)) {
-			sphere(wither, state, config, fraction);
+			sphere(level, wither, state, config, fraction);
 		}
 		if (fraction <= config.get(WitherConfig.SMALL_THRESHOLD) && !WitherState.find(wither).rageBUsed()) {
 			WitherSpawnlings.summon(level, wither);
@@ -67,9 +74,22 @@ public final class WitherRage {
 		return new Vec3(Math.cos(angle) * ring, height, Math.sin(angle) * ring);
 	}
 
-	private static void sphere(final WitherBoss wither, final WitherState state, final WitherConfig config, final double fraction) {
-		if (state.sphereTicks() > 0) {
-			WitherState.set(wither, state.withSphere(state.rageAUsed(), state.sphereTicks() - 1));
+	private static void sphere(final ServerLevel level, final WitherBoss wither, final WitherState state, final WitherConfig config, final double fraction) {
+		int ticksLeft = state.sphereTicks();
+		if (!state.rageAUsed() && ticksLeft == 0) {
+			startTelegraph(level, wither, config);
+			emitTelegraphRing(level, wither, TELEGRAPH_TICKS);
+			WitherState.set(wither, state.withSphere(true, TELEGRAPH_TICKS - 1));
+			return;
+		}
+		if (ticksLeft > 0) {
+			if (ticksLeft == TELEGRAPH_TICKS) {
+				startTelegraph(level, wither, config);
+			}
+			if (ticksLeft <= TELEGRAPH_TICKS) {
+				emitTelegraphRing(level, wither, ticksLeft);
+			}
+			WitherState.set(wither, state.withSphere(state.rageAUsed(), ticksLeft - 1));
 			return;
 		}
 		RandomSource random = wither.getRandom();
@@ -82,9 +102,64 @@ public final class WitherRage {
 				fired++;
 			}
 		}
+		float burstRadius = (float) Math.min(10.0, Math.max(4.0, config.get(WitherConfig.SPHERE_RANGE)));
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_BURST,
+			wither.position(),
+			0.0F,
+			2.6F,
+			0.0F,
+			TELEGRAPH_COLOR,
+			4,
+			8,
+			BossTelegraphPayload.NO_SOURCE
+		);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			wither.position(),
+			0.0F,
+			burstRadius,
+			0.0F,
+			TELEGRAPH_COLOR,
+			6,
+			10,
+			BossTelegraphPayload.NO_SOURCE
+		);
 		// The beat counts this tick, so the next burst comes `interval` ticks after this one.
 		WitherState.set(wither, state.withSphere(true, Math.max(0, config.getInt(WitherConfig.SPHERE_INTERVAL) - 1)));
 		StellaMobs.LOGGER.info("[BEHAVIOR] test=witherSphere BURST uuid={} fraction={} fired={} of={} live={}",
 			wither.getUUID(), fraction, fired, count, WitherShots.live(wither));
+	}
+
+	private static void startTelegraph(final ServerLevel level, final WitherBoss wither, final WitherConfig config) {
+		float radius = (float) Math.min(10.0, Math.max(4.0, config.get(WitherConfig.SPHERE_RANGE)));
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_CIRCLE,
+			wither.position(),
+			0.0F,
+			radius,
+			0.0F,
+			TELEGRAPH_COLOR,
+			TELEGRAPH_TICKS,
+			5,
+			wither.getId()
+		);
+		level.playSound(null, wither.getX(), wither.getY(), wither.getZ(), SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 1.6F, 1.4F);
+		level.playSound(null, wither.getX(), wither.getY(), wither.getZ(), SoundEvents.WITHER_AMBIENT, SoundSource.HOSTILE, 1.4F, 1.4F);
+	}
+
+	private static void emitTelegraphRing(final ServerLevel level, final WitherBoss wither, final int ticksLeft) {
+		double progress = (double) ticksLeft / TELEGRAPH_TICKS;
+		double radius = 1.2 + progress * 3.3;
+		double y = wither.getY() + wither.getBbHeight() * 0.5;
+		for (int i = 0; i < RING_POINTS; i++) {
+			double angle = (Math.PI * 2.0 * i) / RING_POINTS;
+			double px = wither.getX() + Math.cos(angle) * radius;
+			double pz = wither.getZ() + Math.sin(angle) * radius;
+			level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, px, y, pz, 1, 0.0, 0.0, 0.0, 0.0);
+		}
 	}
 }

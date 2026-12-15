@@ -25,9 +25,7 @@ public class WitchSupportHealGoal<T extends Witch> extends Goal {
 
 	public WitchSupportHealGoal(final T witch) {
 		this.witch = witch;
-		List<WitchPotions.Carried> kit = new ArrayList<>(WitchPotions.buffs());
-		kit.add(WitchPotions.healing());
-		this.bag = new WitchBag<>(kit);
+		this.bag = new WitchBag<>(new ArrayList<>(WitchPotions.buffs()));
 	}
 
 	@Override
@@ -59,9 +57,6 @@ public class WitchSupportHealGoal<T extends Witch> extends Goal {
 
 		Mob ally = allies.get(this.witch.getRandom().nextInt(allies.size()));
 		WitchPotions.Carried carried = this.bag.next(this.witch.getRandom());
-		if (carried.equals(WitchPotions.healing()) && ally.isInvertedHealAndHarm()) {
-			carried = WitchPotions.harming();
-		}
 
 		ReactiveState.get(this.witch).setWitchActionUntilTick(this.witch.level().getGameTime() + ACTION_TICKS);
 		WitchThrow.atTarget(this.witch, WitchPotions.stack(carried), ally);

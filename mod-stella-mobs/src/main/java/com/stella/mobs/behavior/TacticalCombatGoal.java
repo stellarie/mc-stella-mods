@@ -1,5 +1,6 @@
 package com.stella.mobs.behavior;
 
+import com.stella.mobs.config.CombatRole;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -39,14 +41,14 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 	public static final double PEEK_SPEED = 1.1;
 	public static final double RETREAT_SPEED = 1.2;
 
-	public static final int DWELL_TICKS = 30;
-	public static final int REEVAL_INTERVAL_TICKS = 15;
+	public static final int DWELL_TICKS = 60;
+	public static final int REEVAL_INTERVAL_TICKS = 40;
 	public static final int REPATH_INTERVAL_TICKS = 10;
 	public static final int SHIELD_HOLD_TICKS = 20;
 	public static final int SHIELD_COOLDOWN_TICKS = 40;
 	public static final int RETREAT_COOLDOWN_TICKS = 60;
-	public static final int PEEK_HIDE_TICKS = 25;
-	public static final int PEEK_EXPOSE_TICKS = 20;
+	public static final int PEEK_HIDE_TICKS = 15;
+	public static final int PEEK_EXPOSE_TICKS = 45;
 
 	private static final float LOOK_TURN_SPEED = 30.0F;
 	private static final double COVER_ARRIVAL_SQR = 2.25;
@@ -125,15 +127,17 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 				yield score;
 			}
 			case FLANK -> {
-				if (situation.distance() < FLANK_MIN_DISTANCE || situation.distance() > FLANK_MAX_DISTANCE) {
-					yield 0.20;
+				if (situation.distance() < FLANK_MIN_DISTANCE
+					|| situation.distance() > FLANK_MAX_DISTANCE
+					|| situation.allyCount() < 1) {
+					yield 0.10;
 				}
-				double score = 0.50;
-				if (situation.allyCount() > 0) {
-					score += 0.20;
+				double score = 0.25;
+				if (situation.allyCount() >= 2) {
+					score += 0.10;
 				}
 				if (situation.mobHealthShare() > LOW_HEALTH_THRESHOLD) {
-					score += 0.10;
+					score += 0.05;
 				}
 				yield score;
 			}
@@ -306,7 +310,7 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 		TacticId best = null;
 		double bestScore = MIN_ACTIVATION_SCORE;
 		for (TacticId candidate : TacticId.values()) {
-			if (!this.isEligible(candidate, situation)) {
+			if (!this.isEligible(candidate, situation, currentTarget)) {
 				continue;
 			}
 			double score = scores.getOrDefault(candidate, 0.0);
@@ -318,7 +322,7 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 		return best;
 	}
 
-	private boolean isEligible(final TacticId tactic, final CombatSituation situation) {
+	private boolean isEligible(final TacticId tactic, final CombatSituation situation, final LivingEntity currentTarget) {
 		if (this.isTacticCoolingDown(tactic)) {
 			return false;
 		}
@@ -328,14 +332,50 @@ public class TacticalCombatGoal<T extends PathfinderMob> extends Goal {
 				&& situation.hasShield()
 				&& this.findShieldHand() != null
 				&& situation.distance() <= SHIELD_ENGAGE_RANGE;
-			case JIGGLE_PEEK -> situation.hasCover();
+			case JIGGLE_PEEK -> situation.hasCover() && situation.distance() > MELEE_STRIKE_REACH;
 			case FLANK -> !situation.ranged()
 				&& !(this.mob instanceof Guardian)
+				&& situation.allyCount() >= 1
 				&& situation.distance() > MELEE_STRIKE_REACH
 				&& situation.distance() <= FLANK_MAX_DISTANCE
-				&& (!holdingFightStance || situation.distance() > 4.0);
+				&& (!holdingFightStance || situation.distance() > 4.0)
+				&& this.hasStraightChargingMeleeAlly(currentTarget);
 			case RETREAT_AND_RALLY -> !holdingFightStance && situation.mobHealthShare() <= LOW_HEALTH_THRESHOLD;
 		};
+	}
+
+	private boolean hasStraightChargingMeleeAlly(final LivingEntity currentTarget) {
+		double radius = CombatSituation.ALLY_RADIUS;
+		double radiusSqr = radius * radius;
+		List<Monster> allies = this.mob.level().getEntitiesOfClass(
+			Monster.class,
+			this.mob.getBoundingBox().inflate(radius),
+			other -> other != this.mob
+				&& other.isAlive()
+				&& other.getTarget() == currentTarget
+				&& this.mob.distanceToSqr(other) <= radiusSqr
+		);
+		for (Monster ally : allies) {
+			if (isStraightChargingMeleeAlly(ally)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isStraightChargingMeleeAlly(final Monster ally) {
+		if (ReactiveState.get(ally).getRole() == CombatRole.RANGED
+			|| ally instanceof RangedAttackMob
+			|| ally instanceof Guardian) {
+			return false;
+		}
+		for (WrappedGoal wrapped : ally.getGoalSelector().getAvailableGoals()) {
+			if (wrapped.getGoal() instanceof TacticalCombatGoal<?> tacticalGoal
+				&& (tacticalGoal.getActiveTactic() != null || tacticalGoal.pendingTactic != null)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private boolean hasShieldUseGoal() {

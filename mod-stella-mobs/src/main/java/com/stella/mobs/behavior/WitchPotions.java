@@ -31,7 +31,6 @@ public final class WitchPotions {
 
 	public static final List<Carried> CARRIED = List.of(
 		new Carried("invisibility", false, 0, MobEffects.INVISIBILITY, 400),
-		new Carried("healing", false, 0, MobEffects.INSTANT_HEALTH, 1),
 		new Carried("harming", true, 0, MobEffects.INSTANT_DAMAGE, 1),
 		new Carried("poison", true, 0, MobEffects.POISON, 900),
 		new Carried("slowness", true, 0, MobEffects.SLOWNESS, 1800),
