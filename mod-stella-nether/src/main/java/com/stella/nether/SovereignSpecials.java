@@ -128,6 +128,11 @@ public final class SovereignSpecials {
 	public static final int STUN_TICKS = 60;
 	/** A stun is Slowness this strong, which all but roots a player, with fatigue and weakness. */
 	public static final int STUN_SLOWNESS = 6;
+	/** Bonus AoE/nova damage multiplier against hostile or summoned mobs targeting the Sovereign. */
+	public static final float ANTI_SUMMON_DAMAGE_MULTIPLIER = 2.5F;
+	/** Bonus AoE/nova knockback multiplier against hostile or summoned mobs targeting the Sovereign. */
+	public static final double ANTI_SUMMON_KNOCKBACK_MULTIPLIER = 1.5;
+	private static final double DIVE_ANTI_SUMMON_KNOCKBACK = 1.8;
 
 	/** One special as cast: what it did, kept for as long as the Sovereign's control lasts. */
 	public static final class Cast {
@@ -667,8 +672,16 @@ public final class SovereignSpecials {
 		AABB area = new AABB(cast.centre.x - DIVE_HALF_WIDTH, cast.centre.y - 4.0, cast.centre.z - DIVE_HALF_WIDTH,
 			cast.centre.x + DIVE_HALF_WIDTH, cast.centre.y + 4.0, cast.centre.z + DIVE_HALF_WIDTH);
 		for (LivingEntity victim : raid.getEntitiesOfClass(LivingEntity.class, area, entity -> entity != blaze && entity.isAlive() && !(entity instanceof Blaze))) {
-			victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), DIVE_DAMAGE);
+			boolean antiSummon = isTargetingSovereign(victim, blaze);
+			victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), antiSummon ? DIVE_DAMAGE * ANTI_SUMMON_DAMAGE_MULTIPLIER : DIVE_DAMAGE);
 			victim.igniteForSeconds(DIVE_BURN_SECONDS);
+			if (antiSummon) {
+				Vec3 away = new Vec3(victim.getX() - cast.centre.x, 0.0, victim.getZ() - cast.centre.z);
+				away = away.lengthSqr() < 1.0E-4 ? new Vec3(1.0, 0.0, 0.0) : away.normalize();
+				double resist = 1.0 - victim.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE);
+				victim.setDeltaMovement(away.x * DIVE_ANTI_SUMMON_KNOCKBACK * resist, 0.5 * resist, away.z * DIVE_ANTI_SUMMON_KNOCKBACK * resist);
+				victim.needsSync = true;
+			}
 			cast.hits.add(victim.getUUID());
 		}
 		// The flames over the ground are drawn, not set: the ground burns nothing.
@@ -867,14 +880,16 @@ public final class SovereignSpecials {
 			if (middle.distanceTo(centre) > VORTEX_RADIUS) {
 				continue;
 			}
+			boolean antiSummon = isTargetingSovereign(victim, blaze);
+			double kbScale = antiSummon ? ANTI_SUMMON_KNOCKBACK_MULTIPLIER : 1.0;
 			Vec3 away = new Vec3(middle.x - centre.x, 0.0, middle.z - centre.z);
 			away = away.lengthSqr() < 1.0E-4 ? new Vec3(1.0, 0.0, 0.0) : away.normalize();
 			double resist = 1.0 - victim.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE);
-			Vec3 push = new Vec3(away.x * VORTEX_BLAST_KNOCKBACK * resist, 0.8 * resist, away.z * VORTEX_BLAST_KNOCKBACK * resist);
+			Vec3 push = new Vec3(away.x * VORTEX_BLAST_KNOCKBACK * kbScale * resist, 0.8 * kbScale * resist, away.z * VORTEX_BLAST_KNOCKBACK * kbScale * resist);
 			cast.hits.add(victim.getUUID());
 			cast.pushes.put(victim.getUUID(), push);
 			victim.damageCooldownTime = 0;
-			victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), VORTEX_BLAST_DAMAGE);
+			victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), antiSummon ? VORTEX_BLAST_DAMAGE * ANTI_SUMMON_DAMAGE_MULTIPLIER : VORTEX_BLAST_DAMAGE);
 			victim.setDeltaMovement(push);
 			victim.needsSync = true;
 		}
@@ -948,14 +963,16 @@ public final class SovereignSpecials {
 			if (middle.distanceTo(at) > NOVA_BURST_RADIUS) {
 				continue;
 			}
+			boolean antiSummon = isTargetingSovereign(victim, blaze);
 			if (cast.hits.add(victim.getUUID()) || !hurtOnce) {
 				victim.damageCooldownTime = 0;
-				victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), NOVA_DAMAGE);
+				victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), antiSummon ? NOVA_DAMAGE * ANTI_SUMMON_DAMAGE_MULTIPLIER : NOVA_DAMAGE);
 			}
+			double kbScale = antiSummon ? ANTI_SUMMON_KNOCKBACK_MULTIPLIER : 1.0;
 			Vec3 away = new Vec3(middle.x - at.x, 0.0, middle.z - at.z);
 			away = away.lengthSqr() < 1.0E-4 ? new Vec3(1.0, 0.0, 0.0) : away.normalize();
 			double resist = 1.0 - victim.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE);
-			Vec3 push = new Vec3(away.x * NOVA_KNOCKBACK * resist, 0.4 * resist, away.z * NOVA_KNOCKBACK * resist);
+			Vec3 push = new Vec3(away.x * NOVA_KNOCKBACK * kbScale * resist, 0.4 * kbScale * resist, away.z * NOVA_KNOCKBACK * kbScale * resist);
 			victim.setDeltaMovement(push);
 			victim.needsSync = true;
 			cast.pushes.put(victim.getUUID(), push);
@@ -988,11 +1005,13 @@ public final class SovereignSpecials {
 				continue;
 			}
 			cast.hits.add(victim.getUUID());
-			victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), WAVE_DAMAGE);
+			boolean antiSummon = isTargetingSovereign(victim, blaze);
+			double kbScale = antiSummon ? ANTI_SUMMON_KNOCKBACK_MULTIPLIER : 1.0;
+			victim.hurtServer(raid, raid.damageSources().mobAttack(blaze), antiSummon ? WAVE_DAMAGE * ANTI_SUMMON_DAMAGE_MULTIPLIER : WAVE_DAMAGE);
 			Vec3 away = new Vec3(victim.getX() - from.x, 0.0, victim.getZ() - from.z);
 			away = away.lengthSqr() < 1.0E-4 ? new Vec3(1.0, 0.0, 0.0) : away.normalize();
 			double resist = 1.0 - victim.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE);
-			victim.setDeltaMovement(away.x * WAVE_KNOCKBACK * resist, 0.5 * resist, away.z * WAVE_KNOCKBACK * resist);
+			victim.setDeltaMovement(away.x * WAVE_KNOCKBACK * kbScale * resist, 0.5 * kbScale * resist, away.z * WAVE_KNOCKBACK * kbScale * resist);
 			// A player's own client moves it, so the push is sent to it.
 			victim.needsSync = true;
 			stun(victim);
@@ -1011,6 +1030,10 @@ public final class SovereignSpecials {
 		double dx = a.x - b.x;
 		double dz = a.z - b.z;
 		return Math.sqrt(dx * dx + dz * dz);
+	}
+
+	private static boolean isTargetingSovereign(final LivingEntity victim, final Blaze blaze) {
+		return victim instanceof net.minecraft.world.entity.Mob mob && mob.getTarget() == blaze;
 	}
 
 	/** All but rooted for three seconds: Slowness, Mining Fatigue and Weakness. */

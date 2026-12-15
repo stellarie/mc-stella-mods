@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -41,7 +42,16 @@ import org.jspecify.annotations.Nullable;
  */
 public final class BlazeSovereign {
 	/** The health at threat level 0; the level multiplies it. */
-	public static final double BASE_HEALTH = 300.0;
+	public static final double BASE_HEALTH = 450.0;
+	/** Sovereign base armor and armor toughness for endgame Tier-2 durability. */
+	public static final double BASE_ARMOR = 12.0;
+	public static final double BASE_ARMOR_TOUGHNESS = 6.0;
+	/** Maximum share of Max HP a single damage instance may deal to the Sovereign. */
+	public static final double PER_HIT_CAP_SHARE = 0.035;
+	/** Maximum share of Max HP the Sovereign may take within a 1-second rolling window. */
+	public static final double BURST_CAP_SHARE = 0.08;
+	/** Rolling burst dampening window in server ticks (1 second). */
+	public static final int BURST_WINDOW_TICKS = 20;
 	/** The Sovereign stands this many levels above the raid mobs. */
 	public static final int LEVEL_BONUS = 10;
 	public static final double SCALE = 3.0;
@@ -88,10 +98,14 @@ public final class BlazeSovereign {
 		}
 	}
 
-	/** Per-Sovereign encounter state keyed by UUID: monotonic phase progression, emitted cues and attack ownership. */
+	private record DamageSample(long tick, float amount) {
+	}
+
+	/** Per-Sovereign encounter state keyed by UUID: monotonic phase progression, emitted cues, burst history and attack ownership. */
 	private static final class Encounter {
 		final SovereignPhase.Progression phase = new SovereignPhase.Progression();
 		final List<SovereignPhase> cues = new ArrayList<>();
+		final List<DamageSample> recentDamage = new ArrayList<>();
 		AttackOwner owner = AttackOwner.NONE;
 	}
 
@@ -157,8 +171,44 @@ public final class BlazeSovereign {
 
 	/** The divisor a hit on this entity is taken through; 1 for all but a Sovereign. */
 	public static float scaleDamageTaken(final LivingEntity entity, final float amount) {
+		return scaleDamageTaken(entity, null, amount);
+	}
+
+	/** Scales a hit through the Sovereign's divisor, per-hit cap (3.5% Max HP), and rolling 1-second burst ceiling (8% Max HP/s). */
+	public static float scaleDamageTaken(final LivingEntity entity, final @Nullable DamageSource source, final float amount) {
+		if (amount <= 0.0F) {
+			return amount;
+		}
 		Double divisor = entity.getAttached(DIVISOR);
-		return divisor == null || divisor <= 1.0 ? amount : (float) (amount / divisor);
+		float scaled = divisor == null || divisor <= 1.0 ? amount : (float) (amount / divisor);
+		if (!isSovereign(entity)) {
+			return scaled;
+		}
+		if (source != null && source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			return scaled;
+		}
+		float maxHp = entity.getMaxHealth();
+		if (maxHp <= 0.0F) {
+			return scaled;
+		}
+		float perHitCap = (float) (maxHp * PER_HIT_CAP_SHARE);
+		float capped = Math.min(scaled, perHitCap);
+		float burstCap = (float) (maxHp * BURST_CAP_SHARE);
+		long now = entity.level() instanceof ServerLevel sl ? sl.getServer().getTickCount() : entity.tickCount;
+		Encounter enc = encounter((Blaze) entity);
+		synchronized (enc.recentDamage) {
+			enc.recentDamage.removeIf(sample -> now < sample.tick() || now - sample.tick() >= BURST_WINDOW_TICKS);
+			float recentTotal = 0.0F;
+			for (DamageSample sample : enc.recentDamage) {
+				recentTotal += sample.amount();
+			}
+			float remainingBudget = Math.max(0.0F, burstCap - recentTotal);
+			capped = Math.min(capped, remainingBudget);
+			if (capped > 0.0F) {
+				enc.recentDamage.add(new DamageSample(now, capped));
+			}
+		}
+		return capped;
 	}
 
 	/** A mode's run's living Sovereign, if one stands loaded. */
@@ -438,6 +488,12 @@ public final class BlazeSovereign {
 		double total = BASE_HEALTH * SpawnScaling.healthMultiplier(threat);
 		double attribute = Math.min(total, healthCap());
 		blaze.getAttribute(Attributes.MAX_HEALTH).setBaseValue(attribute);
+		if (blaze.getAttribute(Attributes.ARMOR) != null) {
+			blaze.getAttribute(Attributes.ARMOR).setBaseValue(BASE_ARMOR);
+		}
+		if (blaze.getAttribute(Attributes.ARMOR_TOUGHNESS) != null) {
+			blaze.getAttribute(Attributes.ARMOR_TOUGHNESS).setBaseValue(BASE_ARMOR_TOUGHNESS);
+		}
 		blaze.setAttached(DIVISOR, total / attribute);
 		blaze.setHealth((float) attribute);
 		blaze.getAttribute(Attributes.SCALE).setBaseValue(SCALE);
