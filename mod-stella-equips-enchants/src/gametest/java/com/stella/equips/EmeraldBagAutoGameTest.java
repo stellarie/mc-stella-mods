@@ -54,10 +54,40 @@ public final class EmeraldBagAutoGameTest {
 		bag.set(EmeraldBag.EMERALDS, 64);
 		player.setItemInHand(InteractionHand.MAIN_HAND, bag);
 		int moved = EmeraldBag.handle(player, new EmeraldBag.Request(false, false, 16));
+		int swept = EmeraldBag.sweep(player);
 		int stored = EmeraldBag.stored(player.getMainHandItem());
 		int loose = EmeraldBag.loose(player.getInventory());
-		StellaEquips.LOGGER.info("[BEHAVIOR] test=bagAutoWithdraw RESULT moved={} stored={} loose={}", moved, stored, loose);
-		helper.assertTrue(moved == 16 && stored == 48 && loose == 16, "a withdraw left " + stored + " in the bag and " + loose + " loose");
+		StellaEquips.LOGGER.info("[BEHAVIOR] test=bagAutoWithdraw RESULT moved={} swept={} stored={} loose={}", moved, swept, stored, loose);
+		helper.assertTrue(moved == 16 && swept == 0 && stored == 48 && loose == 16, "a withdraw left " + stored + " in the bag and " + loose + " loose");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void chestMoveGoesToBag(final GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		player.getInventory().setItem(5, new ItemStack(EmeraldBag.ITEM));
+		player.getInventory().setItem(10, new ItemStack(Items.EMERALD, 14));
+		int swept = EmeraldBag.sweep(player);
+		int stored = EmeraldBag.stored(player.getInventory().getItem(5));
+		int loose = EmeraldBag.loose(player.getInventory());
+		StellaEquips.LOGGER.info("[BEHAVIOR] test=bagAutoChestMove RESULT swept={} stored={} loose={}", swept, stored, loose);
+		helper.assertTrue(swept == 14 && stored == 14 && loose == 0, "chest move swept " + swept + ", stored " + stored + ", loose " + loose);
+		helper.succeed();
+	}
+
+	@GameTest
+	public void chestMoveRespectsWithdrawn(final GameTestHelper helper) {
+		ServerPlayer player = player(helper);
+		ItemStack bag = new ItemStack(EmeraldBag.ITEM);
+		bag.set(EmeraldBag.EMERALDS, 50);
+		player.setItemInHand(InteractionHand.MAIN_HAND, bag);
+		EmeraldBag.handle(player, new EmeraldBag.Request(false, false, 16));
+		player.getInventory().setItem(10, new ItemStack(Items.EMERALD, 9));
+		int swept = EmeraldBag.sweep(player);
+		int stored = EmeraldBag.stored(player.getMainHandItem());
+		int loose = EmeraldBag.loose(player.getInventory());
+		StellaEquips.LOGGER.info("[BEHAVIOR] test=bagAutoChestWithdrawn RESULT swept={} stored={} loose={}", swept, stored, loose);
+		helper.assertTrue(swept == 9 && stored == 43 && loose == 16, "chest move with withdrawn swept " + swept + ", stored " + stored + ", loose " + loose);
 		helper.succeed();
 	}
 
