@@ -2,10 +2,14 @@ package com.stella.spells;
 
 import java.util.EnumSet;
 import java.util.List;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -26,6 +30,7 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
@@ -53,9 +58,43 @@ public final class SummonedWolf extends Wolf {
 	private static final double FOLLOW_SPEED = 1.2;
 	private static final double SIDE_STEP_SCALE = 0.5;
 	private static final double BACK_STEP_SCALE = 0.25;
+	public static final double LIFESTEAL_FRACTION = 0.12;
+	public static final float OUT_OF_COMBAT_REGEN_FRACTION = 0.03F;
+	public static final int OUT_OF_COMBAT_TICKS = 100;
+	public static final int STARFANG_INTERVAL = 4;
+	public static final int POUNCE_COOLDOWN_TICKS = 160;
+	public static final double POUNCE_MIN_RANGE_SQ = 25.0;
+	public static final int HOWL_COOLDOWN_TICKS = 400;
+	public static final float HOWL_HEAL_FRACTION = 0.10F;
+	public static final double ALPHA_CRIT_CHANCE = 0.10;
+	public static final float ALPHA_CRIT_MULTIPLIER = 1.5F;
+
+	private int biteCount;
+	private int lastCombatTick = -OUT_OF_COMBAT_TICKS;
+	private int nextPounceTick;
+	private int nextHowlTick = HOWL_COOLDOWN_TICKS;
+	private int packSize = 1;
+	private boolean alpha;
 
 	public SummonedWolf(final EntityType<? extends Wolf> type, final Level level) {
 		super(type, level);
+	}
+
+	void applyCyanCollar() {
+		this.applyImplicitComponent(DataComponents.WOLF_COLLAR, DyeColor.CYAN);
+	}
+
+	void setPackState(final int size, final boolean isAlpha) {
+		this.packSize = Math.max(1, size);
+		this.alpha = isAlpha;
+	}
+
+	public boolean isAlpha() {
+		return this.alpha;
+	}
+
+	public int packSize() {
+		return this.packSize;
 	}
 
 	/** True for the four farm animals a summoned wolf never attacks. */
@@ -145,6 +184,60 @@ public final class SummonedWolf extends Wolf {
 	}
 
 	@Override
+	public boolean hurtServer(final ServerLevel level, final DamageSource source, final float amount) {
+		boolean hurt = super.hurtServer(level, source, amount);
+		if (hurt) {
+			this.lastCombatTick = this.tickCount;
+		}
+		return hurt;
+	}
+
+	@Override
+	public boolean doHurtTarget(final ServerLevel level, final Entity target) {
+		boolean hit = super.doHurtTarget(level, target);
+		if (!hit) {
+			return false;
+		}
+		this.lastCombatTick = this.tickCount;
+		double baseDamage = this.getAttributeValue(Attributes.ATTACK_DAMAGE);
+		double totalDealt = baseDamage;
+		ServerPlayer master = this.getOwner() instanceof ServerPlayer player ? player : null;
+		double packScale = SummonWolf.packDamageMultiplier(this.packSize);
+
+		// Pack Alpha crit (+10% chance for 1.5x damage -> +0.5x bonus hit).
+		if (this.packSize >= SummonWolf.PACK_ALPHA_THRESHOLD && target instanceof LivingEntity living && living.isAlive()
+			&& this.getRandom().nextDouble() < ALPHA_CRIT_CHANCE) {
+			float critBonus = (float) (baseDamage * (ALPHA_CRIT_MULTIPLIER - 1.0F));
+			if (critBonus > 0.0F) {
+				living.hurtServer(level, level.damageSources().mobAttack(this), critBonus);
+				totalDealt += critBonus;
+			}
+		}
+
+		// Starfang: every 4th bite deals bonus DEX-scaled damage + Bleed + cyan flare.
+		if (++this.biteCount % STARFANG_INTERVAL == 0 && target instanceof LivingEntity living && living.isAlive()) {
+			double dex = master != null ? Math.max(0.0, UnbrokenVow.rpgStat(master, "dex")) : 0.0;
+			float starfangBonus = (float) ((2.0 + 0.15 * dex) * packScale);
+			if (starfangBonus > 0.0F) {
+				living.hurtServer(level, level.damageSources().mobAttack(this), starfangBonus);
+				totalDealt += starfangBonus;
+			}
+			SpellStatusApi.bleed(living, 80, 2, this);
+			Vec3 pos = living.position().add(0.0, living.getBbHeight() * 0.5, 0.0);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_FLARE, "starfang", pos, pos, 1.4F, 0x83DFEA, 12, this.getId() ^ this.tickCount
+			);
+		}
+
+		// Sustain: 12% lifesteal on damage dealt.
+		float heal = (float) (totalDealt * LIFESTEAL_FRACTION);
+		if (heal > 0.0F && this.isAlive()) {
+			this.heal(heal);
+		}
+		return true;
+	}
+
+	@Override
 	public void tick() {
 		super.tick();
 		if (!(this.level() instanceof ServerLevel level) || !this.isAlive()) {
@@ -155,6 +248,48 @@ public final class SummonedWolf extends Wolf {
 		}
 		if (this.getControllingPassenger() != null && this.tickCount % RIDDEN_BITE_INTERVAL_TICKS == 0) {
 			biteAhead(level, this.getControllingPassenger());
+		}
+		// Out-of-combat regen: 3% max HP/sec after 5s out of combat.
+		if (this.tickCount % 20 == 0 && this.tickCount - this.lastCombatTick >= OUT_OF_COMBAT_TICKS
+			&& this.getHealth() < this.getMaxHealth()) {
+			this.heal(this.getMaxHealth() * OUT_OF_COMBAT_REGEN_FRACTION);
+		}
+		// Celestial Pounce: every 8s (160t), leap toward target > 5 blocks away with cyan END_ROD trail.
+		if (this.tickCount >= this.nextPounceTick && !this.isVehicle()) {
+			LivingEntity target = this.getTarget();
+			if (target != null && target.isAlive() && this.distanceToSqr(target) > POUNCE_MIN_RANGE_SQ) {
+				Vec3 dir = target.position().subtract(this.position());
+				Vec3 flat = new Vec3(dir.x, 0.0, dir.z);
+				if (flat.lengthSqr() > 1.0E-4) {
+					flat = flat.normalize();
+					this.setDeltaMovement(flat.x * 1.15, 0.42, flat.z * 1.15);
+					this.needsSync = true;
+					this.nextPounceTick = this.tickCount + POUNCE_COOLDOWN_TICKS;
+					level.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + 0.5, this.getZ(), 10, 0.3, 0.2, 0.3, 0.04);
+				}
+			}
+		}
+		// Pack Alpha Coordinated Howl every 20s (400t) when >= 4 active wolves.
+		if (this.alpha && this.packSize >= SummonWolf.PACK_ALPHA_THRESHOLD && this.tickCount >= this.nextHowlTick) {
+			this.nextHowlTick = this.tickCount + HOWL_COOLDOWN_TICKS;
+			if (this.getOwnerReference() != null) {
+				List<SummonedWolf> pack = SummonWolf.findAll(level.getServer(), this.getOwnerReference().getUUID());
+				for (SummonedWolf member : pack) {
+					member.heal(member.getMaxHealth() * HOWL_HEAL_FRACTION);
+				}
+				Vec3 pos = this.position().add(0.0, 0.6, 0.0);
+				level.playSound(null, pos.x, pos.y, pos.z, SoundEvents.AMETHYST_BLOCK_CHIME, this.getSoundSource(), 1.2F, 1.1F);
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_SHOCKWAVE, "coordinated_howl", pos, pos, 6.0F, 0xD6AE61, 16, this.getId() ^ this.tickCount
+				);
+			}
+		}
+		// Subtle astral shimmer + Alpha golden halo.
+		if (this.tickCount % 15 == 0) {
+			level.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + 0.5, this.getZ(), 1, 0.25, 0.2, 0.25, 0.01);
+		}
+		if (this.alpha && this.tickCount % 10 == 0) {
+			level.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + this.getBbHeight() + 0.35, this.getZ(), 2, 0.18, 0.04, 0.18, 0.005);
 		}
 	}
 
