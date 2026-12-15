@@ -2,7 +2,10 @@ package com.stella.equips.bag;
 
 import com.mojang.serialization.Codec;
 import com.stella.equips.StellaEquips;
+import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.Registry;
@@ -15,6 +18,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -49,6 +53,8 @@ public final class EmeraldBag {
 	);
 	public static final String RPG_BAG_SHARE = "mod-stella-rpg:bag-view";
 	private static final ThreadLocal<Boolean> SUPPRESS = new ThreadLocal<>();
+	/** Loose emeralds explicitly withdrawn from a bag per player; exempt from auto-sweep. */
+	private static final Map<ServerPlayer, Integer> WITHDRAWN = new WeakHashMap<>();
 	public static final Item ITEM = Registry.register(
 		BuiltInRegistries.ITEM, ID,
 		new BagItem(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ID)).stacksTo(1).component(EMERALDS, 0))
@@ -64,6 +70,13 @@ public final class EmeraldBag {
 		ServerPlayNetworking.registerGlobalReceiver(Request.TYPE, (payload, context) -> handle(context.player(), payload));
 		PayloadTypeRegistry.serverboundPlay().register(AutoRequest.TYPE, AutoRequest.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(AutoRequest.TYPE, (payload, context) -> setAuto(context.player(), payload));
+		ServerTickEvents.END_SERVER_TICK.register(EmeraldBag::tick);
+	}
+
+	private static void tick(final MinecraftServer server) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			sweep(player);
+		}
 	}
 
 	public static void setClientOpener(final Consumer<InteractionHand> opener) {
@@ -96,12 +109,50 @@ public final class EmeraldBag {
 		if (!(player instanceof ServerPlayer) || !stack.is(Items.EMERALD) || stack.isEmpty() || SUPPRESS.get() != null) {
 			return false;
 		}
+		if (depositToAutoBag(player, stack.getCount())) {
+			stack.setCount(0);
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Sweeps loose emeralds that entered the player's inventory (e.g. from chests, crafting, or trading)
+	 * into the first auto-enabled bag, while preserving emeralds explicitly withdrawn from a bag.
+	 */
+	public static int sweep(final ServerPlayer player) {
+		if (SUPPRESS.get() != null) {
+			return 0;
+		}
+		Inventory inventory = player.getInventory();
+		int loose = loose(inventory);
+		int exempt = WITHDRAWN.getOrDefault(player, 0);
+		if (loose <= exempt) {
+			if (loose < exempt) {
+				if (loose == 0) {
+					WITHDRAWN.remove(player);
+				} else {
+					WITHDRAWN.put(player, loose);
+				}
+			}
+			return 0;
+		}
+		int excess = loose - exempt;
+		if (!depositToAutoBag(player, excess)) {
+			return 0;
+		}
+		removeLoose(inventory, excess);
+		inventory.setChanged();
+		player.containerMenu.broadcastChanges();
+		return excess;
+	}
+
+	private static boolean depositToAutoBag(final Player player, final int amount) {
 		Inventory inventory = player.getInventory();
 		for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
 			ItemStack bag = inventory.getItem(slot);
 			if (isAuto(bag)) {
-				bag.set(EMERALDS, stored(bag) + stack.getCount());
-				stack.setCount(0);
+				bag.set(EMERALDS, stored(bag) + amount);
 				inventory.setChanged();
 				return true;
 			}
@@ -111,9 +162,8 @@ public final class EmeraldBag {
 			ItemStack bag = rpgBag.getItem(slot);
 			if (isAuto(bag)) {
 				ItemStack filled = bag.copy();
-				filled.set(EMERALDS, stored(bag) + stack.getCount());
+				filled.set(EMERALDS, stored(bag) + amount);
 				rpgBag.setItem(slot, filled);
-				stack.setCount(0);
 				return true;
 			}
 		}
@@ -156,10 +206,21 @@ public final class EmeraldBag {
 			moved = Math.min(wanted, loose(inventory));
 			removeLoose(inventory, moved);
 			bag.set(EMERALDS, stored(bag) + moved);
+			int remainingExempt = Math.max(0, WITHDRAWN.getOrDefault(player, 0) - moved);
+			if (remainingExempt == 0) {
+				WITHDRAWN.remove(player);
+			} else {
+				WITHDRAWN.put(player, remainingExempt);
+			}
 		} else {
 			moved = Math.min(wanted, stored(bag));
 			bag.set(EMERALDS, stored(bag) - moved);
+			int beforeLoose = loose(inventory);
 			give(player, moved);
+			int addedToInventory = Math.max(0, loose(inventory) - beforeLoose);
+			if (addedToInventory > 0) {
+				WITHDRAWN.put(player, WITHDRAWN.getOrDefault(player, 0) + addedToInventory);
+			}
 		}
 		inventory.setChanged();
 		return moved;
