@@ -131,7 +131,7 @@ public final class FoodBehavior {
 			0.35,
 			0.03
 		);
-		player.sendSystemMessage(Component.literal("✦ Chef's Inspiration!").withStyle(ChatFormatting.GOLD), true);
+		player.sendSystemMessage(Component.literal("[*] Chef's Inspiration!").withStyle(ChatFormatting.GOLD), true);
 	}
 
 	public static float exhaustionScale(final LivingEntity entity) {
