@@ -25,6 +25,7 @@ public final class StellaTower implements ModInitializer {
 		TowerFloors.register();
 		TowerShrines.register();
 		TowerMobs.register();
+		TowerElementalSkills.register();
 		TowerSlimes.register();
 		TowerElites.register();
 		TowerBuffs.register();
