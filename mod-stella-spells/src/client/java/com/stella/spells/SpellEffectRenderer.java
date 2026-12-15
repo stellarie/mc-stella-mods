@@ -123,6 +123,15 @@ final class SpellEffectRenderer {
 		float v0 = ageSeconds * 3.5F * scrollDir;
 		float v1 = v0 + (float) Math.max(1.0, length * 0.5);
 
+		if ("prismatic_ray".equals(effect.spellId)) {
+			renderPrismaticBeam(
+				poseStack, collector, camera, effect,
+				start, delta, length, perpA, perpB,
+				w, alphaScale, progress, ageSeconds, v0, v1
+			);
+			return;
+		}
+
 		// Layer 1: camera-facing core
 		submitRibbon(poseStack, collector, TEX_BEAM_CORE, start, end, camSide, 0.045F * w, CORE_IVORY, 0.95F * alphaScale, v0, v1);
 		// Layer 2: crossed body ribbons
@@ -132,6 +141,211 @@ final class SpellEffectRenderer {
 		submitRibbon(poseStack, collector, TEX_BEAM_HALO, start, end, camSide, 0.32F * w, effect.color, 0.42F * alphaScale, v0, v1);
 		// End-point star flare
 		renderFlare(poseStack, collector, camera, effect.end, 0.24F * w, effect.color, progress);
+	}
+
+	private static void renderPrismaticBeam(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final Vec3 start,
+		final Vec3 delta,
+		final double length,
+		final Vec3 perpA,
+		final Vec3 perpB,
+		final float width,
+		final float alphaScale,
+		final float progress,
+		final float ageSeconds,
+		final float v0,
+		final float v1
+	) {
+		int lengthSegments = Mth.clamp((int) Math.ceil(length * 1.5), 4, 24);
+		float coreRadius = 0.085F * width;
+		float shellRadius = 0.22F * width;
+		int coreAlpha = Mth.clamp((int) (0.95F * alphaScale * 255.0F), 0, 255);
+		int shellAlpha = Mth.clamp((int) (0.62F * alphaScale * 255.0F), 0, 255);
+
+		// Inner bright white-cyan 6-sided core tube
+		if (coreAlpha > 0 && coreRadius > 0.001F) {
+			float coreTwist = -ageSeconds * 3.0F;
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+				(pose, consumer) -> emitCylinderTube(
+					pose, consumer, start, delta, perpA, perpB,
+					6, lengthSegments, coreRadius, coreTwist,
+					coreAlpha, ageSeconds, v0, v1, false
+				)
+			);
+		}
+
+		// Outer translucent 8-sided rainbow-cycling prism shell
+		if (shellAlpha > 0 && shellRadius > 0.001F) {
+			float shellTwist = ageSeconds * 2.2F;
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_BODY),
+				(pose, consumer) -> emitCylinderTube(
+					pose, consumer, start, delta, perpA, perpB,
+					8, lengthSegments, shellRadius, shellTwist,
+					shellAlpha, ageSeconds, v0, v1, true
+				)
+			);
+		}
+
+		// End-point star flare with live rainbow hue
+		int flareColor = hsvToRgb(1.25F - ageSeconds * 1.4F, 0.75F, 1.0F);
+		renderFlare(poseStack, collector, camera, effect.end, 0.28F * width, flareColor, progress);
+	}
+
+	private static void emitCylinderTube(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final Vec3 start,
+		final Vec3 delta,
+		final Vec3 perpA,
+		final Vec3 perpB,
+		final int sides,
+		final int lengthSegments,
+		final float radius,
+		final float angleOffset,
+		final int alpha,
+		final float ageSeconds,
+		final float v0,
+		final float v1,
+		final boolean rainbow
+	) {
+		double stepAngle = (Math.PI * 2.0) / sides;
+		float[] nx = new float[sides + 1];
+		float[] ny = new float[sides + 1];
+		float[] nz = new float[sides + 1];
+		for (int i = 0; i <= sides; i++) {
+			double angle = angleOffset + i * stepAngle;
+			double cos = Math.cos(angle);
+			double sin = Math.sin(angle);
+			nx[i] = (float) (perpA.x * cos + perpB.x * sin);
+			ny[i] = (float) (perpA.y * cos + perpB.y * sin);
+			nz[i] = (float) (perpA.z * cos + perpB.z * sin);
+		}
+
+		for (int s = 0; s < lengthSegments; s++) {
+			float t0 = (float) s / lengthSegments;
+			float t1 = (float) (s + 1) / lengthSegments;
+			float segV0 = Mth.lerp(t0, v0, v1);
+			float segV1 = Mth.lerp(t1, v0, v1);
+
+			float cx0 = (float) (start.x + delta.x * t0);
+			float cy0 = (float) (start.y + delta.y * t0);
+			float cz0 = (float) (start.z + delta.z * t0);
+			float cx1 = (float) (start.x + delta.x * t1);
+			float cy1 = (float) (start.y + delta.y * t1);
+			float cz1 = (float) (start.z + delta.z * t1);
+
+			for (int i = 0; i < sides; i++) {
+				float u0 = (float) i / sides;
+				float u1 = (float) (i + 1) / sides;
+
+				int rgb00;
+				int rgb10;
+				int rgb11;
+				int rgb01;
+				if (rainbow) {
+					float sideHue0 = u0 * 0.25F;
+					float sideHue1 = u1 * 0.25F;
+					rgb00 = hsvToRgb(t0 * 1.25F - ageSeconds * 1.4F + sideHue0, 0.85F, 1.0F);
+					rgb10 = hsvToRgb(t1 * 1.25F - ageSeconds * 1.4F + sideHue0, 0.85F, 1.0F);
+					rgb11 = hsvToRgb(t1 * 1.25F - ageSeconds * 1.4F + sideHue1, 0.85F, 1.0F);
+					rgb01 = hsvToRgb(t0 * 1.25F - ageSeconds * 1.4F + sideHue1, 0.85F, 1.0F);
+				} else {
+					// Bright white-cyan core with subtle shimmer along length
+					float pulse0 = 0.5F + 0.5F * Mth.sin(t0 * 8.0F - ageSeconds * 7.0F);
+					float pulse1 = 0.5F + 0.5F * Mth.sin(t1 * 8.0F - ageSeconds * 7.0F);
+					int r0 = Mth.clamp((int) Mth.lerp(pulse0, 210.0F, 255.0F), 0, 255);
+					int r1 = Mth.clamp((int) Mth.lerp(pulse1, 210.0F, 255.0F), 0, 255);
+					rgb00 = (r0 << 16) | 0xFFFF;
+					rgb01 = rgb00;
+					rgb10 = (r1 << 16) | 0xFFFF;
+					rgb11 = rgb10;
+				}
+
+				float x00 = cx0 + nx[i] * radius;
+				float y00 = cy0 + ny[i] * radius;
+				float z00 = cz0 + nz[i] * radius;
+
+				float x10 = cx1 + nx[i] * radius;
+				float y10 = cy1 + ny[i] * radius;
+				float z10 = cz1 + nz[i] * radius;
+
+				float x11 = cx1 + nx[i + 1] * radius;
+				float y11 = cy1 + ny[i + 1] * radius;
+				float z11 = cz1 + nz[i + 1] * radius;
+
+				float x01 = cx0 + nx[i + 1] * radius;
+				float y01 = cy0 + ny[i + 1] * radius;
+				float z01 = cz0 + nz[i + 1] * radius;
+
+				// Outer face
+				consumer.addVertex(pose, x00, y00, z00)
+					.setColor((rgb00 >> 16) & 0xFF, (rgb00 >> 8) & 0xFF, rgb00 & 0xFF, alpha)
+					.setUv(u0, segV0).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, nx[i], ny[i], nz[i]);
+				consumer.addVertex(pose, x10, y10, z10)
+					.setColor((rgb10 >> 16) & 0xFF, (rgb10 >> 8) & 0xFF, rgb10 & 0xFF, alpha)
+					.setUv(u0, segV1).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, nx[i], ny[i], nz[i]);
+				consumer.addVertex(pose, x11, y11, z11)
+					.setColor((rgb11 >> 16) & 0xFF, (rgb11 >> 8) & 0xFF, rgb11 & 0xFF, alpha)
+					.setUv(u1, segV1).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, nx[i + 1], ny[i + 1], nz[i + 1]);
+				consumer.addVertex(pose, x01, y01, z01)
+					.setColor((rgb01 >> 16) & 0xFF, (rgb01 >> 8) & 0xFF, rgb01 & 0xFF, alpha)
+					.setUv(u1, segV0).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, nx[i + 1], ny[i + 1], nz[i + 1]);
+
+				// Inner face (double-sided so the translucent tube stays volumetric from every angle)
+				consumer.addVertex(pose, x01, y01, z01)
+					.setColor((rgb01 >> 16) & 0xFF, (rgb01 >> 8) & 0xFF, rgb01 & 0xFF, alpha)
+					.setUv(u1, segV0).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, -nx[i + 1], -ny[i + 1], -nz[i + 1]);
+				consumer.addVertex(pose, x11, y11, z11)
+					.setColor((rgb11 >> 16) & 0xFF, (rgb11 >> 8) & 0xFF, rgb11 & 0xFF, alpha)
+					.setUv(u1, segV1).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, -nx[i + 1], -ny[i + 1], -nz[i + 1]);
+				consumer.addVertex(pose, x10, y10, z10)
+					.setColor((rgb10 >> 16) & 0xFF, (rgb10 >> 8) & 0xFF, rgb10 & 0xFF, alpha)
+					.setUv(u0, segV1).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, -nx[i], -ny[i], -nz[i]);
+				consumer.addVertex(pose, x00, y00, z00)
+					.setColor((rgb00 >> 16) & 0xFF, (rgb00 >> 8) & 0xFF, rgb00 & 0xFF, alpha)
+					.setUv(u0, segV0).setOverlay(OverlayTexture.NO_OVERLAY)
+					.setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, -nx[i], -ny[i], -nz[i]);
+			}
+		}
+	}
+
+	private static int hsvToRgb(final float hue, final float saturation, final float value) {
+		float h = (hue - (float) Math.floor(hue)) * 6.0F;
+		int sector = (int) h;
+		float f = h - sector;
+		float p = value * (1.0F - saturation);
+		float q = value * (1.0F - saturation * f);
+		float t = value * (1.0F - saturation * (1.0F - f));
+		float r;
+		float g;
+		float b;
+		switch (sector % 6) {
+			case 0 -> { r = value; g = t; b = p; }
+			case 1 -> { r = q; g = value; b = p; }
+			case 2 -> { r = p; g = value; b = t; }
+			case 3 -> { r = p; g = q; b = value; }
+			case 4 -> { r = t; g = p; b = value; }
+			default -> { r = value; g = p; b = q; }
+		}
+		int ri = Mth.clamp((int) (r * 255.0F), 0, 255);
+		int gi = Mth.clamp((int) (g * 255.0F), 0, 255);
+		int bi = Mth.clamp((int) (b * 255.0F), 0, 255);
+		return (ri << 16) | (gi << 8) | bi;
 	}
 
 	private static void renderChain(
