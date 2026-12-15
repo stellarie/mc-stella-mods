@@ -39,6 +39,12 @@ public final class McStellaVillages implements ModInitializer {
 		SmithHardening.register();
 		com.stella.villages.dummy.DummyService.register();
 		CivicCenter.register();
+		com.stella.villages.charter.TownCharterBlock.register();
+		com.stella.villages.charter.TownCharterItem.register();
+		com.stella.villages.charter.WaystoneBlock.register();
+		com.stella.villages.charter.CharterRegistry.register();
+		com.stella.villages.charter.TownDuke.register();
+		com.stella.villages.economy.VillageEconomy.register();
 		LOGGER.info("{} initialized", MOD_ID);
 	}
 }
