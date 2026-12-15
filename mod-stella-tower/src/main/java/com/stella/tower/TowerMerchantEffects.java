@@ -645,6 +645,12 @@ public final class TowerMerchantEffects {
 				ItemStack rune = TowerRunes.rune(element, runeFloor);
 				level.addFreshEntity(new ItemEntity(level, entity.getX(), entity.getY() + 0.5, entity.getZ(), rune));
 			}
+			if (runeFloor >= TowerChests.TIER2_BOOK_WARDEN_MIN_FLOOR) {
+				ItemStack tier2Book = TowerChests.rollTier2Book(random, TowerChests.TIER2_BOOK_BOSS_DROP_CHANCE);
+				if (!tier2Book.isEmpty()) {
+					level.addFreshEntity(new ItemEntity(level, entity.getX(), entity.getY() + 0.5, entity.getZ(), tier2Book));
+				}
+			}
 		}
 	}
 }
