@@ -836,7 +836,8 @@ public final class Tier2MartialSkills {
 		if (foe.damageCooldownTime > 0) {
 			foe.damageCooldownTime = 0;
 		}
-		float damage = RpgBridge.skillDamage(caster, School.ARCHER, flat, modifiers.powerMultiplier());
+		double factor = ArcherSkills.eagleEyeFactor(caster) * ArcherSkills.quiverDamageFactor(caster);
+		float damage = (float) (RpgBridge.skillDamage(caster, School.ARCHER, flat, modifiers.powerMultiplier()) * factor);
 		foe.hurtServer((ServerLevel) caster.level(), RpgBridge.skillSource(caster), damage);
 	}
 
