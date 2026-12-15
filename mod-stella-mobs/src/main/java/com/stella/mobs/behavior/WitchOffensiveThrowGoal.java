@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
  * clock stands. No flags, so it never contends for MOVE or LOOK.
  */
 public class WitchOffensiveThrowGoal<T extends Witch> extends Goal {
-	public static final int OFFENSE_INTERVAL_TICKS = 60;
+	public static final int OFFENSE_INTERVAL_TICKS = 160;
 	public static final double THROW_RANGE = RangedReach.RANGE;
 	private static final int ACTION_TICKS = 10;
 
