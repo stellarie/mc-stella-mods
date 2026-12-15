@@ -750,29 +750,48 @@ public final class SpellCasting {
 	private static Vec3 findRiftwalkDestination(final ServerPlayer caster, final int rangeBlocks) {
 		ServerLevel level = caster.level();
 		Vec3 start = caster.getEyePosition();
+		Vec3 look = caster.getLookAngle().normalize();
+		Vec3 maxEnd = start.add(look.scale(rangeBlocks));
 		BlockHitResult hit = level.clip(new ClipContext(
-			start, start.add(caster.getLookAngle().scale(rangeBlocks)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster
+			start, maxEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, caster
 		));
-		if (hit.getType() != HitResult.Type.BLOCK) {
-			return null;
-		}
 
-		BlockPos feet = hit.getBlockPos();
-		double floor = hit.getLocation().y;
-		if (hit.getDirection() != Direction.UP) {
-			feet = feet.relative(hit.getDirection());
-			floor = floorTop(level, feet);
-			for (int drop = 0; drop < RIFTWALK_MAX_DROP_BLOCKS && Double.isNaN(floor); drop++) {
-				feet = feet.below();
+		// 1. Prefer a clean grounded landing if aiming at a solid block with floor space.
+		if (hit.getType() == HitResult.Type.BLOCK) {
+			BlockPos feet = hit.getBlockPos();
+			double floor = hit.getLocation().y;
+			if (hit.getDirection() != Direction.UP) {
+				feet = feet.relative(hit.getDirection());
 				floor = floorTop(level, feet);
+				for (int drop = 0; drop < RIFTWALK_MAX_DROP_BLOCKS && Double.isNaN(floor); drop++) {
+					feet = feet.below();
+					floor = floorTop(level, feet);
+				}
 			}
-			if (Double.isNaN(floor)) {
-				return null;
+			if (!Double.isNaN(floor)) {
+				Vec3 candidate = new Vec3(feet.getX() + 0.5, floor, feet.getZ() + 0.5);
+				if (fits(caster, candidate)) {
+					return candidate;
+				}
 			}
 		}
 
-		Vec3 candidate = new Vec3(feet.getX() + 0.5, floor, feet.getZ() + 0.5);
-		return fits(caster, candidate) ? candidate : null;
+		// 2. Untargeted free-aim fallback (including blinking straight upwards into the air).
+		Vec3 endpoint = hit.getType() == HitResult.Type.BLOCK ? hit.getLocation() : maxEnd;
+		double maxDist = endpoint.distanceTo(start);
+		for (double dist = maxDist; dist >= 0.5; dist -= 0.5) {
+			Vec3 airSpot = start.add(look.scale(dist)).subtract(0.0, caster.getBbHeight() * 0.5, 0.0);
+			if (fitsInAir(caster, airSpot)) {
+				return airSpot;
+			}
+		}
+		return null;
+	}
+
+	private static boolean fitsInAir(final ServerPlayer caster, final Vec3 spot) {
+		ServerLevel level = caster.level();
+		AABB moved = caster.getBoundingBox().move(spot.subtract(caster.position()));
+		return level.noCollision(caster, moved) && !containsFluid(level, moved);
 	}
 
 	// Where a caster in this cell would stand: on a low block inside it, such as a slab or a carpet, or on a full-height block under it.
