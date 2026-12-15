@@ -65,8 +65,8 @@ public final class MobSpells {
 		"mending_word", "stoneguard", "phoenix_mantle", "life_bloom", "aegis_of_the_deep", "berserk",
 		"shadow_veil", "purify", "quicksilver");
 	public static final List<String> PACK_AREA_OFFENSIVE = List.of("void_well", "dragonfall", "wardens_roar",
-		"sapping_hex", "frost_nova", "earthspike", "plague_cloud", "flame_ring", "gravity", "silent_zone");
-	public static final List<String> WITCH_SIGNATURE = List.of("plague_cloud", "wither_seal", "silent_zone");
+		"sapping_hex", "frost_nova", "earthspike", "plague_cloud", "flame_ring", "gravity", "silent_zone", "negative_field");
+	public static final List<String> WITCH_SIGNATURE = List.of("plague_cloud", "wither_seal", "silent_zone", "negative_field");
 	public static final List<String> WITCH_RANDOM_POOL = List.of(
 		"spark_shot", "frostbind", "briar_snare", "ember_brand", "soul_siphon",
 		"void_well", "frost_nova", "blinding_flash", "tidal_push"
@@ -297,6 +297,7 @@ public final class MobSpells {
 			case "flame_ring" -> MoreSpells.FLAME_RING_RADIUS;
 			case "gravity" -> MoreSpells.GRAVITY_RADIUS;
 			case "silent_zone" -> MoreSpells.SILENT_ZONE_RADIUS;
+			case "negative_field" -> MoreSpells.NEGATIVE_FIELD_RADIUS;
 			default -> 0.0;
 		};
 		List<LivingEntity> foes = level.getEntitiesOfClass(LivingEntity.class, new AABB(point, point).inflate(radius),
@@ -352,6 +353,14 @@ public final class MobSpells {
 			SpellEffectPayload.sendToNearby(
 				level, SpellEffectPayload.KIND_SILENT_DOME, "silent_zone",
 				point, point, (float) radius, 0x3A3F6B, 150, level.getRandom().nextInt()
+			);
+		}
+		if ("negative_field".equals(spell) && !foes.isEmpty()) {
+			int duration = SpellNumbers.NEGATIVE_FIELD.duration().ticks() / 2;
+			SpellTimers.negativeField(level, caster.getUUID(), point, radius, false, duration);
+			SpellEffectPayload.sendToNearby(
+				level, SpellEffectPayload.KIND_NEGATIVE_FIELD, "negative_field",
+				point, point, (float) radius, 0x5CE1E6, duration, level.getRandom().nextInt()
 			);
 		}
 		if ("sapping_hex".equals(spell) && !foes.isEmpty()) {

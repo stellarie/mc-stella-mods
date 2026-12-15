@@ -86,6 +86,7 @@ public final class MoreSpells {
 	public static final int BATTLE_HYMN_TICKS = SpellNumbers.BATTLE_HYMN.duration().ticks();
 	public static final int BATTLE_HYMN_AMPLIFIER = SpellNumbers.BATTLE_HYMN.amplifier();
 	public static final double SILENT_ZONE_RADIUS = SpellNumbers.SILENT_ZONE.radius();
+	public static final double NEGATIVE_FIELD_RADIUS = SpellNumbers.NEGATIVE_FIELD.radius();
 
 	/** Test seam: each cloud a spell left, as it was added to the level. */
 	public interface Recorder {
@@ -453,6 +454,23 @@ public final class MoreSpells {
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_SHOCKWAVE, "silent_zone",
 			point, point, (float) radius, 0x7A8BFF, 16, seed
+		);
+		return true;
+	}
+
+	// Lingering 12s (240t) field at point that negates non-physical damage from enemies inside.
+	static boolean applyNegativeField(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
+		if (point == null) {
+			return false;
+		}
+		ServerLevel level = caster.level();
+		double radius = NEGATIVE_FIELD_RADIUS * modifiers.radiusMultiplier();
+		int duration = SpellNumbers.NEGATIVE_FIELD.durationTicks(modifiers);
+		SpellTimers.negativeField(level, caster.getUUID(), point, radius, true, duration);
+		int seed = level.getRandom().nextInt();
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_NEGATIVE_FIELD, "negative_field",
+			point, point, (float) radius, 0x5CE1E6, duration, seed
 		);
 		return true;
 	}

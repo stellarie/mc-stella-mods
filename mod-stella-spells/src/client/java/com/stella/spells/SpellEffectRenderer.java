@@ -32,6 +32,7 @@ final class SpellEffectRenderer {
 	private static final Identifier TEX_SOUL_ORB = tex("textures/effect/vfx/soul_orb.png");
 	private static final Identifier TEX_CRESCENT = tex("textures/effect/vfx/crescent_blade.png");
 	private static final Identifier TEX_SMOKE_DOME = tex("textures/effect/vfx/smoke_dome.png");
+	private static final Identifier TEX_NEGATIVE_FIELD_WALL = tex("textures/effect/vfx/negative_field_wall.png");
 
 	private SpellEffectRenderer() {
 	}
@@ -77,6 +78,8 @@ final class SpellEffectRenderer {
 					renderCrescent(poseStack, collector, camera, effect, progress);
 				case SpellEffectPayload.KIND_SILENT_DOME ->
 					renderSilentDome(poseStack, collector, camera, effect, ageSeconds, partial);
+				case 8 -> // SpellEffectPayload.KIND_NEGATIVE_FIELD
+					renderNegativeField(poseStack, collector, camera, effect, ageSeconds, partial);
 				default -> {
 				}
 			}
@@ -610,6 +613,160 @@ final class SpellEffectRenderer {
 				}
 			}
 		);
+		poseStack.popPose();
+	}
+
+	private static void renderNegativeField(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float ageSeconds,
+		final float partial
+	) {
+		float ageTicks = effect.ageTicks + partial;
+		float remainingTicks = effect.durationTicks - ageTicks;
+		float fadeIn = Mth.clamp(ageTicks / 8.0F, 0.0F, 1.0F);
+		float fadeOut = Mth.clamp(remainingTicks / 15.0F, 0.0F, 1.0F);
+		float fade = fadeIn * fadeOut;
+		if (fade <= 0.001F) {
+			return;
+		}
+
+		float radius = Math.max(1.0F, effect.radius);
+		float wallHeight = 3.2F;
+		float pylonHeight = 3.4F;
+		float baseY = 0.04F;
+		float ringY = 0.06F;
+		int wallAlpha = Mth.clamp((int) (0.78F * fade * 255.0F), 0, 255);
+		int pylonCoreAlpha = Mth.clamp((int) (0.92F * fade * 255.0F), 0, 255);
+		int pylonHaloAlpha = Mth.clamp((int) (0.48F * fade * 255.0F), 0, 255);
+		int ringAlpha = Mth.clamp((int) (0.90F * fade * 255.0F), 0, 255);
+
+		float vScroll = ageSeconds * 0.14F;
+		float twoPi = (float) (Math.PI * 2.0);
+		int sides = 6;
+		float[] vx = new float[sides];
+		float[] vz = new float[sides];
+		for (int i = 0; i < sides; i++) {
+			float angle = twoPi * i / sides;
+			vx[i] = Mth.cos(angle) * radius;
+			vz[i] = Mth.sin(angle) * radius;
+		}
+
+		Vec3 rel = effect.start.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+
+		// 1. 6 translucent double-sided hexagonal prism walls with gentle upward UV scroll
+		if (wallAlpha > 0) {
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_NEGATIVE_FIELD_WALL),
+				(pose, consumer) -> {
+					float vBottom = 1.0F + vScroll;
+					float vTop = vScroll;
+					for (int i = 0; i < sides; i++) {
+						int next = (i + 1) % sides;
+						float x0 = vx[i], z0 = vz[i];
+						float x1 = vx[next], z1 = vz[next];
+						float y0 = baseY;
+						float y1 = baseY + wallHeight;
+
+						// Outer face
+						consumer.addVertex(pose, x0, y0, z0).setColor(255, 255, 255, wallAlpha).setUv(0.0F, vBottom)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, x0, y1, z0).setColor(255, 255, 255, 0).setUv(0.0F, vTop)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, x1, y1, z1).setColor(255, 255, 255, 0).setUv(1.0F, vTop)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, x1, y0, z1).setColor(255, 255, 255, wallAlpha).setUv(1.0F, vBottom)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+						// Inner face (double-sided)
+						consumer.addVertex(pose, x1, y0, z1).setColor(255, 255, 255, wallAlpha).setUv(1.0F, vBottom)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, x1, y1, z1).setColor(255, 255, 255, 0).setUv(1.0F, vTop)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, x0, y1, z0).setColor(255, 255, 255, 0).setUv(0.0F, vTop)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, x0, y0, z0).setColor(255, 255, 255, wallAlpha).setUv(0.0F, vBottom)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					}
+				}
+			);
+		}
+
+		// 2. 6 glowing corner pylons (phase-cyan core + ultraviolet outer rib) + ground hexagonal perimeter line
+		if (pylonCoreAlpha > 0 || ringAlpha > 0) {
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+				(pose, consumer) -> {
+					// Corner pylon cores (phase-cyan #5CE1E6)
+					if (pylonCoreAlpha > 0) {
+						float coreHalf = 0.055F;
+						for (int i = 0; i < sides; i++) {
+							Vec3 p0 = new Vec3(vx[i], baseY, vz[i]);
+							Vec3 p1 = new Vec3(vx[i], baseY + pylonHeight, vz[i]);
+							emitDoubleSidedRibbon(pose, consumer, p0, p1, new Vec3(1.0, 0.0, 0.0), coreHalf, 92, 225, 230, pylonCoreAlpha, 0.0F, 1.0F);
+							emitDoubleSidedRibbon(pose, consumer, p0, p1, new Vec3(0.0, 0.0, 1.0), coreHalf, 92, 225, 230, pylonCoreAlpha, 0.0F, 1.0F);
+						}
+					}
+
+					// Ground hexagonal perimeter line hugging y + 0.06
+					if (ringAlpha > 0) {
+						float innerScale = (radius - 0.10F) / radius;
+						float outerScale = (radius + 0.10F) / radius;
+						for (int i = 0; i < sides; i++) {
+							int next = (i + 1) % sides;
+							float ix0 = vx[i] * innerScale, iz0 = vz[i] * innerScale;
+							float ox0 = vx[i] * outerScale, oz0 = vz[i] * outerScale;
+							float ix1 = vx[next] * innerScale, iz1 = vz[next] * innerScale;
+							float ox1 = vx[next] * outerScale, oz1 = vz[next] * outerScale;
+
+							// Top face
+							consumer.addVertex(pose, ix0, ringY, iz0).setColor(92, 225, 230, ringAlpha).setUv(0.0F, 0.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, ox0, ringY, oz0).setColor(92, 225, 230, ringAlpha).setUv(1.0F, 0.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, ox1, ringY, oz1).setColor(92, 225, 230, ringAlpha).setUv(1.0F, 1.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, ix1, ringY, iz1).setColor(92, 225, 230, ringAlpha).setUv(0.0F, 1.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+							// Bottom face (double-sided)
+							consumer.addVertex(pose, ix1, ringY, iz1).setColor(92, 225, 230, ringAlpha).setUv(0.0F, 1.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, ox1, ringY, oz1).setColor(92, 225, 230, ringAlpha).setUv(1.0F, 1.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, ox0, ringY, oz0).setColor(92, 225, 230, ringAlpha).setUv(1.0F, 0.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+							consumer.addVertex(pose, ix0, ringY, iz0).setColor(92, 225, 230, ringAlpha).setUv(0.0F, 0.0F)
+								.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						}
+					}
+				}
+			);
+		}
+
+		// 3. Ultraviolet outer halo ribs on the 6 corner pylons (#C084FC)
+		if (pylonHaloAlpha > 0) {
+			collector.submitCustomGeometry(
+				poseStack,
+				RenderTypes.entityTranslucent(TEX_BEAM_HALO),
+				(pose, consumer) -> {
+					float haloHalf = 0.14F;
+					for (int i = 0; i < sides; i++) {
+						Vec3 p0 = new Vec3(vx[i], baseY, vz[i]);
+						Vec3 p1 = new Vec3(vx[i], baseY + pylonHeight, vz[i]);
+						emitDoubleSidedRibbon(pose, consumer, p0, p1, new Vec3(1.0, 0.0, 0.0), haloHalf, 192, 132, 252, pylonHaloAlpha, 0.0F, 1.0F);
+						emitDoubleSidedRibbon(pose, consumer, p0, p1, new Vec3(0.0, 0.0, 1.0), haloHalf, 192, 132, 252, pylonHaloAlpha, 0.0F, 1.0F);
+					}
+				}
+			);
+		}
+
 		poseStack.popPose();
 	}
 

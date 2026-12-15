@@ -53,6 +53,11 @@ public final class SpellSounds {
 		new Layer(SoundEvents.BEACON_DEACTIVATE, 0.30F, 0.70F),
 		new Layer(SoundEvents.WOOL_PLACE, 0.25F, 0.65F)
 	};
+	private static final Layer[] NEGATIVE_FIELD = {
+		new Layer(SoundEvents.BEACON_ACTIVATE, 0.32F, 0.65F),
+		new Layer(SoundEvents.AMETHYST_CLUSTER_BREAK, 0.30F, 0.85F),
+		new Layer(SoundEvents.RESPAWN_ANCHOR_SET_SPAWN, 0.25F, 0.90F)
+	};
 	private static final Layer[] HOLY_CHIME = {
 		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.45F, 1.20F),
 		new Layer(SoundEvents.BEACON_ACTIVATE, 0.25F, 1.15F)
@@ -299,6 +304,7 @@ public final class SpellSounds {
 			case "soul_siphon" -> SOUL_SIPHON;
 			case "venom_dart", "plague_cloud", "wither_seal", "sapping_hex", "briar_snare" -> PLAGUE_HEX;
 			case "silent_zone" -> SILENT_ZONE;
+			case "negative_field" -> NEGATIVE_FIELD;
 			case "holy_light", "prayer_of_mending", "renew", "sanctuary", "consecrate", "purify", "mending_word", "life_bloom" -> HOLY_CHIME;
 			case "smite", "blinding_flash" -> HOLY_SMITE;
 			case "divine_shield", "resurrection_ward", "guardian_angel", "aegis_of_the_deep",

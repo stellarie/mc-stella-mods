@@ -33,6 +33,7 @@ public record SpellEffectPayload(
 	public static final byte KIND_SOUL_ORB = 5;
 	public static final byte KIND_CRESCENT = 6;
 	public static final byte KIND_SILENT_DOME = 7;
+	public static final byte KIND_NEGATIVE_FIELD = 8;
 
 	private static final double RANGE_SQ = 32.0 * 32.0;
 
