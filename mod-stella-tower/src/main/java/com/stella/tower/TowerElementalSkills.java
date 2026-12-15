@@ -53,6 +53,7 @@ public final class TowerElementalSkills {
 	public static final int OFFENSIVE_MAX_COOLDOWN_TICKS = 400; // 20s
 	public static final int OFFENSIVE_TELEGRAPH_TICKS = 20;     // 1s
 	public static final int DEFENSIVE_COOLDOWN_TICKS = 500;     // 25s
+	public static final int DEFENSIVE_TELEGRAPH_TICKS = 20;     // 1s
 	public static final double DEFENSIVE_HP_THRESHOLD = 0.5;
 	public static final int SELF_BUFF_MIN_LEVEL = 100;
 	public static final int SELF_BUFF_COOLDOWN_TICKS = 600;     // 30s
@@ -62,7 +63,7 @@ public final class TowerElementalSkills {
 	public static final int SQUAD_THROTTLE_MAX = 2;
 	public static final double SKILL_RANGE = 14.0;
 
-	private static final int TELEGRAPH_PULSE_INTERVAL = 4;
+	private static final int TELEGRAPH_PULSE_INTERVAL = 2;
 	private static final int SQUAD_RETRY_DELAY = 10;
 
 	private static final int FIRE_HAZARD_TICKS = 60;            // 3s
@@ -133,6 +134,7 @@ public final class TowerElementalSkills {
 		final int mobLevel;
 		int offensiveCooldown;
 		int defensiveCooldown;
+		int defensiveTelegraphTicks;
 		int selfBuffCooldown;
 		int selfBuffTelegraphTicks;
 		int selfBuffTicks;
@@ -265,7 +267,7 @@ public final class TowerElementalSkills {
 			return;
 		}
 		List<UUID> stale = null;
-		for (MobSkillState state : levelMap.values()) {
+		for (MobSkillState state : List.copyOf(levelMap.values())) {
 			Entity entity = level.getEntity(state.mobId);
 			if (!(entity instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()) {
 				if (stale == null) {
@@ -353,6 +355,9 @@ public final class TowerElementalSkills {
 			if (state.selfBuffTelegraphTicks > 0) {
 				state.selfBuffTelegraphTicks = 0;
 			}
+			if (state.defensiveTelegraphTicks > 0) {
+				state.defensiveTelegraphTicks = 0;
+			}
 			return;
 		}
 
@@ -360,7 +365,7 @@ public final class TowerElementalSkills {
 		if (state.selfBuffTelegraphTicks > 0) {
 			state.selfBuffTelegraphTicks--;
 			if (state.selfBuffTelegraphTicks % TELEGRAPH_PULSE_INTERVAL == 0) {
-				emitSelfBuffTelegraph(level, mob, state.family);
+				emitWindupTelegraph(level, mob, mob.position(), state.family, state.selfBuffTelegraphTicks, SELF_BUFF_TELEGRAPH_TICKS);
 			}
 			if (state.selfBuffTelegraphTicks == 0) {
 				activateSelfBuff(level, mob, state);
@@ -371,17 +376,33 @@ public final class TowerElementalSkills {
 
 		// Start Lv. 100+ Elemental Self-Buff telegraph if ready
 		if (state.mobLevel >= SELF_BUFF_MIN_LEVEL && state.selfBuffCooldown == 0 && state.selfBuffTicks == 0
-				&& state.telegraphTicks == 0) {
+				&& state.telegraphTicks == 0 && state.defensiveTelegraphTicks == 0) {
 			state.selfBuffTelegraphTicks = SELF_BUFF_TELEGRAPH_TICKS;
 			mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, SELF_BUFF_TELEGRAPH_TICKS, 0, false, false));
 			emitSelfBuffTelegraphStart(level, mob, state.family);
 			return;
 		}
 
+		// Defensive skill telegraph in progress
+		if (state.defensiveTelegraphTicks > 0) {
+			state.defensiveTelegraphTicks--;
+			if (state.defensiveTelegraphTicks % TELEGRAPH_PULSE_INTERVAL == 0) {
+				emitWindupTelegraph(level, mob, mob.position(), state.family, state.defensiveTelegraphTicks, DEFENSIVE_TELEGRAPH_TICKS);
+			}
+			if (state.defensiveTelegraphTicks == 0) {
+				triggerDefensiveSkill(level, mob, target, state);
+				state.defensiveCooldown = DEFENSIVE_COOLDOWN_TICKS;
+			}
+			return;
+		}
+
 		// Defensive skill check (below 50% HP, 25s CD)
-		if (state.defensiveCooldown == 0 && mob.getHealth() < mob.getMaxHealth() * DEFENSIVE_HP_THRESHOLD) {
-			triggerDefensiveSkill(level, mob, target, state);
-			state.defensiveCooldown = DEFENSIVE_COOLDOWN_TICKS;
+		if (state.defensiveCooldown == 0 && state.telegraphTicks == 0
+				&& mob.getHealth() < mob.getMaxHealth() * DEFENSIVE_HP_THRESHOLD) {
+			state.defensiveTelegraphTicks = DEFENSIVE_TELEGRAPH_TICKS;
+			mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, DEFENSIVE_TELEGRAPH_TICKS, 0, false, false));
+			emitDefensiveTelegraphStart(level, mob, state.family);
+			return;
 		}
 
 		// Offensive skill telegraph in progress
@@ -410,6 +431,7 @@ public final class TowerElementalSkills {
 			state.telegraphTicks = OFFENSIVE_TELEGRAPH_TICKS;
 			state.telegraphTarget = target.getUUID();
 			state.lockedPos = target.position();
+			mob.addEffect(new MobEffectInstance(MobEffects.GLOWING, OFFENSIVE_TELEGRAPH_TICKS, 0, false, false));
 			emitOffensiveTelegraphStart(level, mob, state);
 		}
 	}
@@ -452,15 +474,70 @@ public final class TowerElementalSkills {
 			case EARTH -> SoundEvents.ANVIL_LAND;
 			case SHADOW -> SoundEvents.EVOKER_PREPARE_ATTACK;
 		};
-		level.playSound(null, mob.blockPosition(), cue, SoundSource.HOSTILE, 0.9F, 1.1F);
+		level.playSound(null, mob.blockPosition(), cue, SoundSource.HOSTILE, 1.0F, 1.15F);
 		emitOffensiveTelegraph(level, mob, state);
 	}
 
 	private static void emitOffensiveTelegraph(final ServerLevel level, final Mob mob, final MobSkillState state) {
-		ParticleOptions particle = particleOf(state.family);
 		Vec3 pos = state.lockedPos != null ? state.lockedPos : mob.position();
-		emitRing(level, pos, 2.0, particle);
-		level.sendParticles(particle, mob.getX(), mob.getY() + mob.getBbHeight() + 0.3, mob.getZ(), 5, 0.25, 0.2, 0.25, 0.03);
+		emitWindupTelegraph(level, mob, pos, state.family, state.telegraphTicks, OFFENSIVE_TELEGRAPH_TICKS);
+	}
+
+	private static void emitDefensiveTelegraphStart(final ServerLevel level, final Mob mob, final SkillFamily family) {
+		SoundEvent cue = switch (family) {
+			case FIRE -> SoundEvents.BLAZE_AMBIENT;
+			case ICE -> SoundEvents.AMETHYST_BLOCK_RESONATE;
+			case LIGHTNING -> SoundEvents.AMETHYST_BLOCK_CHIME;
+			case EARTH -> SoundEvents.IRON_GOLEM_REPAIR;
+			case SHADOW -> SoundEvents.EVOKER_PREPARE_ATTACK;
+		};
+		level.playSound(null, mob.blockPosition(), cue, SoundSource.HOSTILE, 1.0F, 1.1F);
+		emitWindupTelegraph(level, mob, mob.position(), family, DEFENSIVE_TELEGRAPH_TICKS, DEFENSIVE_TELEGRAPH_TICKS);
+	}
+
+	private static void emitWindupTelegraph(final ServerLevel level, final Mob mob, final Vec3 ringCenter,
+			final SkillFamily family, final int remainingTicks, final int totalTicks) {
+		ParticleOptions primary = windupPrimaryParticleOf(family);
+		ParticleOptions secondary = windupSecondaryParticleOf(family);
+		double progress = 1.0 - (Math.max(0, remainingTicks) / (double) Math.max(1, totalTicks));
+		double radius = 2.6 - 2.0 * progress;
+		int points = 14;
+		for (int i = 0; i < points; i++) {
+			double angle = (Math.PI * 2.0 * i) / points;
+			double px = ringCenter.x + Math.cos(angle) * radius;
+			double pz = ringCenter.z + Math.sin(angle) * radius;
+			level.sendParticles(primary, px, ringCenter.y + 0.15, pz, 2, 0.03, 0.03, 0.03, 0.01);
+			if (i % 2 == 0) {
+				level.sendParticles(secondary, px, ringCenter.y + 0.25, pz, 1, 0.02, 0.04, 0.02, 0.01);
+			}
+		}
+		double baseY = mob.getY() + mob.getBbHeight() + 0.2;
+		double pillarHeight = 0.8 + progress * 2.0;
+		for (int step = 0; step < 4; step++) {
+			double y = baseY + (pillarHeight * step) / 3.0;
+			level.sendParticles(primary, mob.getX(), y, mob.getZ(), 2, 0.12, 0.08, 0.12, 0.02);
+			level.sendParticles(secondary, mob.getX(), y + 0.1, mob.getZ(), 1, 0.15, 0.08, 0.15, 0.01);
+		}
+	}
+
+	private static ParticleOptions windupPrimaryParticleOf(final SkillFamily family) {
+		return switch (family) {
+			case FIRE -> ParticleTypes.FLAME;
+			case ICE -> ParticleTypes.SNOWFLAKE;
+			case LIGHTNING -> ParticleTypes.ELECTRIC_SPARK;
+			case EARTH -> ParticleTypes.CAMPFIRE_COSY_SMOKE;
+			case SHADOW -> ParticleTypes.REVERSE_PORTAL;
+		};
+	}
+
+	private static ParticleOptions windupSecondaryParticleOf(final SkillFamily family) {
+		return switch (family) {
+			case FIRE -> ParticleTypes.LAVA;
+			case ICE -> ParticleTypes.END_ROD;
+			case LIGHTNING -> ParticleTypes.WAX_ON;
+			case EARTH -> ParticleTypes.CRIT;
+			case SHADOW -> ParticleTypes.SCULK_SOUL;
+		};
 	}
 
 	private static void executeOffensiveSkill(final ServerLevel level, final Mob mob, final LivingEntity target,
@@ -903,14 +980,8 @@ public final class TowerElementalSkills {
 			case EARTH -> SoundEvents.IRON_GOLEM_REPAIR;
 			case SHADOW -> SoundEvents.WITHER_AMBIENT;
 		};
-		level.playSound(null, mob.blockPosition(), cue, SoundSource.HOSTILE, 0.9F, 1.2F);
-		emitSelfBuffTelegraph(level, mob, family);
-	}
-
-	private static void emitSelfBuffTelegraph(final ServerLevel level, final Mob mob, final SkillFamily family) {
-		ParticleOptions particle = selfBuffParticleOf(family);
-		emitRing(level, mob.position(), 1.6, particle);
-		level.sendParticles(particle, mob.getX(), mob.getY() + mob.getBbHeight() * 0.5, mob.getZ(), 6, 0.35, 0.4, 0.35, 0.04);
+		level.playSound(null, mob.blockPosition(), cue, SoundSource.HOSTILE, 1.0F, 1.2F);
+		emitWindupTelegraph(level, mob, mob.position(), family, SELF_BUFF_TELEGRAPH_TICKS, SELF_BUFF_TELEGRAPH_TICKS);
 	}
 
 	private static void activateSelfBuff(final ServerLevel level, final Mob mob, final MobSkillState state) {
