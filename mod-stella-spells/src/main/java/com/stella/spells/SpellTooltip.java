@@ -227,19 +227,21 @@ public final class SpellTooltip {
 		if (flat <= 0.0f) {
 			return "0";
 		}
+		double merchantMult = TowerBridge.merchantDamageMultiplier(viewer);
 		if ("arrow_rain".equals(path)) {
 			double arrow = RpgBridge.averageAtk(viewer, true);
 			if (Double.isFinite(arrow) && arrow >= 0.0) {
-				return number(arrow * RpgBridge.offhandAttackMultiplier(viewer));
+				return number(arrow * RpgBridge.offhandAttackMultiplier(viewer) * merchantMult);
 			}
 		}
 		if (school == School.PRIEST) {
-			return number(RpgBridge.skillHeal(viewer, school, flat, power) * scale);
+			return number(RpgBridge.skillHeal(viewer, school, flat, power) * scale * merchantMult);
 		}
 		if (school != School.MAGE) {
 			double[] rolls = RpgBridge.skillDamageRange(viewer, school, flat, power);
 			double factor = (school == School.ARCHER ? ArcherSkills.eagleEyeFactor(viewer) * ArcherSkills.quiverDamageFactor(viewer) : 1.0)
-				* RpgBridge.offhandAttackMultiplier(viewer);
+				* RpgBridge.offhandAttackMultiplier(viewer)
+				* merchantMult;
 			String lowest = number(rolls[0] * scale * factor);
 			String highest = number(rolls[1] * scale * factor);
 			return lowest.equals(highest) ? lowest : lowest + "-" + highest;
@@ -247,9 +249,9 @@ public final class SpellTooltip {
 		double percent = flat * RpgBridge.SKILL_PERCENT_PER_FLAT;
 		double hit = RpgBridge.matkHit(viewer, percent);
 		if (!(hit > 0.0) || !Double.isFinite(hit)) {
-			return number(flat * power * scale * RpgBridge.offhandMatkMultiplier(viewer));
+			return number(flat * power * scale * RpgBridge.offhandMatkMultiplier(viewer) * merchantMult);
 		}
-		return number(hit * power);
+		return number(hit * power * merchantMult);
 	}
 
 	// The school's own heal formula: a mage reads Intelligence, the other schools read Vitality.

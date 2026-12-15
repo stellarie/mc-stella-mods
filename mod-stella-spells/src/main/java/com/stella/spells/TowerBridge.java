@@ -3,8 +3,11 @@ package com.stella.spells;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.function.Function;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Endless Tower's growth, reached by name when that mod is installed and a plain 1.0 when it is not. A rune
@@ -112,8 +115,32 @@ public final class TowerBridge {
 		);
 	}
 
+	private static final String MERCHANT_DAMAGE_MULTIPLIER_KEY = "mod-stella-tower:merchant_damage_multiplier";
+
 	/** A cast's cooldown once the caster's stored Lightning charges have shortened it, which spends them. */
 	static int cooldown(final Player caster, final int ticks) {
 		return Math.max(1, growth().cooldown(caster, ticks));
+	}
+
+	/**
+	 * Outgoing damage multiplier from Tower offhand/merchant items, or {@code 1.0} when the tower bridge is absent.
+	 */
+	@SuppressWarnings("unchecked")
+	public static double merchantDamageMultiplier(final @Nullable Player player) {
+		if (player == null) {
+			return 1.0;
+		}
+		try {
+			Object shared = FabricLoader.getInstance().getObjectShare().get(MERCHANT_DAMAGE_MULTIPLIER_KEY);
+			if (shared instanceof Function<?, ?> fn) {
+				Object result = ((Function<Player, Double>) fn).apply(player);
+				if (result instanceof Double mult && Double.isFinite(mult) && mult > 0.0) {
+					return mult;
+				}
+			}
+		} catch (Throwable ignored) {
+			// Fall back to 1.0 when FabricLoader or the tower bridge is unavailable.
+		}
+		return 1.0;
 	}
 }
