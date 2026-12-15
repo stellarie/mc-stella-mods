@@ -246,7 +246,7 @@ public record SpellNumbers(
 	public static final SpellNumbers DIMENSIONAL_RIFT = builder("dimensional_rift").damage(9.0f).radius(4.5).build();
 	public static final SpellNumbers FROSTBITE_DOMAIN = builder("frostbite_domain").damage(11.0f).radius(7.0).duration(80, Scale.OFFENSIVE).build();
 	public static final SpellNumbers AETHER_OVERLOAD = builder("aether_overload").damage(8.5f).radius(6.0).duration(160, Scale.DEFENSIVE).build();
-	public static final SpellNumbers SUPERNOVA_COLLAPSE = builder("supernova_collapse").damage(16.0f).radius(10.0).build();
+	public static final SpellNumbers SUPERNOVA_COLLAPSE = builder("supernova_collapse").damage(9.5f).radius(10.0).build();
 
 	// ---- Tier-2 Seraph (Priest) ----
 	public static final SpellNumbers JUDGMENT_PILLAR = builder("judgment_pillar").damage(10.0f).heal(6.0f).radius(5.0).build();
