@@ -171,14 +171,23 @@ public final class AnvilTabs {
 			return;
 		}
 		int next = level + 1;
-		int chance = Refine.grade(piece).chanceTo(next);
-		int cost = Refine.cost(level);
-		Item material = Refine.material(piece);
-		int owned = RefineStation.count(client.player.getInventory(), piece);
-		boolean enabled = owned >= cost;
+		ItemStack sacrifice = anvil.getMenu().getSlot(1).getItem();
+		boolean sameItem = Refine.canSameItemRefine(piece, sacrifice);
+		int chance = sameItem ? Refine.sameItemChancePercent(piece, sacrifice) : Refine.grade(piece).chanceTo(next);
+		boolean enabled;
+		String costLine;
+		if (sameItem) {
+			enabled = true;
+			costLine = text("screen.mod-stella-equips-enchants.refine.same_item");
+		} else {
+			int cost = Refine.cost(level);
+			Item material = Refine.material(piece);
+			int owned = RefineStation.count(client.player.getInventory(), piece);
+			enabled = owned >= cost;
+			costLine = text("screen.mod-stella-equips-enchants.refine.cost", cost,
+				material.getName(material.getDefaultInstance()).getString(), owned);
+		}
 		graphics.text(font, text("screen.mod-stella-equips-enchants.refine.next", next, chance), x, y + LINE, TEXT, false);
-		String costLine = text("screen.mod-stella-equips-enchants.refine.cost", cost,
-			material.getName(material.getDefaultInstance()).getString(), owned);
 		wrapped(graphics, font, costLine, x, y + 2 * LINE, enabled ? TEXT : SHORT_TEXT, 2);
 		int bx = left + BUTTON_LEFT;
 		int by = top + BUTTON_TOP;
@@ -205,8 +214,14 @@ public final class AnvilTabs {
 
 	private static boolean ready(final Minecraft client, final AnvilScreen anvil) {
 		ItemStack piece = anvil.getMenu().getSlot(0).getItem();
-		return Refine.canRefine(piece) && Refine.level(piece) < Refine.MAX_LEVEL
-			&& RefineStation.count(client.player.getInventory(), piece) >= Refine.cost(Refine.level(piece));
+		if (!Refine.canRefine(piece) || Refine.level(piece) >= Refine.MAX_LEVEL) {
+			return false;
+		}
+		ItemStack sacrifice = anvil.getMenu().getSlot(1).getItem();
+		if (Refine.canSameItemRefine(piece, sacrifice)) {
+			return true;
+		}
+		return RefineStation.count(client.player.getInventory(), piece) >= Refine.cost(Refine.level(piece));
 	}
 
 	private static void click(final Minecraft client) {
