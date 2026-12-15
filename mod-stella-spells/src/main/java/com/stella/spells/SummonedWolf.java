@@ -14,6 +14,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
@@ -24,11 +25,14 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
+import net.minecraft.world.entity.ai.goal.target.OwnerHurtByTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.OwnerHurtTargetGoal;
 import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.animal.wolf.Wolf;
+import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.Level;
@@ -48,7 +52,11 @@ public final class SummonedWolf extends Wolf {
 	public static final int AURA_TICKS = 80;
 	public static final int AURA_AMPLIFIER = 0;
 	/** How far from its master a hostile has to stand for the wolf to take it, and how far ahead a rider it bites. */
-	public static final double GUARD_RADIUS = 6.0;
+	public static final double GUARD_RADIUS = 16.0;
+	public static final double GUARD_LEASH_RADIUS = 24.0;
+	public static final double XP_PICKUP_RADIUS = 2.5;
+	public static final float XP_PICKUP_FRACTION = 0.25F;
+	private static final int XP_PICKUP_INTERVAL_TICKS = 4;
 	public static final double RIDDEN_REACH = 3.0;
 	public static final int RIDDEN_BITE_INTERVAL_TICKS = 10;
 	private static final double RIDDEN_CONE = 0.5;
@@ -75,6 +83,7 @@ public final class SummonedWolf extends Wolf {
 	private int nextHowlTick = HOWL_COOLDOWN_TICKS;
 	private int packSize = 1;
 	private boolean alpha;
+	private boolean suppressDeathMessage;
 
 	public SummonedWolf(final EntityType<? extends Wolf> type, final Level level) {
 		super(type, level);
@@ -109,12 +118,14 @@ public final class SummonedWolf extends Wolf {
 		this.goalSelector.addGoal(3, new FollowOwnerGoal(this, FOLLOW_SPEED, FOLLOW_START, FOLLOW_STOP));
 		this.goalSelector.addGoal(4, new LookAtPlayerGoal(this, Player.class, 8.0F));
 		this.goalSelector.addGoal(5, new RandomLookAroundGoal(this));
-		this.targetSelector.addGoal(1, new GuardGoal(this));
+		this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
+		this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
+		this.targetSelector.addGoal(3, new GuardGoal(this));
 	}
 
 	@Override
 	public boolean canAttack(final LivingEntity target) {
-		return !isFarmAnimal(target) && super.canAttack(target);
+		return !isFarmAnimal(target) && !Friends.isFriend(target) && !(target instanceof AbstractVillager) && super.canAttack(target);
 	}
 
 	@Override
@@ -124,7 +135,32 @@ public final class SummonedWolf extends Wolf {
 
 	@Override
 	public boolean wantsToAttack(final LivingEntity target, final LivingEntity owner) {
-		return !isFarmAnimal(target) && super.wantsToAttack(target, owner);
+		if (isFarmAnimal(target) || Friends.isFriend(target) || target instanceof AbstractVillager) {
+			return false;
+		}
+		if (target instanceof OwnableEntity ownable && ownable.getOwnerReference() != null
+			&& ownable.getOwnerReference().getUUID().equals(owner.getUUID())) {
+			return false;
+		}
+		return super.wantsToAttack(target, owner);
+	}
+
+	@Override
+	public @Nullable LivingEntity getOwner() {
+		return this.suppressDeathMessage ? null : super.getOwner();
+	}
+
+	@Override
+	public void die(final DamageSource source) {
+		if (this.getOwnerReference() != null) {
+			SummonWolf.untrackWolf(this.getOwnerReference().getUUID(), this.getUUID());
+		}
+		this.suppressDeathMessage = true;
+		try {
+			super.die(source);
+		} finally {
+			this.suppressDeathMessage = false;
+		}
 	}
 
 	@Override
@@ -268,6 +304,9 @@ public final class SummonedWolf extends Wolf {
 		if (level.getServer().getTickCount() % AURA_INTERVAL_TICKS == 0) {
 			pulse(level);
 		}
+		if (this.tickCount % XP_PICKUP_INTERVAL_TICKS == 0) {
+			collectNearbyXp(level);
+		}
 		if (this.getControllingPassenger() != null && this.tickCount % RIDDEN_BITE_INTERVAL_TICKS == 0) {
 			biteAhead(level, this.getControllingPassenger());
 		}
@@ -312,6 +351,27 @@ public final class SummonedWolf extends Wolf {
 		}
 		if (this.alpha && this.tickCount % 10 == 0) {
 			level.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + this.getBbHeight() + 0.35, this.getZ(), 2, 0.18, 0.04, 0.18, 0.005);
+		}
+	}
+
+	// Collect nearby XP orbs and grant 25% of their value to the online summoner in the same level.
+	private void collectNearbyXp(final ServerLevel level) {
+		if (!(this.getOwner() instanceof ServerPlayer owner) || owner.level() != level) {
+			return;
+		}
+		List<ExperienceOrb> orbs = level.getEntitiesOfClass(
+			ExperienceOrb.class,
+			this.getBoundingBox().inflate(XP_PICKUP_RADIUS),
+			orb -> !orb.isRemoved()
+		);
+		for (ExperienceOrb orb : orbs) {
+			int gained = Math.max(1, Math.round(orb.getValue() * XP_PICKUP_FRACTION));
+			owner.giveExperiencePoints(gained);
+			level.playSound(
+				null, this.getX(), this.getY(), this.getZ(),
+				SoundEvents.EXPERIENCE_ORB_PICKUP, this.getSoundSource(), 0.15F, 0.9F + this.getRandom().nextFloat() * 0.2F
+			);
+			orb.discard();
 		}
 	}
 
@@ -366,7 +426,7 @@ public final class SummonedWolf extends Wolf {
 		}
 	}
 
-	/** The hostile this wolf takes for its master now, or null: within the guard radius of the master, never a farm animal. */
+	/** The hostile this wolf takes for its master now, or null: within the guard radius of the master, never a farm animal or ally. */
 	@Nullable Mob guardTarget() {
 		if (!(this.getOwner() instanceof ServerPlayer master) || this.isVehicle() || master.level() != this.level()) {
 			return null;
@@ -374,7 +434,12 @@ public final class SummonedWolf extends Wolf {
 		Mob best = null;
 		double bestDistance = Double.MAX_VALUE;
 		for (Mob foe : this.level().getEntitiesOfClass(Mob.class, master.getBoundingBox().inflate(GUARD_RADIUS))) {
-			if (foe == this || !foe.isAlive() || !Friends.isFoe(foe) || isFarmAnimal(foe) || foe.distanceTo(master) > GUARD_RADIUS) {
+			if (foe == this || !foe.isAlive() || !Friends.isFoe(foe) || isFarmAnimal(foe)
+				|| foe instanceof AbstractVillager || foe.distanceTo(master) > GUARD_RADIUS) {
+				continue;
+			}
+			if (foe instanceof OwnableEntity ownable && ownable.getOwnerReference() != null
+				&& ownable.getOwnerReference().getUUID().equals(master.getUUID())) {
 				continue;
 			}
 			double distance = foe.distanceToSqr(this);
@@ -389,7 +454,7 @@ public final class SummonedWolf extends Wolf {
 	/** A foe is worth keeping while it lives and stays near the master. */
 	boolean stillGuarded(final LivingEntity foe) {
 		return foe.isAlive() && this.getOwner() instanceof ServerPlayer master && master.level() == foe.level()
-			&& foe.distanceTo(master) <= GUARD_RADIUS * 2.0 && !isFarmAnimal(foe);
+			&& foe.distanceTo(master) <= GUARD_LEASH_RADIUS && !isFarmAnimal(foe) && !Friends.isFriend(foe);
 	}
 
 	private static final class GuardGoal extends Goal {
