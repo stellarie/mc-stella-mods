@@ -25,6 +25,7 @@ import net.minecraft.world.level.Level;
  */
 public class AstralElixirItem extends Item {
 	public static final int COOLDOWN_TICKS = 10;
+	public static final int MENDING_COOLDOWN_TICKS = 300;
 
 	public enum Kind {
 		MENDING,
@@ -66,7 +67,7 @@ public class AstralElixirItem extends Item {
 		if (!serverPlayer.getAbilities().instabuild) {
 			stack.shrink(1);
 		}
-		serverPlayer.getCooldowns().addCooldown(stack, COOLDOWN_TICKS);
+		serverPlayer.getCooldowns().addCooldown(stack, this.kind == Kind.MENDING ? MENDING_COOLDOWN_TICKS : COOLDOWN_TICKS);
 		return InteractionResult.SUCCESS;
 	}
 }

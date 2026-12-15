@@ -14,6 +14,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -43,9 +44,22 @@ public class BlinkDaggerItem extends Item {
 		Vec3 look = serverPlayer.getLookAngle().normalize();
 		Vec3 targetPos = eyePos.add(look.scale(DASH_DISTANCE));
 		BlockHitResult hit = serverLevel.clip(new ClipContext(eyePos, targetPos, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, serverPlayer));
-		Vec3 dest = hit.getType() == HitResult.Type.MISS
-			? serverPlayer.position().add(look.scale(DASH_DISTANCE))
+		Vec3 startPos = serverPlayer.position();
+		Vec3 rawDest = hit.getType() == HitResult.Type.MISS
+			? startPos.add(look.scale(DASH_DISTANCE))
 			: hit.getLocation().subtract(look.scale(0.6));
+		Vec3 travel = rawDest.subtract(startPos);
+		double maxDist = travel.length();
+		Vec3 dir = maxDist > 1.0E-4 ? travel.scale(1.0 / maxDist) : look;
+		Vec3 dest = startPos;
+		for (double d = maxDist; d >= 0.0; d -= 0.5) {
+			Vec3 candidate = startPos.add(dir.scale(d));
+			AABB movedBox = serverPlayer.getBoundingBox().move(candidate.subtract(startPos));
+			if (serverLevel.noCollision(serverPlayer, movedBox)) {
+				dest = candidate;
+				break;
+			}
+		}
 
 		serverLevel.sendParticles(ParticleTypes.PORTAL, serverPlayer.getX(), serverPlayer.getY() + 1.0, serverPlayer.getZ(), 16, 0.35, 0.6, 0.35, 0.1);
 		serverLevel.playSound(null, serverPlayer.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 0.85F, 1.2F);
