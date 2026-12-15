@@ -113,7 +113,7 @@ public final class RefineStation {
 					serverLevel.sendParticles(ParticleTypes.END_ROD, player.getX(), player.getY(0.6), player.getZ(), 24, 0.6, 0.7, 0.6, 0.08);
 					serverLevel.sendParticles(ParticleTypes.WAX_ON, player.getX(), player.getY(0.5), player.getZ(), 20, 0.55, 0.6, 0.55, 0.1);
 				}
-				player.sendSystemMessage(Component.literal("✦ Masterwork Forged! Your ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+				player.sendSystemMessage(Component.literal("[*] Masterwork Forged! Your ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
 					.append(piece.getHoverName().copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
 					.append(Component.literal(" reached +" + next + "!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)), false);
 			} else {
