@@ -109,7 +109,7 @@ public record SpellNumbers(
 	/** Memorize: its targets are the fully charged staff attacks it lasts for. */
 	public static final SpellNumbers MEMORIZE = builder("memorize").targets(10).build();
 	/** Soul Vulcan: a minute, the cast does not stretch it; its targets are the extra bolts per staff attack. */
-	public static final SpellNumbers SOUL_VULCAN = builder("soul_vulcan").damage(0.8f).duration(1200, Scale.FIXED).targets(5).build();
+	public static final SpellNumbers SOUL_VULCAN = builder("soul_vulcan").damage(0.45f).duration(1200, Scale.FIXED).targets(5).build();
 	/** Spell Writer: its targets are the scrolls one cast writes. */
 	public static final SpellNumbers SPELL_WRITER = builder("spell_writer").targets(32).build();
 	public static final SpellNumbers SILENT_ZONE = builder("silent_zone").radius(8.0).duration(300, Scale.OFFENSIVE).build();

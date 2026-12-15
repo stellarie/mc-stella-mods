@@ -236,7 +236,7 @@ public final class SpellSounds {
 		level.playSound(
 			null, pos.x, pos.y, pos.z,
 			SoundEvents.BREEZE_SLIDE, SoundSource.PLAYERS,
-			0.22F, pitch * variation
+			0.55F, pitch * variation
 		);
 	}
 
@@ -279,7 +279,7 @@ public final class SpellSounds {
 			level.playSound(
 				null, pos.x, pos.y, pos.z,
 				layer.sound(), SoundSource.PLAYERS,
-				layer.volume(), layer.pitch() * variation
+				Math.min(0.95F, layer.volume() * 2.2F), layer.pitch() * variation
 			);
 		}
 	}

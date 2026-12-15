@@ -32,9 +32,9 @@ final class SoulVulcan {
 	static final double RANGE = 24.0;
 	static final double FALLBACK_DISTANCE = 14.0;
 	static final double CONE_COS = 0.5; // cos(60 deg) for 120-degree forward cone
-	static final float SOUL_FLAT_DAMAGE = 0.8F;
-	static final float RESONANCE_PER_HIT = 0.06F;
-	static final int RESONANCE_MAX_STACKS = 25;
+	static final float SOUL_FLAT_DAMAGE = 0.45F;
+	static final float RESONANCE_PER_HIT = 0.03F;
+	static final int RESONANCE_MAX_STACKS = 15;
 	static final int FINISHER_DEBUFF_TICKS = 60;
 	static final int FINISHER_COLOR = 0xD8B4FF;
 	static final int BASE_IMPACT_TICKS = 10;
