@@ -177,4 +177,56 @@ public final class JobGameTest {
 		helper.assertTrue(player.getInventory().contains(stack -> stack.is(com.stella.rpg.job.JobItems.MAGE_STAFF)), "the mage got no staff");
 		helper.succeed();
 	}
+
+	@GameTest
+	public void changeJobRequiresLevel100AndExistingJob(final GameTestHelper helper) {
+		ServerPlayer unassigned = RpgTestSupport.player(helper);
+		unassigned.experienceLevel = Jobs.CHANGE_MIN_LEVEL;
+		helper.assertTrue(!Jobs.changeJob(unassigned, Job.MAGE) && Jobs.of(unassigned) == Job.NONE,
+			"unassigned player changed to " + Jobs.of(unassigned));
+
+		ServerPlayer player = RpgTestSupport.player(helper);
+		player.experienceLevel = Jobs.MIN_LEVEL;
+		helper.assertTrue(Jobs.choose(player, Job.ARCHER), "choose refused");
+
+		player.experienceLevel = Jobs.CHANGE_MIN_LEVEL - 1;
+		helper.assertTrue(!Jobs.changeJob(player, Job.MAGE) && Jobs.of(player) == Job.ARCHER,
+			"level 99 changed to " + Jobs.of(player));
+
+		player.experienceLevel = Jobs.CHANGE_MIN_LEVEL;
+		helper.assertTrue(!Jobs.changeJob(player, Job.NONE), "NONE accepted");
+		helper.assertTrue(!Jobs.changeJob(player, Job.ARCHER), "same job accepted");
+		helper.assertTrue(Jobs.changeJob(player, Job.MAGE) && Jobs.of(player) == Job.MAGE,
+			"valid change failed: " + Jobs.of(player));
+		RpgTestSupport.result("changeJobRequiresLevel100AndExistingJob", "job=" + Jobs.of(player));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void changeJobPreservesTrialsAndDeduplicatesBonusJobs(final GameTestHelper helper) {
+		ServerPlayer player = RpgTestSupport.player(helper);
+		player.experienceLevel = Jobs.CHANGE_MIN_LEVEL;
+		helper.assertTrue(Jobs.choose(player, Job.ARCHER), "choose refused");
+		helper.assertTrue(Jobs.grantTrial(player, 40) && Jobs.grantTrial(player, 70), "trials refused");
+		player.getInventory().clearContent();
+
+		helper.assertTrue(Jobs.changeJob(player, Job.MAGE), "first change refused");
+		helper.assertTrue(Jobs.of(player) == Job.MAGE, "job=" + Jobs.of(player));
+		helper.assertTrue(Jobs.trialsDone(player).equals(Set.of(40, 70)), "trials=" + Jobs.trialsDone(player));
+		helper.assertTrue(Jobs.bonusJobs(player).equals(java.util.List.of("archer", "mage")),
+			"bonusJobs=" + Jobs.bonusJobs(player));
+		helper.assertTrue(!player.getInventory().contains(stack -> stack.is(com.stella.rpg.job.JobItems.MAGE_STAFF)),
+			"job change granted starter kit");
+
+		int dexAfterFirstMage = StatBonuses.bonus(player, Stat.DEX);
+		helper.assertTrue(Jobs.changeJob(player, Job.ARCHER), "change back refused");
+		helper.assertTrue(Jobs.changeJob(player, Job.MAGE), "repeat change refused");
+		helper.assertTrue(Jobs.bonusJobs(player).equals(java.util.List.of("archer", "mage")),
+			"duplicate bonusJobs=" + Jobs.bonusJobs(player));
+		helper.assertTrue(StatBonuses.bonus(player, Stat.DEX) == dexAfterFirstMage,
+			"bonus duplicated: " + StatBonuses.bonus(player, Stat.DEX) + " vs " + dexAfterFirstMage);
+		RpgTestSupport.result("changeJobPreservesTrialsAndDeduplicatesBonusJobs",
+			"trials=" + Jobs.trialsDone(player) + " bonusJobs=" + Jobs.bonusJobs(player));
+		helper.succeed();
+	}
 }

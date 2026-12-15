@@ -1,12 +1,17 @@
 package com.stella.rpg.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.stella.rpg.SecondHotbar;
+import com.stella.rpg.StellaRpg;
 import com.stella.rpg.client.mixin.client.ContainerScreenPositionAccessor;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -26,6 +31,7 @@ import net.minecraft.world.inventory.Slot;
  */
 @Environment(EnvType.CLIENT)
 public final class SecondHotbarClient {
+	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(StellaRpg.id("second_hotbar"));
 	private static final int WIDTH = 24;
 	private static final int HEIGHT = 20;
 	/** The gap between the toggle and the hotbar row's top. */
@@ -34,17 +40,30 @@ public final class SecondHotbarClient {
 	private static final int FILL_HOVER = 0xFF8B8B8B;
 	private static final int EDGE = 0xFF000000;
 	private static final int TEXT = 0xFFFFFFFF;
+	private static KeyMapping swapKey;
 
 	private SecondHotbarClient() {
 	}
 
 	public static void register() {
+		swapKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+			"key.mod-stella-rpg.swap_hotbar", InputConstants.KEY_X, CATEGORY
+		));
+		ClientTickEvents.END_CLIENT_TICK.register(SecondHotbarClient::pollSwapKey);
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
 			if (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) {
 				ScreenEvents.afterExtract(screen).register((rendered, graphics, mouseX, mouseY, delta) -> draw(graphics, screen, mouseX, mouseY));
 				ScreenMouseEvents.allowMouseClick(screen).register((clicked, event) -> !press(clicked, event.x(), event.y()));
 			}
 		});
+	}
+
+	private static void pollSwapKey(final Minecraft client) {
+		while (swapKey.consumeClick()) {
+			if (client.player != null && client.gui.screen() == null && !client.player.isSpectator() && active()) {
+				ClientPlayNetworking.send(new SecondHotbar.SwapPayload());
+			}
+		}
 	}
 
 	/** A server with this mod, and an inventory to read the rows from. */

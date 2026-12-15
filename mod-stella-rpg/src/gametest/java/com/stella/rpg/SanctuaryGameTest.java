@@ -1,6 +1,7 @@
 package com.stella.rpg;
 
 import com.stella.rpg.job.Job;
+import com.stella.rpg.job.Jobs;
 import com.stella.rpg.job.Sanctuary;
 import java.util.ArrayList;
 import java.util.List;
@@ -213,6 +214,43 @@ public final class SanctuaryGameTest {
 				"the respawned priest healed " + healed.getFirst()[1]);
 			pet.discard();
 			InnateTestSupport.retire(reborn);
+			helper.succeed();
+		});
+	}
+
+	@GameTest(maxTicks = 70)
+	public void completedTrialsScaleSanctuaryPulseUpToCap(final GameTestHelper helper) {
+		ServerPlayer priest = InnateTestSupport.player(helper, Job.PRIEST, 200);
+		helper.assertTrue(InnateTestSupport.near(Sanctuary.share(priest), Sanctuary.SHARE),
+			"zero-trial share was " + Sanctuary.share(priest));
+		Jobs.grantTrial(priest, 40);
+		Jobs.grantTrial(priest, 70);
+		helper.assertTrue(InnateTestSupport.near(Sanctuary.share(priest), Sanctuary.SHARE * 1.10),
+			"two-trial share was " + Sanctuary.share(priest));
+		Jobs.grantTrial(priest, 100);
+		Jobs.grantTrial(priest, 130);
+		Jobs.grantTrial(priest, 160);
+		Jobs.grantTrial(priest, 190);
+		double expectedShare = Sanctuary.SHARE * 1.25;
+		helper.assertTrue(InnateTestSupport.near(Sanctuary.share(priest), expectedShare),
+			"six-trial share was " + Sanctuary.share(priest) + ", expected " + expectedShare);
+		Wolf pet = pet(helper, priest, 4, 2);
+		Spider foe = InnateTestSupport.dummy(helper, EntityTypes.SPIDER, 2, 4);
+		Trace petTrace = Trace.of(helper, pet);
+		Trace foeTrace = Trace.of(helper, foe);
+		helper.runAfterDelay(Sanctuary.PULSE_TICKS + 8L, () -> {
+			List<double[]> healed = petTrace.changes();
+			List<double[]> hurt = foeTrace.changes();
+			RpgTestSupport.result("completedTrialsScaleSanctuaryPulseUpToCap",
+				"share=" + Sanctuary.share(priest) + " healed=" + summary(healed) + " hurt=" + summary(hurt));
+			helper.assertTrue(!healed.isEmpty() && !hurt.isEmpty(), "scaled sanctuary did not pulse");
+			helper.assertTrue(InnateTestSupport.near(healed.getFirst()[1], expectedShare * pet.getMaxHealth()),
+				"pet healed " + healed.getFirst()[1] + ", expected " + (expectedShare * pet.getMaxHealth()));
+			helper.assertTrue(InnateTestSupport.near(-hurt.getFirst()[1], expectedShare * foe.getMaxHealth()),
+				"foe lost " + -hurt.getFirst()[1] + ", expected " + (expectedShare * foe.getMaxHealth()));
+			pet.discard();
+			foe.discard();
+			InnateTestSupport.retire(priest);
 			helper.succeed();
 		});
 	}

@@ -1,15 +1,21 @@
 package com.stella.rpg;
 
+import com.stella.rpg.job.JobItems;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.enchantment.Enchantments;
 
 /** The numbers a skill book reads from {@link RpgSkills}. */
@@ -99,6 +105,39 @@ public final class RpgSkillsGameTest {
 		RpgTestSupport.result("RpgSkillsGameTest.healGrowsWithVit", "vit0=" + low + " vit100=" + high);
 		helper.assertTrue(high > low, "VIT 100 did not beat VIT 0: " + high + " vs " + low);
 		helper.assertTrue(Math.abs(high - low - 200.0 / RpgScale.k()) < EPSILON, "VIT does not count twice: " + (high - low));
+		helper.succeed();
+	}
+
+	@GameTest
+	public void skillHealAppliesPerksToTargetOnly(final GameTestHelper helper) {
+		ServerPlayer priest = RpgTestSupport.player(helper);
+		RpgTestSupport.setStat(priest, Stat.VIT, 20);
+		ItemStack garbs = new ItemStack(JobItems.PRIEST_GARBS);
+		CustomData.update(DataComponents.CUSTOM_DATA, garbs, tag -> tag.putInt("stella_refine", 15));
+		priest.setItemSlot(EquipmentSlot.CHEST, garbs);
+
+		ServerPlayer plain = RpgTestSupport.player(helper);
+		RpgTestSupport.setStat(plain, Stat.VIT, 20);
+
+		ServerPlayer ally = RpgTestSupport.player(helper);
+		ServerPlayer bystander = RpgTestSupport.player(helper);
+		ally.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
+		bystander.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
+
+		double healed = RpgSkills.skillHeal(priest, ally, 1.0);
+		bystander.heal(1.0F);
+		RpgSkills.skillHeal(plain, bystander, 1.0);
+
+		RpgTestSupport.result("RpgSkillsGameTest.skillHealAppliesPerksToTargetOnly",
+			"healed=" + healed + " allyWeakness=" + ally.hasEffect(MobEffects.WEAKNESS)
+				+ " allyRegen=" + ally.hasEffect(MobEffects.REGENERATION)
+				+ " bystanderWeakness=" + bystander.hasEffect(MobEffects.WEAKNESS)
+				+ " bystanderRegen=" + bystander.hasEffect(MobEffects.REGENERATION));
+		helper.assertTrue(healed > 0.0, "skillHeal returned " + healed);
+		helper.assertTrue(!ally.hasEffect(MobEffects.WEAKNESS), "skillHeal did not cleanse ally");
+		helper.assertTrue(ally.hasEffect(MobEffects.REGENERATION), "skillHeal did not grant regeneration to ally");
+		helper.assertTrue(bystander.hasEffect(MobEffects.WEAKNESS), "bystander lost weakness from another healer");
+		helper.assertTrue(!bystander.hasEffect(MobEffects.REGENERATION), "bystander gained regeneration from another healer");
 		helper.succeed();
 	}
 

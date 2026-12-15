@@ -76,7 +76,14 @@ public final class RpgSkills {
 	/** Level plus two times VIT, times the coefficient. */
 	public static double skillHeal(final LivingEntity caster, final double coefficient) {
 		double vit = StatBonuses.effective(caster, Stat.VIT);
-		return (level(caster) + HEAL_PER_VIT * vit) * coefficient / RpgScale.k() * JobItems.healingFactor(caster);
+		double amount = (level(caster) + HEAL_PER_VIT * vit) * coefficient / RpgScale.k() * JobItems.healingFactor(caster);
+		JobItems.rememberPendingHeal(caster, amount);
+		return amount;
+	}
+
+	/** Heals the target using the caster's skill heal amount and applies attributed garbs perks. */
+	public static double skillHeal(final LivingEntity caster, final LivingEntity target, final double coefficient) {
+		return JobItems.healTarget(caster, target, skillHeal(caster, coefficient));
 	}
 
 	/** The effect duration multiplier. It has the cap of the INT one. */

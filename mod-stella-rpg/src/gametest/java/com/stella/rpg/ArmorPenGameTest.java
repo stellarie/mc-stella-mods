@@ -16,7 +16,7 @@ import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-/** Armor penetration of a melee or projectile hit, and the crit that ignores all armor. */
+/** Armor penetration of a melee or projectile hit, and the crit armor penetration cap. */
 public final class ArmorPenGameTest {
 	private static final float HIT = 6.0F;
 	private static final float ARMOR = 20.0F;
@@ -83,15 +83,17 @@ public final class ArmorPenGameTest {
 	}
 
 	@GameTest
-	public void critIgnoresAllArmor(final GameTestHelper helper) {
+	public void critCapsArmorPenetration(final GameTestHelper helper) {
 		fixRolls(true);
 		try {
+			float cap = (float) RpgCombat.CRIT_ARMOR_PEN_CAP;
 			ServerLevel level = helper.getLevel();
 			ServerPlayer player = RpgTestSupport.realPlayer(helper);
 			RpgTestSupport.bare(player);
 			DamageSource byPlayer = level.damageSources().playerAttack(player);
 			Zombie victim = armored(helper);
-			float playerExpected = expected(victim, byPlayer, 1.0F);
+			float playerExpected = expected(victim, byPlayer, cap);
+			float playerUncapped = expected(victim, byPlayer, 1.0F);
 			float playerLoss = lossOf(level, victim, byPlayer);
 
 			Zombie attacker = helper.spawnMob(EntityTypes.ZOMBIE, 1, 1, 2).withNoFreeWill().spawn();
@@ -100,11 +102,15 @@ public final class ArmorPenGameTest {
 			RpgTestSupport.bare(target);
 			arm(target);
 			DamageSource byMob = level.damageSources().mobAttack(attacker);
-			float mobExpected = expected(target, byMob, 1.0F);
+			float mobExpected = expected(target, byMob, cap);
+			float mobUncapped = expected(target, byMob, 1.0F);
 			float mobLoss = lossOf(level, target, byMob);
-			RpgTestSupport.result("critIgnoresAllArmor", "player=" + playerLoss + "/" + playerExpected + " mob=" + mobLoss + "/" + mobExpected);
+			RpgTestSupport.result("critCapsArmorPenetration", "cap=" + cap + " player=" + playerLoss + "/" + playerExpected
+				+ " mob=" + mobLoss + "/" + mobExpected);
 			helper.assertTrue(Math.abs(playerLoss - playerExpected) < 0.01F * RpgScale.kf(), "a player crit lost " + playerLoss + " expected " + playerExpected);
+			helper.assertTrue(playerLoss < playerUncapped, "a player crit ignored all armor: " + playerLoss + " vs " + playerUncapped);
 			helper.assertTrue(Math.abs(mobLoss - mobExpected) < 0.01F * RpgScale.kf(), "a mob crit lost " + mobLoss + " expected " + mobExpected);
+			helper.assertTrue(mobLoss < mobUncapped, "a mob crit ignored all armor: " + mobLoss + " vs " + mobUncapped);
 		} finally {
 			reset();
 		}

@@ -61,9 +61,10 @@ public final class RpgNet {
 	}
 
 	public static void syncIfChanged(final ServerPlayer player) {
+		StatsSyncPayload current = StatsSyncPayload.of(player);
 		StatsSyncPayload last = LAST_SENT.get(player.getUUID());
-		if (last == null || !last.equals(StatsSyncPayload.of(player))) {
-			sync(player);
+		if (last == null || !last.equals(current)) {
+			send(player, current);
 		}
 	}
 

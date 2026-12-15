@@ -2,6 +2,8 @@ package com.stella.rpg;
 
 import com.stella.rpg.job.ArcaneWard;
 import com.stella.rpg.job.Job;
+import com.stella.rpg.job.JobInnates;
+import com.stella.rpg.job.Jobs;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -17,7 +19,7 @@ import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.monster.spider.Spider;
 
 /**
- * The Mage innate: an absorption shield of (MATK / 100) x 10 percent of max health that refills 300 ticks after the
+ * The Mage innate: an absorption shield of (MATK / 100) x 10 percent of max health that refills 200 ticks after the
  * last hit. When it breaks, hostile mobs within 3 blocks take (MATK / 100) x 5 percent of the max health of the mage.
  */
 public final class ArcaneWardGameTest {
@@ -33,17 +35,18 @@ public final class ArcaneWardGameTest {
 	}
 
 	private static double matk(final ServerPlayer player) {
-		return RpgSpells.matkFromInt(StatBonuses.effective(player, Stat.INT)) / 300.0;
+		return RpgSpells.matkFromInt(StatBonuses.effective(player, Stat.INT)) / ArcaneWard.MATK_PER_UNIT;
 	}
 
 	private static double shield(final ServerPlayer player) {
-		return ArcaneWard.SHIELD_SHARE * matk(player) * player.getMaxHealth();
+		return ArcaneWard.SHIELD_SHARE * matk(player) * player.getMaxHealth() * JobInnates.effectivenessMultiplier(player);
 	}
 
 	@GameTest(maxTicks = 40)
 	public void theShieldIsTenPercentOfMaxHealthPerHundredMatk(final GameTestHelper helper) {
-		helper.assertTrue(ArcaneWard.SHIELD_SHARE == 0.10 && ArcaneWard.BURST_SHARE == 0.05 && ArcaneWard.REFILL_TICKS == 300
-			&& ArcaneWard.BURST_RADIUS == 3.0, "the ward numbers drifted from 10 percent, 5 percent, 300 ticks and 3 blocks");
+		helper.assertTrue(ArcaneWard.SHIELD_SHARE == 0.10 && ArcaneWard.BURST_SHARE == 0.05 && ArcaneWard.REFILL_TICKS == 200
+			&& ArcaneWard.BURST_RADIUS == 3.0 && ArcaneWard.MATK_PER_UNIT == 100.0,
+			"the ward numbers drifted from 10 percent, 5 percent, 200 ticks, 3 blocks and 100 MATK per unit");
 		ServerPlayer mage = mage(helper, INT_POINTS);
 		ServerPlayer control = InnateTestSupport.player(helper, Job.PRIEST, LEVEL);
 		RpgTestSupport.setStat(control, Stat.INT, INT_POINTS);
@@ -68,8 +71,8 @@ public final class ArcaneWardGameTest {
 		});
 	}
 
-	@GameTest(maxTicks = 520)
-	public void theShieldRefillsThreeHundredTicksAfterTheLastHit(final GameTestHelper helper) {
+	@GameTest(maxTicks = 400)
+	public void theShieldRefillsTwoHundredTicksAfterTheLastHit(final GameTestHelper helper) {
 		ServerPlayer mage = mage(helper, INT_POINTS);
 		float[] full = {0.0F};
 		float[] afterFirst = {0.0F};
@@ -84,17 +87,17 @@ public final class ArcaneWardGameTest {
 			InnateTestSupport.hit(helper, mage, 0.1 * full[0]);
 			afterSecond[0] = mage.getAbsorptionAmount();
 		});
-		// Past 300 ticks from the first hit, but not from the second.
+		// Past 200 ticks from the first hit, but not from the second.
 		helper.runAfterDelay(6L + ArcaneWard.REFILL_TICKS + 10L, () -> helper.assertTrue(mage.getAbsorptionAmount() == afterSecond[0],
-			"the shield refilled to " + mage.getAbsorptionAmount() + " 300 ticks after the first hit, but a later hit came since"));
+			"the shield refilled to " + mage.getAbsorptionAmount() + " 200 ticks after the first hit, but a later hit came since"));
 		helper.runAfterDelay(second + ArcaneWard.REFILL_TICKS - 20L, () -> helper.assertTrue(mage.getAbsorptionAmount() == afterSecond[0],
-			"the shield refilled to " + mage.getAbsorptionAmount() + " before 300 ticks passed"));
+			"the shield refilled to " + mage.getAbsorptionAmount() + " before 200 ticks passed"));
 		helper.runAfterDelay(second + ArcaneWard.REFILL_TICKS + 20L, () -> {
-			RpgTestSupport.result("theShieldRefillsThreeHundredTicksAfterTheLastHit",
+			RpgTestSupport.result("theShieldRefillsTwoHundredTicksAfterTheLastHit",
 				"full=" + full[0] + " afterFirst=" + afterFirst[0] + " afterSecond=" + afterSecond[0] + " now=" + mage.getAbsorptionAmount());
 			helper.assertTrue(full[0] > 0.0F && afterFirst[0] < full[0] && afterSecond[0] < afterFirst[0], "the hits did not wear the shield");
 			helper.assertTrue(InnateTestSupport.near(mage.getAbsorptionAmount(), full[0]),
-				"the shield is " + mage.getAbsorptionAmount() + " after 300 quiet ticks, expected " + full[0]);
+				"the shield is " + mage.getAbsorptionAmount() + " after 200 quiet ticks, expected " + full[0]);
 			InnateTestSupport.retire(mage);
 			helper.succeed();
 		});
@@ -150,7 +153,7 @@ public final class ArcaneWardGameTest {
 		helper.runAfterDelay(4L, () -> {
 			float ward = mage.getAbsorptionAmount();
 			helper.assertTrue(ward > 0.0F, "the mage holds no shield");
-			mage.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2_000, 4));
+			mage.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 2_000, 19));
 			float grant = mage.getAbsorptionAmount();
 			helper.runAfterDelay(40L, () -> {
 				RpgTestSupport.result("theWardNeitherStacksWithNorErasesAnAbsorptionEffect",
@@ -220,6 +223,31 @@ public final class ArcaneWardGameTest {
 			InnateTestSupport.retire(reborn);
 			helper.succeed();
 		});
+	}
+
+	@GameTest(maxTicks = 40)
+	public void completedTrialsScaleWardCapacityUpToTwentyFivePercent(final GameTestHelper helper) {
+		ServerPlayer mage = mage(helper, INT_POINTS);
+		float base = ArcaneWard.capacity(mage);
+		Jobs.grantTrial(mage, 40);
+		Jobs.grantTrial(mage, 70);
+		double expectedTwo = ArcaneWard.SHIELD_SHARE * matk(mage) * mage.getMaxHealth() * 1.10;
+		float atTwo = ArcaneWard.capacity(mage);
+		Jobs.grantTrial(mage, 100);
+		Jobs.grantTrial(mage, 130);
+		Jobs.grantTrial(mage, 160);
+		double expectedFive = ArcaneWard.SHIELD_SHARE * matk(mage) * mage.getMaxHealth() * 1.25;
+		float atFive = ArcaneWard.capacity(mage);
+		Jobs.grantTrial(mage, 190);
+		double expectedSix = ArcaneWard.SHIELD_SHARE * matk(mage) * mage.getMaxHealth() * 1.25;
+		float atSix = ArcaneWard.capacity(mage);
+		RpgTestSupport.result("completedTrialsScaleWardCapacityUpToTwentyFivePercent",
+			"base=" + base + " atTwo=" + atTwo + " atFive=" + atFive + " atSix=" + atSix);
+		helper.assertTrue(InnateTestSupport.near(atTwo, expectedTwo), "two trials gave capacity " + atTwo + ", expected " + expectedTwo);
+		helper.assertTrue(InnateTestSupport.near(atFive, expectedFive), "five trials gave capacity " + atFive + ", expected " + expectedFive);
+		helper.assertTrue(InnateTestSupport.near(atSix, expectedSix), "six trials gave capacity " + atSix + ", expected " + expectedSix);
+		InnateTestSupport.retire(mage);
+		helper.succeed();
 	}
 
 	private static void drain(final RpgTestSupport.Recorded recorded) {

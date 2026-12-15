@@ -199,17 +199,66 @@ public final class JobItemGameTest {
 
 		// garbs at +15: 30 percent less from undead, the heal cleanses one effect and grants Regeneration
 		ServerPlayer priest = RpgTestSupport.player(helper);
+		priest.experienceLevel = 20;
 		priest.setItemSlot(EquipmentSlot.CHEST, refined(JobItems.PRIEST_GARBS, 15));
 		float undead = undeadShare(helper, priest);
 		helper.assertTrue(Math.abs(undead - 0.7F) < 0.001F, "garbs +15 undead share " + undead);
 
 		ServerPlayer ally = RpgTestSupport.player(helper);
 		ally.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
-		RpgSpells.spellHeal(priest, 10.0);
-		ally.heal(1.0F);
+		RpgSpells.spellHeal(priest, ally, 10.0);
 		RpgTestSupport.result("refinePerks", "weakness=" + ally.hasEffect(MobEffects.WEAKNESS) + " regen=" + ally.hasEffect(MobEffects.REGENERATION));
 		helper.assertTrue(!ally.hasEffect(MobEffects.WEAKNESS), "the heal kept the harmful effect");
 		helper.assertTrue(ally.hasEffect(MobEffects.REGENERATION), "the heal gave no Regeneration");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void concurrentHealersDoNotTransferPerks(final GameTestHelper helper) {
+		ServerPlayer priest = RpgTestSupport.player(helper);
+		priest.experienceLevel = 20;
+		priest.setItemSlot(EquipmentSlot.CHEST, refined(JobItems.PRIEST_GARBS, 15));
+
+		ServerPlayer plainHealer = RpgTestSupport.player(helper);
+		plainHealer.experienceLevel = 20;
+
+		ServerPlayer priestTarget = RpgTestSupport.player(helper);
+		ServerPlayer plainTarget = RpgTestSupport.player(helper);
+		ServerPlayer vanillaTarget = RpgTestSupport.player(helper);
+		ServerPlayer farTarget = RpgTestSupport.player(helper);
+		farTarget.setPos(priest.getX() + 60.0, priest.getY(), priest.getZ());
+
+		priestTarget.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
+		plainTarget.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
+		vanillaTarget.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
+		farTarget.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400));
+
+		// Pure calculation must not attribute perks to a subsequent unrelated vanilla heal.
+		RpgSpells.spellHeal(priest, 10.0);
+		vanillaTarget.heal(1.0F);
+		helper.assertTrue(vanillaTarget.hasEffect(MobEffects.WEAKNESS), "unrelated vanilla heal cleansed weakness");
+		helper.assertTrue(!vanillaTarget.hasEffect(MobEffects.REGENERATION), "unrelated vanilla heal granted regeneration");
+
+		// Explicit attributed heal applies perks to the priest's target only.
+		RpgSpells.spellHeal(priest, priestTarget, 10.0);
+		helper.assertTrue(!priestTarget.hasEffect(MobEffects.WEAKNESS), "priest heal did not cleanse its target");
+		helper.assertTrue(priestTarget.hasEffect(MobEffects.REGENERATION), "priest heal did not grant regeneration");
+
+		// A concurrent healer in the same tick cannot inherit the priest's perks.
+		RpgSpells.spellHeal(plainHealer, plainTarget, 10.0);
+		helper.assertTrue(plainTarget.hasEffect(MobEffects.WEAKNESS), "concurrent plain healer inherited cleanse");
+		helper.assertTrue(!plainTarget.hasEffect(MobEffects.REGENERATION), "concurrent plain healer inherited regeneration");
+
+		// Range check still blocks perks beyond 48 blocks.
+		RpgSpells.spellHeal(priest, farTarget, 10.0);
+		helper.assertTrue(farTarget.hasEffect(MobEffects.WEAKNESS), "out-of-range target received cleanse");
+		helper.assertTrue(!farTarget.hasEffect(MobEffects.REGENERATION), "out-of-range target received regeneration");
+
+		RpgTestSupport.result("concurrentHealersDoNotTransferPerks",
+			"priestTargetCleansed=" + !priestTarget.hasEffect(MobEffects.WEAKNESS)
+				+ " plainTargetKeptWeakness=" + plainTarget.hasEffect(MobEffects.WEAKNESS)
+				+ " vanillaKeptWeakness=" + vanillaTarget.hasEffect(MobEffects.WEAKNESS)
+				+ " farKeptWeakness=" + farTarget.hasEffect(MobEffects.WEAKNESS));
 		helper.succeed();
 	}
 

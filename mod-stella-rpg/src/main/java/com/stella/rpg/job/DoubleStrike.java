@@ -115,6 +115,11 @@ public final class DoubleStrike {
 		noted = striking || !JobInnates.has(attacker, Innate.DOUBLE_STRIKE) ? null : new Swing(attacker, victim, amount, strength);
 	}
 
+	/** Effective activation probability for this attacker, scaled by completed trials and clamped to 1.0. */
+	public static double chance(final ServerPlayer attacker) {
+		return Math.min(1.0, CHANCE * JobInnates.effectivenessMultiplier(attacker));
+	}
+
 	private static void afterDamage(
 		final LivingEntity victim, final DamageSource source, final float baseDamage, final float damageTaken, final boolean blocked
 	) {
@@ -125,7 +130,7 @@ public final class DoubleStrike {
 			return;
 		}
 		ServerPlayer attacker = swing.attacker();
-		if (ROLLERS.getOrDefault(attacker.getUUID(), FAIR).roll(attacker, attacker.getRandom(), CHANCE)) {
+		if (ROLLERS.getOrDefault(attacker.getUUID(), FAIR).roll(attacker, attacker.getRandom(), chance(attacker))) {
 			PENDING.add(new Pending(attacker.getUUID(), victim.getUUID(), swing.amount(), swing.strength(), clock + DELAY_TICKS));
 		}
 	}

@@ -138,7 +138,7 @@ public final class LevelRulesGameTest {
 		// A crit skips the 60 percent resistance. The victim's LUK 300 takes a quarter off.
 		helper.assertTrue(Math.abs(crit - 7.5F) < 0.001F, "a spell crit took " + crit + " expected 7.5");
 		helper.assertTrue(Math.abs(stranger - 4.0F) < 0.001F, "a crit of another caster applied: " + stranger);
-		helper.assertTrue(armor == 1.0, "a spell crit ignored " + armor + " of the armor");
+		helper.assertTrue(Math.abs(armor - 0.55) < 1e-6, "a spell crit ignored " + armor + " of the armor");
 		helper.assertTrue(Math.abs(afterReroll - 4.0F) < 0.001F, "the crit mark outlived a new plain cast: " + afterReroll);
 		helper.succeed();
 	}

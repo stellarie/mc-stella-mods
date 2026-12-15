@@ -26,5 +26,6 @@ public final class StellaRpgClient implements ClientModInitializer {
 		WeaponSlotClient.register();
 		SecondHotbarClient.register();
 		AutoPickupClient.register();
+		ArcaneWardRenderer.register();
 	}
 }

@@ -25,7 +25,7 @@ public final class StatsTabs {
 	public static final int BAG = 1;
 	public static final int STATS = 2;
 
-	private static final int SIZE = 28;
+	public static final int SIZE = 28;
 	private static final int STEP = 29;
 	private static final int ACTIVE_FILL = 0xFFC6C6C6;
 	private static final int IDLE_FILL = 0xFF8B8B8B;

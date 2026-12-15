@@ -18,6 +18,6 @@ public abstract class RpgScaleHealMixin {
 
 	@Inject(method = "heal", at = @At("HEAD"))
 	private void stellaRpg$healPerks(final float heal, final CallbackInfo ci) {
-		JobItems.onHeal((LivingEntity) (Object) this);
+		JobItems.onHeal((LivingEntity) (Object) this, heal / RpgScale.kf());
 	}
 }

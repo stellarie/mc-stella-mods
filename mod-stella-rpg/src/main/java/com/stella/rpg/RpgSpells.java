@@ -138,7 +138,14 @@ public final class RpgSpells {
 	/** Level plus INT plus VIT times the coefficient, in vanilla units. */
 	public static double spellHeal(final LivingEntity caster, final double coefficient) {
 		int stats = StatBonuses.effective(caster, Stat.INT) + StatBonuses.effective(caster, Stat.VIT);
-		return (level(caster) + stats) * coefficient / RpgScale.k() * JobItems.healingFactor(caster);
+		double amount = (level(caster) + stats) * coefficient / RpgScale.k() * JobItems.healingFactor(caster);
+		JobItems.rememberPendingHeal(caster, amount);
+		return amount;
+	}
+
+	/** Heals the target using the caster's spell heal amount and applies attributed garbs perks. */
+	public static double spellHeal(final LivingEntity caster, final LivingEntity target, final double coefficient) {
+		return JobItems.healTarget(caster, target, spellHeal(caster, coefficient));
 	}
 
 	/** The spell duration multiplier from INT. {@code mod-stella-spells} reads it by name. */

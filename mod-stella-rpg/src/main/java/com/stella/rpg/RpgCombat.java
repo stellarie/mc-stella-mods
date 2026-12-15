@@ -8,7 +8,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.Holder;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
@@ -50,6 +54,10 @@ public final class RpgCombat {
 
 	private static final Roller FAIR = (attacker, random, chance) -> chance > 0.0 && random.nextDouble() < chance;
 	private static volatile Roller roller = FAIR;
+	/** The share of armor and toughness a critical hit ignores. */
+	public static final double CRIT_ARMOR_PEN_CAP = 0.55;
+	/** The maximum combined damage reduction share from REDUCTION_PCT affixes. */
+	public static final double REDUCTION_PCT_CAP = 0.75;
 	/** An attacker with Nausea misses this share of its attacks, for no damage. */
 	public static final double NAUSEA_FUMBLE_CHANCE = 0.70;
 	private static volatile Roller fumbleRoller = FAIR;
@@ -145,8 +153,18 @@ public final class RpgCombat {
 		if (roller.roll(attacker, attacker.getRandom(), chance)) {
 			scaled *= CritBonuses.critMultiplier(attacker);
 			CRIT_VICTIM.set(victim);
+			if (attacker instanceof ServerPlayer) {
+				emitCritSpark(victim);
+			}
 		}
 		return (float) scaled;
+	}
+
+	private static void emitCritSpark(final LivingEntity victim) {
+		if (victim.level() instanceof ServerLevel serverLevel) {
+			serverLevel.sendParticles(ParticleTypes.END_ROD, victim.getX(), victim.getY(0.6), victim.getZ(), 6, 0.25, 0.25, 0.25, 0.06);
+			serverLevel.playSound(null, victim.blockPosition(), SoundEvents.AMETHYST_CLUSTER_HIT, SoundSource.PLAYERS, 0.35F, 1.6F);
+		}
 	}
 
 	/** A projectile with this tag deals the amount another mod set: the dice, the status ATK and the crit roll skip it. */
@@ -216,10 +234,10 @@ public final class RpgCombat {
 		return CRIT_VICTIM.get() == victim;
 	}
 
-	/** The share of armor and toughness a hit ignores. A crit ignores all of it. A mob uses the mobs mod piercing. */
+	/** The share of armor and toughness a hit ignores. A crit ignores up to {@link #CRIT_ARMOR_PEN_CAP}. A mob uses the mobs mod piercing. */
 	public static double armorIgnored(final LivingEntity victim, final DamageSource source) {
 		if (isCrit(victim, source)) {
-			return 1.0;
+			return CRIT_ARMOR_PEN_CAP;
 		}
 		if (!(source.getEntity() instanceof LivingEntity attacker) || attacker instanceof Mob
 			|| !(isMelee(source) || source.is(DamageTypeTags.IS_PROJECTILE))) {
@@ -287,7 +305,7 @@ public final class RpgCombat {
 		if (isCrit(entity, source)) {
 			reduced *= RpgCurve.critDamageTakenMultiplier(StatBonuses.effective(entity, Stat.LUK));
 		}
-		reduced *= 1.0 - Math.min(1.0, Affixes.total(entity, Affix.REDUCTION_PCT));
+		reduced *= 1.0 - Math.min(REDUCTION_PCT_CAP, Affixes.total(entity, Affix.REDUCTION_PCT));
 		reduced *= JobItems.incomingFactor(entity, source);
 		double flat = DefenseBonuses.flat(entity) + Affixes.total(entity, Affix.REDUCTION_FLAT) / RpgScale.k();
 		return (float) Math.max(0.0, reduced - flat);

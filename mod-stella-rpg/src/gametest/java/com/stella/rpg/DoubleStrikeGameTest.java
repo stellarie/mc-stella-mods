@@ -3,6 +3,7 @@ package com.stella.rpg;
 import com.stella.rpg.job.DoubleStrike;
 import com.stella.rpg.job.Job;
 import com.stella.rpg.job.JobItems;
+import com.stella.rpg.job.Jobs;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -218,6 +219,42 @@ public final class DoubleStrikeGameTest {
 			reset(reborn);
 			helper.succeed();
 		});
+	}
+
+	@GameTest
+	public void completedTrialsScaleDoubleStrikeChanceUpToCap(final GameTestHelper helper) {
+		ServerPlayer fighter = InnateTestSupport.player(helper, Job.FIGHTER, 200);
+		Zombie dummy = InnateTestSupport.dummy(helper, EntityTypes.ZOMBIE, 3, 2);
+		double[] rolledChance = {-1.0};
+		try {
+			helper.assertTrue(InnateTestSupport.near(DoubleStrike.chance(fighter), DoubleStrike.CHANCE),
+				"zero-trial chance was " + DoubleStrike.chance(fighter));
+			Jobs.grantTrial(fighter, 40);
+			Jobs.grantTrial(fighter, 70);
+			helper.assertTrue(InnateTestSupport.near(DoubleStrike.chance(fighter), DoubleStrike.CHANCE * 1.10),
+				"two-trial chance was " + DoubleStrike.chance(fighter));
+			Jobs.grantTrial(fighter, 100);
+			Jobs.grantTrial(fighter, 130);
+			Jobs.grantTrial(fighter, 160);
+			helper.assertTrue(InnateTestSupport.near(DoubleStrike.chance(fighter), DoubleStrike.CHANCE * 1.25),
+				"five-trial chance was " + DoubleStrike.chance(fighter));
+			Jobs.grantTrial(fighter, 190);
+			helper.assertTrue(InnateTestSupport.near(DoubleStrike.chance(fighter), DoubleStrike.CHANCE * 1.25),
+				"six-trial chance was " + DoubleStrike.chance(fighter));
+			DoubleStrike.setRoller(fighter.getUUID(), (who, random, chance) -> {
+				rolledChance[0] = chance;
+				return false;
+			});
+			attack(helper, fighter, dummy);
+			RpgTestSupport.result("completedTrialsScaleDoubleStrikeChanceUpToCap",
+				"chance=" + DoubleStrike.chance(fighter) + " rolled=" + rolledChance[0]);
+			helper.assertTrue(InnateTestSupport.near(rolledChance[0], DoubleStrike.CHANCE * 1.25),
+				"roller saw chance " + rolledChance[0] + ", expected " + (DoubleStrike.CHANCE * 1.25));
+		} finally {
+			dummy.discard();
+			reset(fighter);
+		}
+		helper.succeed();
 	}
 
 	private static void reset(final ServerPlayer fighter) {
