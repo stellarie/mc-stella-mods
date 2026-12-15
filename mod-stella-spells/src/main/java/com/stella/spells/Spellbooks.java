@@ -107,7 +107,69 @@ public final class Spellbooks implements ModInitializer {
 		BookRefine.register();
 		ManaCrystal.register();
 		TomeOfKnowledge.register();
+		registerPromotionHook();
 		LOGGER.info("{} initialized", MOD_ID);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void registerPromotionHook() {
+		Object shareObj = net.fabricmc.loader.api.FabricLoader.getInstance()
+			.getObjectShare()
+			.get("mod-stella-rpg:jobs");
+		if (!(shareObj instanceof java.util.Map<?, ?> share)) {
+			return;
+		}
+		Object hookObj = share.get("onPromotion");
+		if (!(hookObj instanceof java.util.function.Consumer<?> registerConsumer)) {
+			return;
+		}
+		java.util.function.BiConsumer<net.minecraft.server.level.ServerPlayer, String> listener =
+			Spellbooks::onJobPromoted;
+		((java.util.function.Consumer<java.util.function.BiConsumer<net.minecraft.server.level.ServerPlayer, String>>) registerConsumer)
+			.accept(listener);
+	}
+
+	private static void onJobPromoted(
+		final net.minecraft.server.level.ServerPlayer player, final String promotedJobKey
+	) {
+		if (player == null || promotedJobKey == null) {
+			return;
+		}
+		List<String> pool = switch (promotedJobKey.toLowerCase(java.util.Locale.ROOT)) {
+			case "warlord" -> Tier2MartialSkills.WARLORD_IDS;
+			case "archmage" -> Tier2ArcaneSpells.ARCHMAGE_IDS;
+			case "seraph" -> Tier2ArcaneSpells.SERAPH_IDS;
+			case "deadeye" -> Tier2MartialSkills.DEADEYE_IDS;
+			default -> List.of();
+		};
+		if (pool.isEmpty()) {
+			return;
+		}
+		List<String> shuffled = new java.util.ArrayList<>(pool);
+		java.util.Random rng = new java.util.Random(player.getRandom().nextLong());
+		java.util.Collections.shuffle(shuffled, rng);
+		int count = Math.min(4, shuffled.size());
+		List<String> grantedNames = new java.util.ArrayList<>(count);
+		for (int i = 0; i < count; i++) {
+			String path = shuffled.get(i);
+			Item item = BuiltInRegistries.ITEM.getValue(Identifier.fromNamespaceAndPath(MOD_ID, path));
+			if (item == null || item == net.minecraft.world.item.Items.AIR) {
+				continue;
+			}
+			net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item);
+			grantedNames.add(stack.getHoverName().getString());
+			if (!player.getInventory().add(stack) && !stack.isEmpty()) {
+				player.spawnAtLocation(player.level(), stack);
+			}
+		}
+		if (!grantedNames.isEmpty()) {
+			player.inventoryMenu.broadcastChanges();
+			player.sendSystemMessage(
+				Component.literal("[Tier-2 Promotion] Granted " + grantedNames.size()
+					+ " exclusive books: " + String.join(", ", grantedNames) + ".")
+					.withStyle(ChatFormatting.GOLD)
+			);
+		}
 	}
 
 	private static List<SpellbookItem> registerCatalog() {

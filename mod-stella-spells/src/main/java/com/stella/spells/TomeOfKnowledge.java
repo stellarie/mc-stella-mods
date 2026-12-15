@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
@@ -38,6 +39,10 @@ public final class TomeOfKnowledge extends Item {
 	private static final int LEVELS_PER_TOME = 10;
 	private static final double AWAKENED_JACKPOT_CHANCE = 0.10;
 	private static final int JACKPOT_VFX_COLOR = 0xFFD86B;
+	/** Spellbook path IDs that require a Tier-2 job to roll from a Tome of Knowledge. */
+	public static final Set<String> TIER_2_SPELLS = java.util.stream.Stream.concat(
+		Tier2MartialSkills.ALL_IDS.stream(), Tier2ArcaneSpells.ALL_IDS.stream()
+	).collect(java.util.stream.Collectors.toUnmodifiableSet());
 
 	public static final AttachmentType<Integer> MILESTONE = AttachmentRegistry.create(
 		Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "tome_milestone"),
@@ -118,10 +123,21 @@ public final class TomeOfKnowledge extends Item {
 			return InteractionResult.FAIL;
 		}
 
-		List<SpellbookItem> pool = Spellbooks.CATALOG.stream()
+		int jobTier = RpgBridge.jobTier(serverPlayer);
+		List<SpellbookItem> schoolBooks = Spellbooks.CATALOG.stream()
 			.filter(book -> book.definition().school() == school)
 			.toList();
+		List<SpellbookItem> pool = schoolBooks.stream()
+			.filter(book -> requiredTier(book) <= jobTier)
+			.toList();
 		if (pool.isEmpty()) {
+			pool = schoolBooks;
+		}
+		if (pool.isEmpty()) {
+			serverPlayer.sendSystemMessage(
+				Component.literal("No spellbooks are available for your current job yet.").withStyle(ChatFormatting.RED),
+				true
+			);
 			return InteractionResult.FAIL;
 		}
 
@@ -222,8 +238,12 @@ public final class TomeOfKnowledge extends Item {
 		}
 	}
 
+	static int requiredTier(final SpellbookItem book) {
+		return TIER_2_SPELLS.contains(book.definition().id().getPath()) ? 2 : 1;
+	}
+
 	private static @Nullable School schoolForJob(final @Nullable String job) {
-		if (job == null || job.isEmpty()) {
+		if (job == null || job.isEmpty() || job.equalsIgnoreCase("none")) {
 			return null;
 		}
 		return switch (job.toLowerCase(Locale.ROOT)) {

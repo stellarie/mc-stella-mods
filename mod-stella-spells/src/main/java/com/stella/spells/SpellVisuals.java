@@ -191,7 +191,59 @@ public final class SpellVisuals {
 		areaVisual("consecrate", ParticleTypes.FALLING_NECTAR, ParticleTypes.GLOW, PriestSkills.CONSECRATE_RADIUS, 0xFFE08A),
 		visual("guardian_angel", ParticleTypes.FIREFLY, ParticleTypes.HEART, 0.0),
 		visual("unbroken_vow", ParticleTypes.CAMPFIRE_COSY_SMOKE, ParticleTypes.END_ROD, 0.0),
-		visual("steadfast_prayer", ParticleTypes.VAULT_CONNECTION, ParticleTypes.CRIT, 0.0)
+		visual("steadfast_prayer", ParticleTypes.VAULT_CONNECTION, ParticleTypes.CRIT, 0.0),
+		// 12 Warlord Tier-2 Skills
+		visual("titans_cleave", ParticleTypes.SWEEP_ATTACK, ParticleTypes.CRIT, 0.0),
+		visual("aegis_fortress", ParticleTypes.CRIT, ParticleTypes.ENCHANT, 0.0),
+		visual("cataclysm_leap", ParticleTypes.EXPLOSION_EMITTER, ParticleTypes.FLAME, 0.0),
+		visual("sunder_wave", ParticleTypes.CRIT, ParticleTypes.SMOKE, 0.0),
+		visual("bloodlust_banner", ParticleTypes.ANGRY_VILLAGER, ParticleTypes.FLAME, 0.0),
+		visual("juggernaut_charge", ParticleTypes.CLOUD, ParticleTypes.CRIT, 0.0),
+		visual("iron_tempest", ParticleTypes.SWEEP_ATTACK, ParticleTypes.CLOUD, 0.0),
+		visual("executioners_verdict", ParticleTypes.DAMAGE_INDICATOR, ParticleTypes.CRIT, 0.0),
+		visual("seismic_roar", ParticleTypes.SONIC_BOOM, ParticleTypes.POOF, 0.0),
+		visual("colossus_guard", ParticleTypes.ENCHANTED_HIT, ParticleTypes.WAX_ON, 0.0),
+		visual("ruinous_tremor", ParticleTypes.EXPLOSION, ParticleTypes.SMOKE, 0.0),
+		visual("warlords_wrath", ParticleTypes.FLAME, ParticleTypes.ANGRY_VILLAGER, 0.0),
+		// 12 Deadeye Tier-2 Skills
+		visual("starfall_barrage", ParticleTypes.END_ROD, ParticleTypes.CRIT, 0.0),
+		visual("phantom_snipe", ParticleTypes.SOUL_FIRE_FLAME, ParticleTypes.CRIT, 0.0),
+		visual("gale_dash", ParticleTypes.GUST, ParticleTypes.CLOUD, 0.0),
+		visual("ricochet_shot", ParticleTypes.ELECTRIC_SPARK, ParticleTypes.CRIT, 0.0),
+		visual("frostfang_trap", ParticleTypes.SNOWFLAKE, ParticleTypes.ITEM_SNOWBALL, 0.0),
+		visual("tempest_fan", ParticleTypes.SMALL_GUST, ParticleTypes.CRIT, 0.0),
+		visual("deadeye_mark", ParticleTypes.GLOW, ParticleTypes.CRIT, 0.0),
+		visual("skyward_vault", ParticleTypes.GUST_EMITTER_SMALL, ParticleTypes.CLOUD, 0.0),
+		visual("venomous_rain", ParticleTypes.SNEEZE, ParticleTypes.ITEM_SLIME, 0.0),
+		visual("astral_hawk", ParticleTypes.END_ROD, ParticleTypes.GLOW, 0.0),
+		visual("piercing_gale", ParticleTypes.GUST, ParticleTypes.ELECTRIC_SPARK, 0.0),
+		visual("deadeye_focus", ParticleTypes.ENCHANT, ParticleTypes.GLOW, 0.0),
+		// 12 Archmage Tier-2 Spells
+		visual("astral_singularity", ParticleTypes.REVERSE_PORTAL, ParticleTypes.END_ROD, 0.0),
+		visual("prismatic_ray", ParticleTypes.END_ROD, ParticleTypes.ENCHANT, 0.0),
+		visual("chrono_stasis", ParticleTypes.END_ROD, ParticleTypes.GLOW, 0.0),
+		visual("meteor_cataclysm", ParticleTypes.EXPLOSION_EMITTER, ParticleTypes.FLAME, 0.0),
+		visual("arcane_nova", ParticleTypes.WITCH, ParticleTypes.END_ROD, 0.0),
+		visual("mirror_mirage", ParticleTypes.CLOUD, ParticleTypes.ENCHANT, 0.0),
+		visual("void_chains", ParticleTypes.REVERSE_PORTAL, ParticleTypes.SQUID_INK, 0.0),
+		visual("starlight_conduit", ParticleTypes.END_ROD, ParticleTypes.HAPPY_VILLAGER, 0.0),
+		visual("dimensional_rift", ParticleTypes.PORTAL, ParticleTypes.REVERSE_PORTAL, 0.0),
+		visual("frostbite_domain", ParticleTypes.SNOWFLAKE, ParticleTypes.WHITE_SMOKE, 0.0),
+		visual("aether_overload", ParticleTypes.ELECTRIC_SPARK, ParticleTypes.END_ROD, 0.0),
+		visual("supernova_collapse", ParticleTypes.FLAME, ParticleTypes.END_ROD, 0.0),
+		// 12 Seraph Tier-2 Spells
+		visual("judgment_pillar", ParticleTypes.END_ROD, ParticleTypes.FLAME, 0.0),
+		visual("resurrection_vow", ParticleTypes.TOTEM_OF_UNDYING, ParticleTypes.END_ROD, 0.0),
+		visual("radiant_choir", ParticleTypes.HEART, ParticleTypes.END_ROD, 0.0),
+		visual("seraphic_wings", ParticleTypes.END_ROD, ParticleTypes.CLOUD, 0.0),
+		visual("holy_lance", ParticleTypes.END_ROD, ParticleTypes.ELECTRIC_SPARK, 0.0),
+		visual("sanctified_ward", ParticleTypes.TOTEM_OF_UNDYING, ParticleTypes.GLOW, 0.0),
+		visual("purging_flame", ParticleTypes.FLAME, ParticleTypes.END_ROD, 0.0),
+		visual("halo_of_retribution", ParticleTypes.GLOW, ParticleTypes.ELECTRIC_SPARK, 0.0),
+		visual("celestial_bell", ParticleTypes.NOTE, ParticleTypes.END_ROD, 0.0),
+		visual("divine_tether", ParticleTypes.HEART, ParticleTypes.GLOW, 0.0),
+		visual("dawnbreaker", ParticleTypes.FLAME, ParticleTypes.TOTEM_OF_UNDYING, 0.0),
+		visual("apotheosis", ParticleTypes.TOTEM_OF_UNDYING, ParticleTypes.HEART, 0.0)
 	);
 	private static final Map<Identifier, Integer> HELD_ICON_COLORS = Map.ofEntries(
 		heldColor("spark_shot", 0xF5D35E),
@@ -1551,6 +1603,39 @@ public final class SpellVisuals {
 			case "guardian_angel" -> Motif.WINGS;
 			case "unbroken_vow" -> Motif.SHIELD;
 			case "steadfast_prayer" -> Motif.PRAYER;
+			// Tier-2 Warlord
+			case "titans_cleave", "sunder_wave", "executioners_verdict" -> Motif.SPIKE;
+			case "aegis_fortress", "colossus_guard" -> Motif.WARD;
+			case "cataclysm_leap", "ruinous_tremor", "warlords_wrath" -> Motif.NOVA;
+			case "bloodlust_banner", "seismic_roar" -> Motif.SIGIL;
+			case "juggernaut_charge" -> Motif.WIND;
+			case "iron_tempest" -> Motif.VORTEX;
+			// Tier-2 Deadeye
+			case "starfall_barrage", "venomous_rain" -> Motif.FALLING;
+			case "phantom_snipe", "ricochet_shot", "piercing_gale" -> Motif.LANCE;
+			case "gale_dash", "skyward_vault" -> Motif.WIND;
+			case "frostfang_trap" -> Motif.CAGE;
+			case "tempest_fan" -> Motif.FAN;
+			case "deadeye_mark" -> Motif.MARK;
+			case "astral_hawk" -> Motif.SUMMON;
+			case "deadeye_focus" -> Motif.EYE;
+			// Tier-2 Archmage
+			case "astral_singularity", "void_chains" -> Motif.VORTEX;
+			case "prismatic_ray" -> Motif.LANCE;
+			case "chrono_stasis", "starlight_conduit", "aether_overload" -> Motif.SIGIL;
+			case "meteor_cataclysm" -> Motif.FALLING;
+			case "arcane_nova", "frostbite_domain", "supernova_collapse" -> Motif.NOVA;
+			case "mirror_mirage" -> Motif.CURTAIN;
+			case "dimensional_rift" -> Motif.PORTAL;
+			// Tier-2 Seraph
+			case "judgment_pillar", "dawnbreaker" -> Motif.FALLING;
+			case "resurrection_vow", "apotheosis" -> Motif.RISE;
+			case "radiant_choir", "divine_tether" -> Motif.BLOOM;
+			case "seraphic_wings" -> Motif.WINGS;
+			case "holy_lance" -> Motif.LANCE;
+			case "sanctified_ward", "halo_of_retribution" -> Motif.WARD;
+			case "purging_flame" -> Motif.NOVA;
+			case "celestial_bell" -> Motif.NOTES;
 			default -> throw new IllegalArgumentException("No effect motif for spell " + path);
 		};
 	}

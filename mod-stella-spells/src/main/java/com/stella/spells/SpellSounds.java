@@ -99,6 +99,30 @@ public final class SpellSounds {
 		new Layer(SoundEvents.CROSSBOW_SHOOT, 0.38F, 1.15F),
 		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.25F, 1.30F)
 	};
+	// Tier-2 archetype layered sounds
+	private static final Layer[] WARLORD_HEAVY = {
+		new Layer(SoundEvents.ANVIL_LAND, 0.35F, 0.75F),
+		new Layer(SoundEvents.GENERIC_EXPLODE.value(), 0.28F, 0.80F)
+	};
+	private static final Layer[] WARLORD_CLEAVE = {
+		new Layer(SoundEvents.PLAYER_ATTACK_SWEEP, 0.40F, 0.70F),
+		new Layer(SoundEvents.SHIELD_BREAK.value(), 0.30F, 0.85F)
+	};
+	private static final Layer[] ARCHMAGE_COSMIC = {
+		new Layer(SoundEvents.BEACON_ACTIVATE, 0.35F, 1.25F),
+		new Layer(SoundEvents.SCULK_CATALYST_BLOOM, 0.30F, 0.90F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.30F, 1.35F)
+	};
+	private static final Layer[] SERAPH_DIVINE = {
+		new Layer(SoundEvents.BELL_BLOCK, 0.40F, 1.10F),
+		new Layer(SoundEvents.BEACON_ACTIVATE, 0.28F, 1.30F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.32F, 1.25F)
+	};
+	private static final Layer[] DEADEYE_GALE = {
+		new Layer(SoundEvents.TRIDENT_THROW.value(), 0.36F, 1.25F),
+		new Layer(SoundEvents.BREEZE_SHOOT, 0.30F, 1.20F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.24F, 1.35F)
+	};
 
 	// Projectile travel SFX
 	private static final Layer[] TRAVEL_SOUL_ASCENT = {
@@ -318,6 +342,22 @@ public final class SpellSounds {
 				"multishot", "ankle_snare", "disengage", "hunters_mark", "snare_trap", "eagle_eye",
 				"elemental_quiver", "triangle_shot", "vultures_eye", "arrow_crafting", "summon_wolf",
 				"summon_skeleton", "tidal_push", "spell_writer" -> ARCHER_VOLLEY;
+			// Tier-2 Warlord
+			case "titans_cleave", "iron_tempest", "executioners_verdict", "juggernaut_charge" -> WARLORD_CLEAVE;
+			case "aegis_fortress", "cataclysm_leap", "sunder_wave", "bloodlust_banner",
+				"seismic_roar", "colossus_guard", "ruinous_tremor", "warlords_wrath" -> WARLORD_HEAVY;
+			// Tier-2 Deadeye
+			case "starfall_barrage", "phantom_snipe", "gale_dash", "ricochet_shot",
+				"frostfang_trap", "tempest_fan", "deadeye_mark", "skyward_vault",
+				"venomous_rain", "astral_hawk", "piercing_gale", "deadeye_focus" -> DEADEYE_GALE;
+			// Tier-2 Archmage
+			case "astral_singularity", "prismatic_ray", "chrono_stasis", "meteor_cataclysm",
+				"arcane_nova", "mirror_mirage", "void_chains", "starlight_conduit",
+				"dimensional_rift", "frostbite_domain", "aether_overload", "supernova_collapse" -> ARCHMAGE_COSMIC;
+			// Tier-2 Seraph
+			case "judgment_pillar", "resurrection_vow", "radiant_choir", "seraphic_wings",
+				"holy_lance", "sanctified_ward", "purging_flame", "halo_of_retribution",
+				"celestial_bell", "divine_tether", "dawnbreaker", "apotheosis" -> SERAPH_DIVINE;
 			default -> BUFF_HYMN;
 		};
 	}

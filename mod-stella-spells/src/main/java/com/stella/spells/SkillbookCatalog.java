@@ -48,7 +48,46 @@ public final class SkillbookCatalog {
 		definition("consecrate", Items.CANDLE, 400, 16_647_360, TargetMode.BLOCK, PriestSkills::applyConsecrate, School.PRIEST),
 		definition("guardian_angel", Items.WOOL.pick(net.minecraft.world.item.DyeColor.WHITE), 400, 16_774_338, TargetMode.ALLY, PriestSkills::applyGuardianAngel, School.PRIEST),
 		definition("unbroken_vow", Items.ANVIL, 600, 13_161_182, TargetMode.SELF, PriestSkills::applyUnbrokenVow, School.PRIEST),
-		definition("steadfast_prayer", Items.IRON_BARS, 600, 15_787_704, TargetMode.SELF, PriestSkills::applySteadfastPrayer, School.PRIEST)
+		definition("steadfast_prayer", Items.IRON_BARS, 600, 15_787_704, TargetMode.SELF, PriestSkills::applySteadfastPrayer, School.PRIEST),
+		// 12 Warlord Tier-2 Exclusive Skills (FIGHTER)
+		definition("titans_cleave", Items.NETHERITE_AXE, 200, 0xD93829, TargetMode.SELF, Tier2MartialSkills::applyTitansCleave, School.FIGHTER),
+		definition("aegis_fortress", Items.SHIELD, 280, 0xE6B84C, TargetMode.SELF, Tier2MartialSkills::applyAegisFortress, School.FIGHTER),
+		definition("cataclysm_leap", Items.MAGMA_BLOCK, 260, 0xD93829, TargetMode.BLOCK, Tier2MartialSkills::applyCataclysmLeap, School.FIGHTER),
+		definition("sunder_wave", Items.DEEPSLATE, 220, 0xB86B35, TargetMode.SELF, Tier2MartialSkills::applySunderWave, School.FIGHTER),
+		definition("bloodlust_banner", Items.REDSTONE, 320, 0xC82828, TargetMode.SELF, Tier2MartialSkills::applyBloodlustBanner, School.FIGHTER),
+		definition("juggernaut_charge", Items.IRON_BLOCK, 240, 0xC8CDD6, TargetMode.SELF, Tier2MartialSkills::applyJuggernautCharge, School.FIGHTER),
+		definition("iron_tempest", Items.IRON_SWORD, 220, 0xC8CDD6, TargetMode.SELF, Tier2MartialSkills::applyIronTempest, School.FIGHTER),
+		definition("executioners_verdict", Items.NETHERITE_SWORD, 260, 0xB82020, TargetMode.HOSTILE, Tier2MartialSkills::applyExecutionersVerdict, School.FIGHTER),
+		definition("seismic_roar", Items.GOAT_HORN, 300, 0xB86B35, TargetMode.SELF, Tier2MartialSkills::applySeismicRoar, School.FIGHTER),
+		definition("colossus_guard", Items.ANVIL, 340, 0xE6B84C, TargetMode.SELF, Tier2MartialSkills::applyColossusGuard, School.FIGHTER),
+		definition("ruinous_tremor", Items.OBSIDIAN, 320, 0x9A4B2A, TargetMode.SELF, Tier2MartialSkills::applyRuinousTremor, School.FIGHTER),
+		definition("warlords_wrath", Items.BLAZE_ROD, 400, 0xFF4422, TargetMode.SELF, Tier2MartialSkills::applyWarlordsWrath, School.FIGHTER),
+		// 12 Deadeye Tier-2 Exclusive Skills (ARCHER)
+		definition("starfall_barrage", Items.SPECTRAL_ARROW, 280, 0x7A9EFF, TargetMode.BLOCK, Tier2MartialSkills::applyStarfallBarrage, School.ARCHER),
+		definition("phantom_snipe", Items.PHANTOM_MEMBRANE, 220, 0x38D9F5, TargetMode.HOSTILE, Tier2MartialSkills::applyPhantomSnipe, School.ARCHER),
+		definition("gale_dash", Items.WIND_CHARGE, 180, 0xB8F0FF, TargetMode.SELF, Tier2MartialSkills::applyGaleStep, School.ARCHER),
+		definition("ricochet_shot", Items.ARROW, 200, 0x38D9F5, TargetMode.HOSTILE, Tier2MartialSkills::applyRicochetShot, School.ARCHER),
+		definition("frostfang_trap", Items.PACKED_ICE, 240, 0x74D7FF, TargetMode.BLOCK, Tier2MartialSkills::applyFrostfangTrap, School.ARCHER),
+		definition("tempest_fan", Items.FEATHER, 200, 0xB8F0FF, TargetMode.SELF, Tier2MartialSkills::applyTempestFan, School.ARCHER),
+		definition("deadeye_mark", Items.TARGET, 240, 0xFF5555, TargetMode.HOSTILE, Tier2MartialSkills::applyHuntersMark, School.ARCHER),
+		definition("skyward_vault", Items.BREEZE_ROD, 200, 0xB8F0FF, TargetMode.SELF, Tier2MartialSkills::applySkywardVault, School.ARCHER),
+		definition("venomous_rain", Items.SPIDER_EYE, 280, 0x6AD94B, TargetMode.BLOCK, Tier2MartialSkills::applyVenomousRain, School.ARCHER),
+		definition("astral_hawk", Items.ENDER_EYE, 260, 0x7A9EFF, TargetMode.HOSTILE, Tier2MartialSkills::applyAstralHawk, School.ARCHER),
+		definition("piercing_gale", Items.TRIDENT, 240, 0x38D9F5, TargetMode.SELF, Tier2MartialSkills::applyPiercingGale, School.ARCHER),
+		definition("deadeye_focus", Items.SPYGLASS, 360, 0xFFD86B, TargetMode.SELF, Tier2MartialSkills::applyDeadeyeFocus, School.ARCHER),
+		// 12 Seraph Tier-2 Exclusive Spells (PRIEST)
+		definition("judgment_pillar", Items.GLOWSTONE, 260, 0xFFE27A, TargetMode.BLOCK, Tier2ArcaneSpells::applyJudgmentPillar, School.PRIEST),
+		definition("resurrection_vow", Items.TOTEM_OF_UNDYING, 400, 0xFFF2B2, TargetMode.SELF, Tier2ArcaneSpells::applyResurrectionVow, School.PRIEST),
+		definition("radiant_choir", Items.GOLDEN_APPLE, 320, 0xFFE680, TargetMode.SELF, Tier2ArcaneSpells::applyRadiantChoir, School.PRIEST),
+		definition("seraphic_wings", Items.FEATHER, 260, 0xFFF8D6, TargetMode.SELF, Tier2ArcaneSpells::applySeraphicWings, School.PRIEST),
+		definition("holy_lance", Items.END_ROD, 200, 0xFFE680, TargetMode.SELF, Tier2ArcaneSpells::applyHolyLance, School.PRIEST),
+		definition("sanctified_ward", Items.GOLD_BLOCK, 300, 0xF5DC65, TargetMode.SELF, Tier2ArcaneSpells::applySanctifiedWard, School.PRIEST),
+		definition("purging_flame", Items.BLAZE_POWDER, 240, 0xFFB84D, TargetMode.SELF, Tier2ArcaneSpells::applyPurgingFlame, School.PRIEST),
+		definition("halo_of_retribution", Items.GOLD_INGOT, 280, 0xFFE27A, TargetMode.SELF, Tier2ArcaneSpells::applyHaloOfRetribution, School.PRIEST),
+		definition("celestial_bell", Items.BELL, 320, 0xFFF2B2, TargetMode.SELF, Tier2ArcaneSpells::applyCelestialBell, School.PRIEST),
+		definition("divine_tether", Items.GOLDEN_CARROT, 260, 0xFFE680, TargetMode.ALLY, Tier2ArcaneSpells::applyDivineTether, School.PRIEST),
+		definition("dawnbreaker", Items.SUNFLOWER, 340, 0xFFD24D, TargetMode.SELF, Tier2ArcaneSpells::applyDawnbreaker, School.PRIEST),
+		definition("apotheosis", Items.ENCHANTED_GOLDEN_APPLE, 400, 0xFFF8D6, TargetMode.SELF, Tier2ArcaneSpells::applyApotheosis, School.PRIEST)
 	);
 
 	private SkillbookCatalog() {
