@@ -93,18 +93,13 @@ public class WitchGameTest {
 	}
 
 	@GameTest(maxTicks = BAG_CYCLE_TICKS)
-	public void witchThrowsBlindness(final GameTestHelper helper) {
-		assertOffensiveThrow(helper, WitchPotions.offensive().get(3), "witchThrowsBlindness");
-	}
-
-	@GameTest(maxTicks = BAG_CYCLE_TICKS)
 	public void witchThrowsSlowness(final GameTestHelper helper) {
 		assertOffensiveThrow(helper, WitchPotions.offensive().get(2), "witchThrowsSlowness");
 	}
 
 	@GameTest(maxTicks = BAG_CYCLE_TICKS)
 	public void witchThrowsLevitation(final GameTestHelper helper) {
-		assertOffensiveThrow(helper, WitchPotions.offensive().get(4), "witchThrowsLevitation");
+		assertOffensiveThrow(helper, WitchPotions.offensive().get(3), "witchThrowsLevitation");
 	}
 
 	// Padded so a neighbour arena's mob is never inside the witch's ally radius.
