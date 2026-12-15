@@ -1,0 +1,8 @@
+{
+	"parent": "minecraft:block/cube_top",
+	"textures": {
+		"particle": "mc-stella-villages:block/banks_ender_box_side",
+		"top": "mc-stella-villages:block/banks_ender_box_top",
+		"side": "mc-stella-villages:block/banks_ender_box_side"
+	}
+}
