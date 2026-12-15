@@ -48,8 +48,14 @@ public final class KnightSlashGoal extends Goal {
 	private static final double LINE_HEIGHT = 3.0;
 	private static final int KEPT = 64;
 
-	/** One slash: the End clock and the server ticks it began and fell on, its aim, the cells it lit and the creatures it struck. */
-	public record Slash(long clock, int began, int released, Vec3 aim, List<BlockPos> lit, List<UUID> struck) {
+	/** Alternating slash patterns: straight line, then wide cross sweep. */
+	public enum Pattern {
+		LINE,
+		CROSS
+	}
+
+	/** One slash: the End clock and the server ticks it began and fell on, its pattern, its aim, the cells it lit and the creatures it struck. */
+	public record Slash(long clock, int began, int released, Pattern pattern, Vec3 aim, List<BlockPos> lit, List<UUID> struck) {
 	}
 
 	private final Mob mob;
@@ -57,6 +63,8 @@ public final class KnightSlashGoal extends Goal {
 	private long nextAt;
 	private int began;
 	private boolean finished;
+	private Pattern nextPattern = Pattern.LINE;
+	private Pattern activePattern = Pattern.LINE;
 	private Vec3 aim = Vec3.ZERO;
 	private Vec3 anchor = Vec3.ZERO;
 
@@ -74,12 +82,18 @@ public final class KnightSlashGoal extends Goal {
 		if (!(this.mob.level() instanceof ServerLevel level)) {
 			return false;
 		}
+		if (WitherKnights.is(this.mob) && !WitherKnights.isActive(this.mob)) {
+			return false;
+		}
 		LivingEntity target = this.mob.getTarget();
 		return target != null && target.isAlive() && EndClock.now(level) >= this.nextAt && this.mob.distanceTo(target) <= RANGE && this.mob.hasLineOfSight(target);
 	}
 
 	@Override
 	public boolean canContinueToUse() {
+		if (WitherKnights.is(this.mob) && !WitherKnights.isActive(this.mob)) {
+			return false;
+		}
 		return !this.finished && this.mob.isAlive();
 	}
 
@@ -96,9 +110,21 @@ public final class KnightSlashGoal extends Goal {
 		this.aim = toward.lengthSqr() < 1.0E-6 ? Vec3.directionFromRotation(0.0F, this.mob.getYRot()).multiply(1.0, 0.0, 1.0).normalize() : toward.normalize();
 		this.anchor = this.mob.position();
 		this.began = level.getServer().getTickCount();
+		this.activePattern = this.nextPattern;
 		this.finished = false;
 		this.mob.getNavigation().stop();
-		BehaviorLog.info("[END] knightSlash windup begins mob={} aim={} target={}", this.mob.getType().getDescriptionId(), this.aim, target.getType().getDescriptionId());
+		float yawDeg = (float) Math.toDegrees(Math.atan2(this.aim.x, this.aim.z));
+		BossTelegraphPayload.sendCorridorToNearby(
+			level, this.anchor.x, this.anchor.y, this.anchor.z, 1.0F, LINE_LENGTH, yawDeg, WINDUP, 0xFFFFFF);
+		if (this.activePattern == Pattern.CROSS) {
+			double cx = this.anchor.x + this.aim.x * 4.0;
+			double cz = this.anchor.z + this.aim.z * 4.0;
+			BossTelegraphPayload.sendCorridorToNearby(
+				level, cx, this.anchor.y, cz, 1.0F, 4.0F, yawDeg + 90.0F, WINDUP, 0xFFFFFF);
+			BossTelegraphPayload.sendCorridorToNearby(
+				level, cx, this.anchor.y, cz, 1.0F, 4.0F, yawDeg - 90.0F, WINDUP, 0xFFFFFF);
+		}
+		BehaviorLog.info("[END] knightSlash windup begins mob={} pattern={} aim={} target={}", this.mob.getType().getDescriptionId(), this.activePattern, this.aim, target.getType().getDescriptionId());
 	}
 
 	@Override
@@ -152,11 +178,20 @@ public final class KnightSlashGoal extends Goal {
 		List<UUID> struck = this.strike(level);
 		level.playSound(null, this.mob.getX(), this.mob.getY(), this.mob.getZ(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.HOSTILE, 1.5F, 0.6F);
 		level.sendParticles(ParticleTypes.SWEEP_ATTACK, this.mob.getX() + this.aim.x * 1.5, this.mob.getY() + this.mob.getBbHeight() * 0.5, this.mob.getZ() + this.aim.z * 1.5, 1, 0.0, 0.0, 0.0, 0.0);
-		this.slashes.add(new Slash(clock, this.began, released, this.aim, List.copyOf(lit), List.copyOf(struck)));
+		float yawDeg = (float) Math.toDegrees(Math.atan2(this.aim.x, this.aim.z));
+		double slashY = this.mob.getY() + this.mob.getBbHeight() * 0.55;
+		BossTelegraphPayload.sendSlashToNearby(
+			level, this.mob.getX() + this.aim.x * 1.5, slashY, this.mob.getZ() + this.aim.z * 1.5, 4.2F, 28.0F, yawDeg, 12, 0xB84DFF);
+		if (this.activePattern == Pattern.CROSS) {
+			BossTelegraphPayload.sendSlashToNearby(
+				level, this.mob.getX() + this.aim.x * 2.5, slashY, this.mob.getZ() + this.aim.z * 2.5, 4.2F, -28.0F, yawDeg, 12, 0xD080FF);
+		}
+		this.slashes.add(new Slash(clock, this.began, released, this.activePattern, this.aim, List.copyOf(lit), List.copyOf(struck)));
 		if (this.slashes.size() > KEPT) {
 			this.slashes.remove(0);
 		}
-		BehaviorLog.info("[END] knightSlash fell mob={} windup={} lit={} struck={}", this.mob.getType().getDescriptionId(), released - this.began, lit.size(), struck.size());
+		this.nextPattern = this.activePattern == Pattern.LINE ? Pattern.CROSS : Pattern.LINE;
+		BehaviorLog.info("[END] knightSlash fell mob={} pattern={} windup={} lit={} struck={}", this.mob.getType().getDescriptionId(), this.activePattern, released - this.began, lit.size(), struck.size());
 	}
 
 	private static boolean solid(final ServerLevel level, final BlockPos pos) {
@@ -168,8 +203,19 @@ public final class KnightSlashGoal extends Goal {
 		List<BlockPos> lit = new ArrayList<>();
 		Set<BlockPos> seen = new HashSet<>();
 		int y = this.mob.getBlockY();
-		for (double t = 1.0; t <= LINE_LENGTH; t += 0.5) {
-			BlockPos cell = BlockPos.containing(this.mob.getX() + this.aim.x * t, y, this.mob.getZ() + this.aim.z * t);
+		this.lightRay(level, this.mob.getX(), this.mob.getZ(), this.aim.x, this.aim.z, LINE_LENGTH, y, seen, lit);
+		if (this.activePattern == Pattern.CROSS) {
+			double cx = this.mob.getX() + this.aim.x * 4.0;
+			double cz = this.mob.getZ() + this.aim.z * 4.0;
+			this.lightRay(level, cx, cz, -this.aim.z, this.aim.x, 4, y, seen, lit);
+			this.lightRay(level, cx, cz, this.aim.z, -this.aim.x, 4, y, seen, lit);
+		}
+		return lit;
+	}
+
+	private void lightRay(final ServerLevel level, final double ox, final double oz, final double dx, final double dz, final int length, final int y, final Set<BlockPos> seen, final List<BlockPos> lit) {
+		for (double t = 1.0; t <= length; t += 0.5) {
+			BlockPos cell = BlockPos.containing(ox + dx * t, y, oz + dz * t);
 			if (!seen.add(cell)) {
 				continue;
 			}
@@ -187,7 +233,6 @@ public final class KnightSlashGoal extends Goal {
 				}
 			}
 		}
-		return lit;
 	}
 
 	/** Hurts and throws back every creature on the line that is not of the castle, and returns who they were. */

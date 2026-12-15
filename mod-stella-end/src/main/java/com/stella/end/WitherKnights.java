@@ -10,8 +10,10 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -21,7 +23,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.skeleton.WitherSkeleton;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -42,6 +47,7 @@ public final class WitherKnights {
 	public static final int ENCHANTS = 6;
 	public static final double CHASE_DISTANCE = 8.0;
 	public static final int CHASE_COOLDOWN = 120;
+	public static final int BLINK_TELEGRAPH_TICKS = 12;
 	/** A knight stands this far from the Sovereign, tried in this order, and the first safe spot serves. */
 	private static final double[] STAND_RADII = {5.0, 4.0, 6.0, 7.0, 3.5};
 	private static final double[] STAND_TURNS = {0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0};
@@ -81,7 +87,9 @@ public final class WitherKnights {
 
 	/** Identities of the knights that stand loaded; load and unload keep it. */
 	private static final Set<UUID> LIVE = new LinkedHashSet<>();
+	private static final Set<UUID> ACTIVE = new LinkedHashSet<>();
 	private static final List<Raise> RAISED = new ArrayList<>();
+	private static boolean secondActivated;
 
 	private WitherKnights() {
 	}
@@ -103,21 +111,78 @@ public final class WitherKnights {
 				fall(level, knight);
 			}
 		});
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+			if (source.getEntity() instanceof WitherSkeleton knight && is(knight) && !isActive(knight)) {
+				return false;
+			}
+			return true;
+		});
+		ServerTickEvents.END_LEVEL_TICK.register(level -> {
+			if (level.dimension().equals(Level.END)) {
+				for (WitherSkeleton knight : alive(level)) {
+					if (!isActive(knight)) {
+						knight.setTarget(null);
+						knight.getNavigation().stop();
+					}
+				}
+			}
+		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> reset());
 	}
 
 	public static void reset() {
 		LIVE.clear();
+		ACTIVE.clear();
 		RAISED.clear();
+		secondActivated = false;
+	}
+
+	public static void resetActivation() {
+		ACTIVE.clear();
+		secondActivated = false;
+	}
+
+	public static boolean isActive(final @Nullable Entity entity) {
+		return entity != null && ACTIVE.contains(entity.getUUID());
+	}
+
+	public static boolean isSecondKnightActivated() {
+		return secondActivated;
+	}
+
+	public static int activeCount(final ServerLevel end) {
+		int count = 0;
+		for (WitherSkeleton knight : alive(end)) {
+			if (isActive(knight)) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	/** Activates the second encounter knight once; subsequent calls do nothing. */
+	public static @Nullable WitherSkeleton activateSecond(final ServerLevel end) {
+		if (secondActivated) {
+			return null;
+		}
+		secondActivated = true;
+		for (WitherSkeleton knight : alive(end)) {
+			if (!isActive(knight)) {
+				ACTIVE.add(knight.getUUID());
+				BehaviorLog.info("[END] knight activated kind={} id={}", kindOf(knight), knight.getUUID());
+				return knight;
+			}
+		}
+		return null;
 	}
 
 	/** Gives a knight its goals. They are not saved with it, so every load puts them back, once. */
 	private static void arm(final WitherSkeleton knight) {
 		var goals = knight.getGoalSelector();
-		boolean chasing = goals.getAvailableGoals().stream().anyMatch(wrapped -> wrapped.getGoal() instanceof TeleportChaseGoal);
+		boolean chasing = goals.getAvailableGoals().stream().anyMatch(wrapped -> wrapped.getGoal() instanceof BlinkGoal);
 		boolean slashing = goals.getAvailableGoals().stream().anyMatch(wrapped -> wrapped.getGoal() instanceof KnightSlashGoal);
 		if (!chasing) {
-			goals.addGoal(1, new TeleportChaseGoal(knight, CHASE_DISTANCE, CHASE_COOLDOWN));
+			goals.addGoal(1, new BlinkGoal(knight, CHASE_DISTANCE, CHASE_COOLDOWN));
 		}
 		if (!slashing) {
 			goals.addGoal(1, new KnightSlashGoal(knight));
@@ -147,7 +212,17 @@ public final class WitherKnights {
 			}
 			BehaviorLog.info("[END] knights risen added={} bits={}", added.size(), bits);
 		}
+		ensureOneActive(end);
 		return added;
+	}
+
+	private static void ensureOneActive(final ServerLevel end) {
+		if (activeCount(end) == 0) {
+			List<WitherSkeleton> standing = alive(end);
+			if (!standing.isEmpty()) {
+				ACTIVE.add(standing.get(0).getUUID());
+			}
+		}
 	}
 
 	private static @Nullable WitherSkeleton make(final ServerLevel end, final Kind kind) {
@@ -192,14 +267,16 @@ public final class WitherKnights {
 		return anchor;
 	}
 
-	/** A knight fell: its bit clears, it leaves a wither core, and the exit opens if it was the last of the three. */
+	/** A knight fell: its bit clears, it leaves a wither core, the Sovereign staggers, and the exit opens if it was the last of the three. */
 	private static void fall(final ServerLevel end, final WitherSkeleton knight) {
+		ACTIVE.remove(knight.getUUID());
 		Kind kind = kindOf(knight);
 		if (kind != null) {
 			EndCastles.setState(end, EndCastles.state(end).withKnights(EndCastles.state(end).knights() & ~kind.bit()));
 		}
 		knight.spawnAtLocation(end, new ItemStack(EndItems.witherCore()));
 		BehaviorLog.info("[END] knight fell kind={} at={}", kind, knight.blockPosition());
+		UndeadSovereign.onEncounterKnightDeath(end, knight);
 		ExitSeal.update(end);
 	}
 
@@ -247,5 +324,110 @@ public final class WitherKnights {
 		}
 		MobGear.enchantRandom(sword, ENCHANTS, random, registry, MobGear.SPECIAL_SWORD);
 		return sword;
+	}
+
+	/** Telegraphed blink goal for Wither Knights: displays destination for {@link #BLINK_TELEGRAPH_TICKS} ticks before relocating. */
+	public static final class BlinkGoal extends Goal {
+		private static final int RETRY = 20;
+
+		public record Hop(long clock, int began, int landed, Vec3 from, Vec3 to) {
+		}
+
+		private final Mob mob;
+		private final double minDistance;
+		private final int cooldown;
+		private final List<Hop> hops = new ArrayList<>();
+		private long nextAt;
+		private int began;
+		private boolean finished;
+		private @Nullable Vec3 spot;
+
+		public BlinkGoal(final Mob mob, final double minDistance, final int cooldown) {
+			this.mob = mob;
+			this.minDistance = minDistance;
+			this.cooldown = cooldown;
+		}
+
+		public List<Hop> hops() {
+			return hops;
+		}
+
+		public @Nullable Vec3 pendingDestination() {
+			return !finished ? spot : null;
+		}
+
+		@Override
+		public boolean canUse() {
+			if (!isActive(mob)) {
+				return false;
+			}
+			LivingEntity target = mob.getTarget();
+			if (!(mob.level() instanceof ServerLevel level) || target == null || !target.isAlive() || mob.distanceTo(target) <= minDistance) {
+				return false;
+			}
+			long now = EndClock.now(level);
+			if (now < nextAt) {
+				return false;
+			}
+			spot = CastleTeleport.near(level, mob.getRootVehicle(), target);
+			if (spot == null) {
+				nextAt = now + RETRY;
+			}
+			return spot != null;
+		}
+
+		@Override
+		public boolean canContinueToUse() {
+			return !finished && mob.isAlive() && isActive(mob) && spot != null;
+		}
+
+		@Override
+		public boolean requiresUpdateEveryTick() {
+			return true;
+		}
+
+		@Override
+		public void start() {
+			ServerLevel level = (ServerLevel) mob.level();
+			began = level.getServer().getTickCount();
+			finished = false;
+			if (spot != null) {
+				showDestination(level, spot);
+			}
+		}
+
+		@Override
+		public void stop() {
+			if (!finished) {
+				spot = null;
+			}
+		}
+
+		@Override
+		public void tick() {
+			if (finished || spot == null || !(mob.level() instanceof ServerLevel level)) {
+				return;
+			}
+			int elapsed = level.getServer().getTickCount() - began;
+			if (elapsed < BLINK_TELEGRAPH_TICKS) {
+				showDestination(level, spot);
+				return;
+			}
+			finished = true;
+			Vec3 from = mob.getRootVehicle().position();
+			Vec3 destination = spot;
+			spot = null;
+			CastleTeleport.jump(level, mob.getRootVehicle(), destination);
+			long now = EndClock.now(level);
+			int landed = level.getServer().getTickCount();
+			nextAt = now + cooldown;
+			hops.add(new Hop(now, began, landed, from, destination));
+			BehaviorLog.info("[END] knightBlink mob={} clock={} telegraph={} from={} to={}", mob.getType().getDescriptionId(), now, landed - began, from, destination);
+		}
+
+		private static void showDestination(final ServerLevel level, final Vec3 destination) {
+			level.sendParticles(ParticleTypes.PORTAL, destination.x, destination.y + 0.5, destination.z, 6, 0.4, 0.4, 0.4, 0.05);
+			level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, destination.x, destination.y + 0.1, destination.z, 4, 0.5, 0.0, 0.5, 0.0);
+		}
 	}
 }

@@ -1,6 +1,8 @@
 package com.stella.end;
 
 import java.util.Set;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 
 /** Every number of the dragon fight, and the pure rules that turn the live crystal buffs into them. */
 public final class DragonRules {
@@ -38,6 +40,12 @@ public final class DragonRules {
 	public static final float MAX_HEALTH = 600000.0F;
 	/** A swoop or a dive starts this many ticks after the dragon begins to wind up for it. */
 	public static final int WINDUP_TICKS = 100;
+	/** A swoop or a dive locks its target this many ticks before it launches. */
+	public static final int TARGET_LOCK_TICKS = 40;
+	/** Server-side telegraph sound played when a swoop locks its committed line. */
+	public static final SoundEvent SWOOP_TELEGRAPH_SOUND = SoundEvents.ENDER_DRAGON_FLAP;
+	/** Server-side telegraph sound played when a dive locks its committed impact ring. */
+	public static final SoundEvent DIVE_TELEGRAPH_SOUND = SoundEvents.ENDER_DRAGON_GROWL;
 	public static final int AIRDROP_ARCHERS = 2;
 	public static final int AIRDROP_WITHERS = 2;
 	/** The airdrop adds nothing while this many of its mobs stand. */

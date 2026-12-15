@@ -202,6 +202,68 @@ public class CastleBuildGameTest {
 		helper.succeed();
 	}
 
+	@GameTest(environment = "mod-stella-end-test:build_connected", maxTicks = 40)
+	public void theExitSealDetectsABreachedBarrierAndRestoresCleanly(final GameTestHelper helper) {
+		ServerLevel end = EndTestSupport.fresh(helper);
+		CastleLayout layout = EndCastles.layout(end);
+		int slab = EndCastle.slabY(EndCastle.FLOORS);
+		List<BlockPos> barrierCells = new ArrayList<>();
+		List<BlockPos> breachColumn = new ArrayList<>();
+		for (CastleLayout.Door door : layout.floor(EndCastle.FLOORS).doors()) {
+			if (!door.barrier()) {
+				continue;
+			}
+			for (int x = door.x0(); x <= door.x1(); x++) {
+				for (int z = door.z0(); z <= door.z1(); z++) {
+					for (int y = slab + 1; y <= slab + CastleLayout.DOOR_HEIGHT; y++) {
+						BlockPos pos = EndTestSupport.world(EndCastle.min(), x, y, z);
+						barrierCells.add(pos);
+						if (x == door.x0() && z == door.z0() && y <= slab + 2) {
+							breachColumn.add(pos);
+						}
+					}
+				}
+			}
+		}
+		CastleLayout.FloorPlan arena = layout.floor(EndCastle.FLOORS);
+		BlockPos landing = EndTestSupport.world(EndCastle.min(), arena.landingX(), EndCastle.standY(EndCastle.FLOORS), arena.landingZ());
+		BlockPos apseFoot = EndTestSupport.world(EndCastle.min(), CastleLayout.APSE.x(-1, 1), EndCastle.standY(EndCastle.FLOORS), CastleLayout.APSE.z(-1, 1));
+		int baselineMissing = countMissingBarriers(end, barrierCells);
+		boolean baselineShutReached = CastleWalk.reaches(CastleWalk.reach(end, landing), apseFoot.getX(), apseFoot.getY(), apseFoot.getZ());
+		int breachedMissing;
+		boolean breachedReached;
+		try {
+			for (BlockPos pos : breachColumn) {
+				end.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			}
+			breachedMissing = countMissingBarriers(end, barrierCells);
+			breachedReached = CastleWalk.reaches(CastleWalk.reach(end, landing), apseFoot.getX(), apseFoot.getY(), apseFoot.getZ());
+		} finally {
+			CastleBuilder.setExitDoor(end, layout, EndCastle.min(), false);
+		}
+		int restoredMissing = countMissingBarriers(end, barrierCells);
+		boolean restoredShutReached = CastleWalk.reaches(CastleWalk.reach(end, landing), apseFoot.getX(), apseFoot.getY(), apseFoot.getZ());
+		EndTestSupport.result("buildBarrierSensitivity", "barriers=" + barrierCells.size()
+			+ " baselineMissing=" + baselineMissing + " baselineShut=" + baselineShutReached
+			+ " breachedMissing=" + breachedMissing + " breachedReached=" + breachedReached
+			+ " restoredMissing=" + restoredMissing + " restoredShut=" + restoredShutReached);
+		helper.assertTrue(!barrierCells.isEmpty() && !breachColumn.isEmpty(), "no sealed exit barrier cells found");
+		helper.assertTrue(baselineMissing == 0 && !baselineShutReached, "exit seal is not intact at baseline");
+		helper.assertTrue(breachedMissing == breachColumn.size() && breachedReached, "breached barrier fixture was not detected");
+		helper.assertTrue(restoredMissing == 0 && !restoredShutReached, "exit seal did not restore cleanly");
+		helper.succeed();
+	}
+
+	private static int countMissingBarriers(final ServerLevel end, final List<BlockPos> barrierCells) {
+		int missing = 0;
+		for (BlockPos pos : barrierCells) {
+			if (!end.getBlockState(pos).is(Blocks.BARRIER)) {
+				missing++;
+			}
+		}
+		return missing;
+	}
+
 	@GameTest(environment = "mod-stella-end-test:build_arena", maxTicks = 20)
 	public void theBossAnchorStandsOnOpenGroundAtTheCentreOfTheFloorSixArena(final GameTestHelper helper) {
 		ServerLevel end = EndTestSupport.fresh(helper);

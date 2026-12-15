@@ -1,8 +1,11 @@
 package com.stella.end;
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** The rooftop: a roof over the hatch, and three or four ruined rooms off the dive lanes. */
@@ -126,5 +129,53 @@ public class CastleRoofGameTest {
 		EndTestSupport.fresh(helper);
 		helper.assertTrue(bad.isEmpty(), "ruins off the plan:" + bad);
 		helper.succeed();
+	}
+
+	@GameTest(environment = "mod-stella-end-test:roof_ruin_built", maxTicks = 40)
+	public void rooftopCombatLanesStayClearAcrossBothAxesAndDetectLaneObstruction(final GameTestHelper helper) {
+		ServerLevel end = EndTestSupport.fresh(helper);
+		CastleBuildGameTest.other(helper);
+		BlockPos min = CastleBuildGameTest.OTHER_MIN;
+		int baseline = rooftopLaneObstructions(end, min);
+		BlockPos probe = EndTestSupport.world(min, CastleLayout.ROOF_CENTRE + CastleLayout.LANE_HALF + 3, EndCastle.ROOF_Y + 2, CastleLayout.ROOF_CENTRE);
+		BlockState before = end.getBlockState(probe);
+		int obstructed;
+		try {
+			end.setBlock(probe, Blocks.OBSIDIAN.defaultBlockState(), Block.UPDATE_CLIENTS);
+			obstructed = rooftopLaneObstructions(end, min);
+		} finally {
+			end.setBlock(probe, before, Block.UPDATE_CLIENTS);
+		}
+		int restored = rooftopLaneObstructions(end, min);
+		EndTestSupport.result("roofLaneSensitivity", "baseline=" + baseline + " obstructed=" + obstructed + " restored=" + restored);
+		helper.assertTrue(baseline == 0, "rooftop combat lanes have " + baseline + " obstructed cells");
+		helper.assertTrue(obstructed > 0, "lane obstruction fixture was not detected at " + probe);
+		helper.assertTrue(restored == 0, "rooftop combat lanes were not restored cleanly: " + restored);
+		helper.succeed();
+	}
+
+	private static int rooftopLaneObstructions(final ServerLevel end, final BlockPos min) {
+		int centre = CastleLayout.ROOF_CENTRE;
+		int laneHalf = CastleLayout.LANE_HALF;
+		int blocked = 0;
+		for (int distance = laneHalf + 1; distance <= 18; distance++) {
+			for (int offset = -laneHalf; offset <= laneHalf; offset++) {
+				for (int up = 1; up <= 4; up++) {
+					if (!EndTestSupport.state(end, min, centre + distance, EndCastle.ROOF_Y + up, centre + offset).isAir()) {
+						blocked++;
+					}
+					if (!EndTestSupport.state(end, min, centre - distance, EndCastle.ROOF_Y + up, centre + offset).isAir()) {
+						blocked++;
+					}
+					if (!EndTestSupport.state(end, min, centre + offset, EndCastle.ROOF_Y + up, centre + distance).isAir()) {
+						blocked++;
+					}
+					if (!EndTestSupport.state(end, min, centre + offset, EndCastle.ROOF_Y + up, centre - distance).isAir()) {
+						blocked++;
+					}
+				}
+			}
+		}
+		return blocked;
 	}
 }

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -108,13 +109,21 @@ public final class DragonState {
 		}
 	}
 
-	/** One wind-up before a swoop or a dive: when it began, when the attack started, and the End particles it sent. */
+	/** One wind-up before a swoop or a dive: when it began, when it locked its target, when the attack started, and the telegraph cues it sent. */
 	public static final class Windup {
 		final Attack attack;
 		final long startedAt;
+		long lockedAt = EndState.NEVER;
 		long launchedAt = EndState.NEVER;
+		@Nullable Vec3 committedTarget;
+		@Nullable Vec3 committedDirection;
+		long cueEmittedAt = EndState.NEVER;
+		@Nullable Identifier telegraphSound;
+		final List<Vec3> cuePoints = new ArrayList<>();
 		int bursts;
 		int sent;
+		int cueBursts;
+		int cueSent;
 
 		Windup(final Attack attack, final long startedAt) {
 			this.attack = attack;
@@ -129,8 +138,32 @@ public final class DragonState {
 			return startedAt;
 		}
 
+		public long lockedAt() {
+			return lockedAt;
+		}
+
 		public long launchedAt() {
 			return launchedAt;
+		}
+
+		public @Nullable Vec3 committedTarget() {
+			return committedTarget;
+		}
+
+		public @Nullable Vec3 committedDirection() {
+			return committedDirection;
+		}
+
+		public long cueEmittedAt() {
+			return cueEmittedAt;
+		}
+
+		public @Nullable Identifier telegraphSound() {
+			return telegraphSound;
+		}
+
+		public List<Vec3> cuePoints() {
+			return List.copyOf(cuePoints);
 		}
 
 		/** The particle bursts the dragon sent. */
@@ -141,6 +174,16 @@ public final class DragonState {
 		/** The sum over those bursts of the players each one reached. */
 		public int sent() {
 			return sent;
+		}
+
+		/** The telegraph cue particle bursts the dragon sent after locking its target. */
+		public int cueBursts() {
+			return cueBursts;
+		}
+
+		/** The sum over those telegraph bursts of the players each one reached. */
+		public int cueSent() {
+			return cueSent;
 		}
 	}
 
@@ -249,6 +292,12 @@ public final class DragonState {
 	final List<WyvernSwoop> wyvernSwoops = new ArrayList<>();
 	/** The clock at which a wind-up ends and its attack starts; never when no wind-up runs. */
 	long launchAt = EndState.NEVER;
+	/** The clock at which a wind-up locks its committed destination; never when no wind-up runs. */
+	long lockAt = EndState.NEVER;
+	/** The destination snapshotted at target lock; null before lock or after the attack ends. */
+	@Nullable Vec3 committedTarget;
+	/** The horizontal swoop direction snapshotted at target lock; null for non-swoop attacks or when unlocked. */
+	@Nullable Vec3 committedDirection;
 	/** Where the dragon hangs once its wind-up has braked it; null until then. */
 	@Nullable Vec3 hold;
 	/** The clock at which the dragon next perches, and the delay that was drawn for it. */
@@ -365,5 +414,23 @@ public final class DragonState {
 
 	public List<WyvernSwoop> wyvernSwoops() {
 		return List.copyOf(wyvernSwoops);
+	}
+
+	public long lockAt() {
+		return current == null ? EndState.NEVER : lockAt;
+	}
+
+	public @Nullable Vec3 committedTarget() {
+		return current == null ? null : committedTarget;
+	}
+
+	public @Nullable Vec3 committedDirection() {
+		return current == null ? null : committedDirection;
+	}
+
+	void clearCommittedTarget() {
+		this.lockAt = EndState.NEVER;
+		this.committedTarget = null;
+		this.committedDirection = null;
 	}
 }

@@ -1,8 +1,10 @@
 package com.stella.end;
 
 import java.util.Random;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
 
 /** The courtyard in the heart of floors 1 to 3: grass, flowers, a fountain and a few trees, open up to the floor 4 slab. */
@@ -43,6 +45,7 @@ final class CastleCourtyard {
 		for (int[] tree : TREES) {
 			tree(site, tree[0], tree[1], ground + 1, 7 + random.nextInt(4), random);
 		}
+		upperArches(site);
 	}
 
 	/** A ring of brick one block high, water inside, and a pillar in the middle with two candles on the rim. */
@@ -85,5 +88,34 @@ final class CastleCourtyard {
 			}
 		}
 		site.put(x, base + height, z, CastleBlocks.LOG);
+	}
+
+	/** Ribbed purpur arches and suspended violet luminous accents high under the floor 4 slab. */
+	private static void upperArches(final CastleSite site) {
+		int ceiling = EndCastle.slabY(4) - 1;
+		BlockState pillarX = CastleBlocks.pillar(Direction.Axis.X);
+		BlockState pillarZ = CastleBlocks.pillar(Direction.Axis.Z);
+		for (int x = YARD.x0(); x <= YARD.x1(); x++) {
+			site.put(x, ceiling, 15, pillarX);
+			site.put(x, ceiling, 16, pillarX);
+		}
+		for (int z = YARD.z0(); z <= YARD.z1(); z++) {
+			site.put(15, ceiling, z, pillarZ);
+			site.put(16, ceiling, z, pillarZ);
+		}
+		// Haunched purpur stair ribs at each end of the cross-arches.
+		for (int c : new int[] {15, 16}) {
+			site.put(YARD.x0(), ceiling - 1, c, CastleBlocks.stair(Blocks.PURPUR_STAIRS, Direction.WEST, Half.TOP));
+			site.put(YARD.x1(), ceiling - 1, c, CastleBlocks.stair(Blocks.PURPUR_STAIRS, Direction.EAST, Half.TOP));
+			site.put(c, ceiling - 1, YARD.z0(), CastleBlocks.stair(Blocks.PURPUR_STAIRS, Direction.NORTH, Half.TOP));
+			site.put(c, ceiling - 1, YARD.z1(), CastleBlocks.stair(Blocks.PURPUR_STAIRS, Direction.SOUTH, Half.TOP));
+		}
+		// Suspended violet chandelier at the centre of the courtyard void.
+		for (int[] pair : new int[][] {{15, 15}, {16, 16}}) {
+			site.putShaped(pair[0], ceiling - 1, pair[1], CastleBlocks.CHAIN);
+			site.putShaped(pair[0], ceiling - 2, pair[1], CastleBlocks.CHAIN);
+			site.put(pair[0], ceiling - 3, pair[1], CastleBlocks.OBSIDIAN);
+			site.put(pair[0], ceiling - 4, pair[1], CastleBlocks.BARS);
+		}
 	}
 }

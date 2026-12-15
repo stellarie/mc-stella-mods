@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -122,6 +123,38 @@ public class CastleStairsGameTest {
 		helper.assertTrue(flights.size() == 4, "floor 4 has " + flights.size() + " flights to floor 5");
 		helper.assertTrue(sides.size() == 4, "the flights lie beside " + sides);
 		helper.assertTrue(bad.isEmpty(), "flights off the plan:" + bad);
+		helper.succeed();
+	}
+
+	@GameTest(environment = "mod-stella-end-test:walk_gate", maxTicks = 40)
+	public void triggerStepSupportsClimbingFromGateAndDetectsRemovedSupport(final GameTestHelper helper) {
+		ServerLevel end = EndTestSupport.fresh(helper);
+		int gateX = EndCastle.MIN_X + (CastleLayout.GATE.x0() + CastleLayout.GATE.x1()) / 2;
+		int outsideZ = EndCastle.MIN_Z + CastleLayout.GATE.z0() + 1;
+		BlockPos start = new BlockPos(gateX, EndCastle.standY(1), outsideZ);
+		BlockPos trigger = CastleLayout.sovereignTrigger();
+		boolean inBounds = EndCastle.volumeContains(trigger);
+		boolean baselineSupport = end.getBlockState(trigger).is(Blocks.PURPUR_STAIRS);
+		boolean baselineHeadroom = end.getBlockState(trigger.above()).isAir() && end.getBlockState(trigger.above(2)).isAir();
+		boolean baselineReached = CastleWalk.reaches(CastleWalk.reach(end, start), trigger.getX(), trigger.getY() + 1, trigger.getZ());
+		BlockState before = end.getBlockState(trigger);
+		boolean withoutSupportReached;
+		try {
+			end.setBlock(trigger, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+			withoutSupportReached = CastleWalk.reaches(CastleWalk.reach(end, start), trigger.getX(), trigger.getY() + 1, trigger.getZ());
+		} finally {
+			end.setBlock(trigger, before, Block.UPDATE_CLIENTS);
+		}
+		boolean restoredReached = CastleWalk.reaches(CastleWalk.reach(end, start), trigger.getX(), trigger.getY() + 1, trigger.getZ());
+		EndTestSupport.result("walkTriggerSensitivity", "inBounds=" + inBounds + " support=" + baselineSupport
+			+ " headroom=" + baselineHeadroom + " baseline=" + baselineReached
+			+ " withoutSupport=" + withoutSupportReached + " restored=" + restoredReached);
+		helper.assertTrue(inBounds, "trigger step is outside construction bounds: " + trigger);
+		helper.assertTrue(baselineSupport, "trigger step is not purpur stairs at " + trigger);
+		helper.assertTrue(baselineHeadroom, "trigger step lacks headroom at " + trigger);
+		helper.assertTrue(baselineReached, "a walker from the gate does not reach trigger step at " + trigger);
+		helper.assertTrue(!withoutSupportReached, "removing trigger support was not detected by CastleWalk");
+		helper.assertTrue(restoredReached, "restoring trigger support did not restore CastleWalk reach");
 		helper.succeed();
 	}
 }

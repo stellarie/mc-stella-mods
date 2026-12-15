@@ -130,7 +130,7 @@ public class SovereignPolishGameTest {
 			.thenSucceed();
 	}
 
-	@GameTest(environment = "mod-stella-end-test:sovereign_burst", maxTicks = 120)
+	@GameTest(environment = "mod-stella-end-test:sovereign_burst", maxTicks = 240)
 	public void theSovereignBurstsSoulChargesSixteenWaysRoundAndFourWaysUpAndDownInsteadOfBurningTheFloor(final GameTestHelper helper) {
 		ServerLevel end = EndTestSupport.fresh(helper);
 		Blaze sovereign = SovereignGameTest.raise(helper, end);
@@ -154,7 +154,6 @@ public class SovereignPolishGameTest {
 			}
 		});
 		helper.startSequence()
-			.thenExecute(() -> EndClock.advance(end, UndeadSovereign.BURST_PERIOD))
 			.thenWaitUntil(() -> helper.assertTrue(!UndeadSovereign.bursts().isEmpty(), "no burst yet"))
 			.thenIdle(3)
 			.thenExecute(() -> {
@@ -202,18 +201,28 @@ public class SovereignPolishGameTest {
 		return free;
 	}
 
-	@GameTest(environment = "mod-stella-end-test:sovereign_rain", maxTicks = 140)
+	@GameTest(environment = "mod-stella-end-test:sovereign_rain", maxTicks = 260)
 	public void everyFortyTicksTheSovereignDropsSoulChargesFromTwelveToSixteenBlocksAboveTheArenaAndTheyFallOnIt(final GameTestHelper helper) {
 		ServerLevel end = EndTestSupport.fresh(helper);
 		Blaze sovereign = SovereignGameTest.raise(helper, end);
-		SovereignGameTest.inArena(helper, end, 8.0, 0.0);
+		ServerPlayer player = SovereignGameTest.inArena(helper, end, 8.0, 0.0);
 		int floorY = EndCastle.standY(EndCastle.FLOORS);
 		Map<UUID, Vec3> first = new HashMap<>();
 		Map<UUID, Vec3> motion = new HashMap<>();
 		Map<UUID, Double> lowest = new HashMap<>();
 		Set<UUID> gone = new HashSet<>();
 		List<String> bad = new ArrayList<>();
+		List<Vec3> lockedMarks = new ArrayList<>();
+		boolean[] movedPlayer = new boolean[1];
 		helper.onEachTick(() -> {
+			if (UndeadSovereign.currentAttack() == UndeadSovereign.AttackKind.RAIN && lockedMarks.isEmpty() && !UndeadSovereign.pendingRainMarks().isEmpty()) {
+				for (UndeadSovereign.RainMark mark : UndeadSovereign.pendingRainMarks()) {
+					lockedMarks.add(mark.ground());
+				}
+				// Move player during the 30-tick telegraph to prove AC05: rain impacts the marked coordinates.
+				player.teleportTo(ANCHOR.x - 10.0, floorY, ANCHOR.z - 10.0);
+				movedPlayer[0] = true;
+			}
 			if (UndeadSovereign.rains().isEmpty()) {
 				return;
 			}
@@ -231,18 +240,26 @@ public class SovereignPolishGameTest {
 			}
 		});
 		helper.startSequence()
-			.thenExecute(() -> EndClock.advance(end, UndeadSovereign.RAIN_PERIOD))
 			.thenWaitUntil(() -> helper.assertTrue(!UndeadSovereign.rains().isEmpty(), "no rain yet"))
 			.thenIdle(45)
 			.thenExecute(() -> {
-				List<UUID> charges = UndeadSovereign.rains().get(0).charges();
+				UndeadSovereign.Rain rain = UndeadSovereign.rains().get(0);
+				long telegraphDuration = rain.at() - rain.telegraphStartedAt();
+				List<UUID> charges = rain.charges();
 				int fell = 0;
-				for (UUID id : charges) {
+				for (int i = 0; i < charges.size(); i++) {
+					UUID id = charges.get(i);
 					Vec3 start = first.get(id);
 					Vec3 aim = motion.get(id);
 					if (start == null || aim == null) {
 						bad.add("charge " + id + " was never seen");
 						continue;
+					}
+					if (i < lockedMarks.size()) {
+						Vec3 mark = lockedMarks.get(i);
+						if (Math.hypot(start.x - mark.x, start.z - mark.z) > 0.2) {
+							bad.add("charge " + id + " dropped at " + start + " instead of locked mark " + mark);
+						}
 					}
 					double reach = Math.hypot(start.x - ANCHOR.x, start.z - ANCHOR.z);
 					double height = start.y - floorY;
@@ -258,9 +275,11 @@ public class SovereignPolishGameTest {
 					}
 					fell += gone.contains(id) || lowest.get(id) <= floorY + 3.0 ? 1 : 0;
 				}
-				EndTestSupport.result("sovereignRain", "charges=" + charges.size() + " fell=" + fell + " bad=" + bad.size());
+				EndTestSupport.result("sovereignRain", "charges=" + charges.size() + " fell=" + fell + " telegraph=" + telegraphDuration + " moved=" + movedPlayer[0] + " bad=" + bad.size());
 				EndTestSupport.fresh(helper);
 				helper.assertTrue(UndeadSovereign.RAIN_MIN_HEIGHT == 12 && UndeadSovereign.RAIN_MAX_HEIGHT == 16, "the rain height constants are off");
+				helper.assertTrue(telegraphDuration == UndeadSovereign.RAIN_TELEGRAPH_TICKS, "rain telegraph was " + telegraphDuration + " ticks, expected " + UndeadSovereign.RAIN_TELEGRAPH_TICKS);
+				helper.assertTrue(movedPlayer[0] && !lockedMarks.isEmpty(), "rain marks were not locked during telegraph");
 				helper.assertTrue(charges.size() == UndeadSovereign.RAIN_COUNT, "the rain holds " + charges.size() + " charges");
 				helper.assertTrue(bad.isEmpty(), "rain defects: " + bad);
 				helper.assertTrue(fell == charges.size(), "only " + fell + " of " + charges.size() + " charges fell onto the arena");

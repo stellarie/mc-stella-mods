@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /** The ultimate gear: what it is made of, what it gives, and what wearing all of it grants. */
 public final class DraconicGear {
@@ -42,6 +43,22 @@ public final class DraconicGear {
 
 	public static Item item(final String id) {
 		return BuiltInRegistries.ITEM.getValue(StellaEnd.id(id));
+	}
+
+	public static boolean isDragonScale(final ItemStack stack) {
+		return !stack.isEmpty() && stack.is(item(DRAGON_SCALE));
+	}
+
+	public static boolean isDraconicEquipment(final ItemStack stack) {
+		if (stack.isEmpty()) {
+			return false;
+		}
+		for (String id : ALL) {
+			if (stack.is(item(id))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Whether a creature wears all four pieces. */

@@ -50,9 +50,13 @@ public final class WitherDrain {
 				return;
 			}
 			Entity attacker = source.getEntity();
-			if (!blocked && victim.isAlive() && attacker != null && has(WitheringArms.weaponOf(source))) {
+			ItemStack weapon = WitheringArms.weaponOf(source);
+			if (!blocked && victim.isAlive() && attacker != null && isActive(weapon)) {
 				WitheringArms.applyWither(victim, attacker);
-				DRAINED.put(victim.getUUID(), attacker.getUUID());
+				if (victim.hasEffect(MobEffects.WITHER)) {
+					TemperingCharges.consumeDrainCharge(weapon);
+					DRAINED.put(victim.getUUID(), attacker.getUUID());
+				}
 			}
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> DRAINED.remove(entity.getUUID()));
@@ -88,13 +92,18 @@ public final class WitherDrain {
 		return stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY).keySet().stream().anyMatch(holder -> holder.is(KEY));
 	}
 
-	/** A copy of the item with the enchantment at level one. */
+	public static boolean isActive(final ItemStack stack) {
+		return has(stack) && TemperingCharges.hasDrainCharges(stack);
+	}
+
+	/** A copy of the item with the enchantment at level one and full Drain charges. */
 	public static ItemStack enchanted(final ItemStack stack, final RegistryAccess access) {
 		Holder<Enchantment> drain = access.lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(KEY);
 		ItemStack copy = stack.copy();
 		ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(copy.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY));
 		mutable.set(drain, 1);
 		EnchantmentHelper.setEnchantments(copy, mutable.toImmutable());
+		TemperingCharges.setDrainCharges(copy, TemperingCharges.MAX_CHARGES);
 		return copy;
 	}
 

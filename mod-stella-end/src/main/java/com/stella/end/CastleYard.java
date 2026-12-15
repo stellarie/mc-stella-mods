@@ -23,6 +23,7 @@ final class CastleYard {
 		pillars(site, random);
 		stall(site, random);
 		camp(site, random);
+		CitadelRuins.build(site);
 	}
 
 	/** A paved way from the zone's edge to the gate. */

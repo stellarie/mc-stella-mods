@@ -152,21 +152,9 @@ final class CastleCrown {
 		}
 	}
 
-	/** Four corner pillars run from the floor 5 slab to the top of the towers they become. */
+	/** Unequal corner towers and projecting exterior towers built across multiple floor bands. */
 	private static void towers(final CastleSite site) {
-		int base = EndCastle.slabY(5) + 1;
-		int top = DECK + EndCastle.TOWER_HEIGHT - 1;
-		for (int ox : new int[] {0, SIZE - 3}) {
-			for (int oz : new int[] {0, SIZE - 3}) {
-				site.fill(ox, base, oz, ox + 2, top - 1, oz + 2, CastleBlocks.PILLAR);
-				site.fill(ox, top, oz, ox + 2, top, oz + 2, CastleBlocks.slab(Blocks.PURPUR_SLAB, SlabType.BOTTOM));
-				for (int cx : new int[] {ox, ox + 2}) {
-					for (int cz : new int[] {oz, oz + 2}) {
-						site.put(cx, top + 1, cz, CastleBlocks.PURPUR);
-					}
-				}
-			}
-		}
+		CitadelTowers.build(site);
 	}
 
 	/** A four block parapet round the rim, crenellated on top, with covered arches cut into it at eight places. */
