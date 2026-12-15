@@ -38,9 +38,9 @@ public final class WatchtowerItems {
 		SIGNAL_EMBER = RuinItems.register("signal_ember", Item::new, new Item.Properties());
 		CAPTAINS_INSIGNIA = RuinItems.register("captains_insignia", Item::new, new Item.Properties());
 		HAWKEYE = RuinSets.define(SET_ID, SetSpec.builder()
-			.durabilityFactor(25)
-			.defense(3, 7, 5, 2)
-			.toughness(1.0F)
+			.durabilityFactor(33)
+			.defense(3, 8, 6, 3)
+			.toughness(2.0F)
 			.knockbackResistance(0.0F)
 			.enchantValue(14)
 			.repair(HAWKFEATHER_REPAIR)

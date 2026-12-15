@@ -241,6 +241,8 @@ public class CampRewardsGameTest {
 					iron += stack.getCount();
 				} else if (stack.is(Items.LEATHER)) {
 					leather += stack.getCount();
+				} else if (stack.isDamageableItem() || stack.is(Items.ENCHANTED_BOOK)) {
+					// Wave 2 enchanted equipment pool
 				} else {
 					helper.fail("the vault table gave " + stack);
 				}

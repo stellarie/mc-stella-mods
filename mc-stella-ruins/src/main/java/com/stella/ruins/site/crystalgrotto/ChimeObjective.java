@@ -5,9 +5,11 @@ import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.Progress;
 import com.stella.ruins.world.RuinMarkers;
 import com.stella.ruins.world.SiteRun;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -17,6 +19,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -35,16 +39,22 @@ import net.minecraft.world.phys.Vec3;
 public final class ChimeObjective implements Objective {
 	public static final int ROUNDS = 3;
 	public static final int FIRST_LENGTH = 4;
+	/** Total chimes across all rounds (4 + 5 + 6). */
+	public static final int TOTAL_CHIMES = 15;
+	/** Shard Sentinels summoned during the one-shot interlude before the final sequence. */
+	public static final int INTERLUDE_SENTINELS = 2;
 	/** The tries at a new order before the last chime is changed by hand. */
 	private static final int REDRAW_TRIES = 16;
 
 	/** What a strike did. */
 	public enum Outcome {
-		/** The crystals were chiming, or the objective is done: the strike counted for nothing. */
+		/** The crystals were chiming, the interlude is active, or the objective is done: the strike counted for nothing. */
 		IGNORED,
 		CORRECT,
 		/** The last chime of a round was struck, and the next round's order began. */
 		ROUND_CLEARED,
+		/** The penultimate round was cleared and the one-shot sentinel interlude began before the final sequence. */
+		INTERLUDE,
 		/** A wrong crystal: new order, same length. The caller summons the sentinels. */
 		WRONG,
 		/** The last chime of the last round. The core completes on its next pulse. */
@@ -58,6 +68,9 @@ public final class ChimeObjective implements Objective {
 	private int playIndex = -1;
 	private int replays;
 	private boolean done;
+	private boolean interludeTriggered;
+	private boolean interludeActive;
+	private final List<UUID> interludeSentinels = new ArrayList<>();
 
 	public static int lengthOf(final int round) {
 		return FIRST_LENGTH + round;
@@ -107,6 +120,9 @@ public final class ChimeObjective implements Objective {
 		this.progress = 0;
 		this.replays = 0;
 		this.done = false;
+		this.interludeTriggered = false;
+		this.interludeActive = false;
+		this.interludeSentinels.clear();
 		int pillars = run.markers(GrottoMarkers.PILLAR).size();
 		if (pillars < 2) {
 			this.done = true;
@@ -124,6 +140,15 @@ public final class ChimeObjective implements Objective {
 		if (this.done) {
 			return Progress.COMPLETE;
 		}
+		if (this.interludeActive) {
+			pruneInterludeSentinels(run.level());
+			if (this.interludeSentinels.isEmpty()) {
+				this.interludeActive = false;
+				this.playIndex = 0;
+				log(run.core(), "interlude cleared");
+			}
+			return Progress.RUNNING;
+		}
 		if (this.playIndex >= 0 && this.playIndex < this.order.length) {
 			playChime(run.level(), run.markers(GrottoMarkers.PILLAR).get(this.order[this.playIndex]));
 			this.playIndex++;
@@ -134,10 +159,22 @@ public final class ChimeObjective implements Objective {
 		return Progress.RUNNING;
 	}
 
+	@Override
+	public void onKill(final SiteRun run, final LivingEntity mob) {
+		if (this.interludeActive && this.interludeSentinels.remove(mob.getUUID())) {
+			pruneInterludeSentinels(run.level());
+			if (this.interludeSentinels.isEmpty()) {
+				this.interludeActive = false;
+				this.playIndex = 0;
+				log(run.core(), "interlude cleared");
+			}
+		}
+	}
+
 	/** A right-click on the core while the player's turn is on replays the order. The price is one Prism Slime. */
 	@Override
 	public boolean onUse(final SiteRun run, final ServerPlayer player, final ItemStack held) {
-		if (this.done || this.playIndex >= 0 || this.order.length == 0) {
+		if (this.done || this.interludeActive || this.playIndex >= 0 || this.order.length == 0) {
 			return false;
 		}
 		this.playIndex = 0;
@@ -159,7 +196,7 @@ public final class ChimeObjective implements Objective {
 	 * change here; the caller summons sentinels after {@link Outcome#WRONG}.
 	 */
 	public Outcome strike(final ServerLevel level, final Map<String, List<BlockPos>> markers, final int pillar, final RandomSource random) {
-		if (this.done || this.playIndex >= 0 || this.order.length == 0) {
+		if (this.done || this.interludeActive || this.playIndex >= 0 || this.order.length == 0) {
 			return Outcome.IGNORED;
 		}
 		List<BlockPos> pillars = markers.getOrDefault(GrottoMarkers.PILLAR, List.of());
@@ -192,11 +229,67 @@ public final class ChimeObjective implements Objective {
 			return Outcome.COMPLETE;
 		}
 		this.order = draw(pillars.size(), lengthOf(this.round), random);
-		announce(pillars.get(0), this.round, this.order, "round cleared");
-		this.playIndex = 0;
 		resetSpokes(level, markers::get, pillars.size());
 		level.playSound(null, pillars.get(pillar), SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.BLOCKS, 3.0F, 1.0F);
+		if (this.round == ROUNDS - 1 && !this.interludeTriggered) {
+			this.interludeTriggered = true;
+			this.interludeActive = true;
+			this.playIndex = -1;
+			announce(pillars.get(0), this.round, this.order, "sentinel interlude");
+			return Outcome.INTERLUDE;
+		}
+		announce(pillars.get(0), this.round, this.order, "round cleared");
+		this.playIndex = 0;
 		return Outcome.ROUND_CLEARED;
+	}
+
+	/** Records the Shard Sentinels spawned for the interlude. If none spawned, releases the final sequence at once. */
+	public void recordInterludeSentinels(final List<UUID> spawned) {
+		this.interludeSentinels.clear();
+		this.interludeSentinels.addAll(spawned);
+		if (this.interludeActive && this.interludeSentinels.isEmpty()) {
+			this.interludeActive = false;
+			this.playIndex = 0;
+		}
+	}
+
+	private void pruneInterludeSentinels(final ServerLevel level) {
+		this.interludeSentinels.removeIf(id -> {
+			Entity entity = level.getEntity(id);
+			return entity == null || !entity.isAlive();
+		});
+	}
+
+	@Override
+	public Hud hud(final SiteRun run) {
+		return hud(run.level());
+	}
+
+	/** Live HUD snapshot for this objective, usable both from {@link SiteBossBar} and tests. */
+	public Hud hud(final ServerLevel level) {
+		int shownRound = Math.min(this.round + 1, ROUNDS);
+		Component title = Component.literal("Crystal Grotto — Round " + shownRound + "/" + ROUNDS);
+		Component hint;
+		if (this.done) {
+			hint = Component.literal("Resonance complete");
+		} else if (this.interludeActive) {
+			pruneInterludeSentinels(level);
+			hint = Component.literal("Defeat Shard Sentinels (" + this.interludeSentinels.size() + " left)");
+		} else if (this.playing()) {
+			hint = Component.literal("Listen to the chimes (" + Math.min(this.playIndex, this.order.length) + "/" + this.order.length + ")");
+		} else {
+			hint = Component.literal("Strike crystals in order (" + this.progress + "/" + this.order.length + ")");
+		}
+		float ratio = this.done ? 1.0F : (float) (completedBefore(this.round) + this.progress) / TOTAL_CHIMES;
+		return new Hud(title, hint, ratio, true);
+	}
+
+	private static int completedBefore(final int round) {
+		int total = 0;
+		for (int i = 0; i < round && i < ROUNDS; i++) {
+			total += lengthOf(i);
+		}
+		return total;
 	}
 
 	// ---- state ----
@@ -225,16 +318,36 @@ public final class ChimeObjective implements Objective {
 		return this.done;
 	}
 
+	public boolean interludeTriggered() {
+		return this.interludeTriggered;
+	}
+
+	public boolean interludeActive() {
+		return this.interludeActive;
+	}
+
+	public List<UUID> interludeSentinels() {
+		return List.copyOf(this.interludeSentinels);
+	}
+
 	@Override
 	public CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
 		tag.putInt("round", this.round);
 		tag.putIntArray("order", this.order);
 		tag.putInt("progress", this.progress);
-		
 		tag.putInt("play", this.playIndex);
 		tag.putInt("replays", this.replays);
 		tag.putBoolean("done", this.done);
+		tag.putBoolean("interlude_triggered", this.interludeTriggered);
+		tag.putBoolean("interlude_active", this.interludeActive);
+		long[] raw = new long[this.interludeSentinels.size() * 2];
+		for (int i = 0; i < this.interludeSentinels.size(); i++) {
+			UUID id = this.interludeSentinels.get(i);
+			raw[i * 2] = id.getMostSignificantBits();
+			raw[i * 2 + 1] = id.getLeastSignificantBits();
+		}
+		tag.putLongArray("interlude_sentinels", raw);
 		return tag;
 	}
 
@@ -246,6 +359,13 @@ public final class ChimeObjective implements Objective {
 		this.playIndex = tag.getIntOr("play", -1);
 		this.replays = tag.getIntOr("replays", 0);
 		this.done = tag.getBooleanOr("done", false);
+		this.interludeTriggered = tag.getBooleanOr("interlude_triggered", false);
+		this.interludeActive = tag.getBooleanOr("interlude_active", false);
+		this.interludeSentinels.clear();
+		long[] raw = tag.getLongArray("interlude_sentinels").orElse(new long[0]);
+		for (int i = 0; i + 1 < raw.length; i += 2) {
+			this.interludeSentinels.add(new UUID(raw[i], raw[i + 1]));
+		}
 	}
 
 	// ---- chimes and spokes ----

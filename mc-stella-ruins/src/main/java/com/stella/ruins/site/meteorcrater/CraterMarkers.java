@@ -11,6 +11,8 @@ public final class CraterMarkers {
 	/** The open cell south of the core. */
 	public static final String NOTCH = "notch";
 	public static final String ENTRANCE = "entrance";
+	/** Centers of satellite debris pits around the outer rim. */
+	public static final String DEBRIS_PIT = "debris_pit";
 
 	private CraterMarkers() {
 	}

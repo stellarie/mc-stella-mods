@@ -27,6 +27,10 @@ public final class VaultLayout {
 	private static final BlockState LANTERN = Blocks.SOUL_LANTERN.defaultBlockState();
 	private static final BlockState HANGING = Blocks.SOUL_LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
 	private static final BlockState RAIL = Blocks.POLISHED_BLACKSTONE_WALL.defaultBlockState();
+	private static final BlockState DEEPSLATE_BRICKS = Blocks.DEEPSLATE_BRICKS.defaultBlockState();
+	private static final BlockState POLISHED_DEEPSLATE = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
+	private static final BlockState CHISELED_DEEPSLATE = Blocks.CHISELED_DEEPSLATE.defaultBlockState();
+	private static final BlockState DEEPSLATE_TILES = Blocks.DEEPSLATE_TILES.defaultBlockState();
 
 	/** The top air layer of a level. */
 	public static final int TOP_0 = 7;
@@ -115,6 +119,19 @@ public final class VaultLayout {
 		int az = VaultPlan.cellMinZ(3);
 		ctx.fill(ax + 1, 15, az + 1, ax + 4, 17, az + 4, AIR);
 		ctx.fill(ax + 2, 18, az + 2, ax + 3, 20, az + 3, AIR);
+		// Central rotunda deepslate ribs and chiseled crown ring
+		for (int u = 1; u <= 4; u++) {
+			ctx.set(ax + u, 15, az, DEEPSLATE_BRICKS);
+			ctx.set(ax + u, 15, az + 5, DEEPSLATE_BRICKS);
+			ctx.set(ax, 15, az + u, DEEPSLATE_BRICKS);
+			ctx.set(ax + 5, 15, az + u, DEEPSLATE_BRICKS);
+		}
+		ctx.set(ax + 1, 18, az + 1, CHISELED_DEEPSLATE);
+		ctx.set(ax + 4, 18, az + 1, CHISELED_DEEPSLATE);
+		ctx.set(ax + 1, 18, az + 4, CHISELED_DEEPSLATE);
+		ctx.set(ax + 4, 18, az + 4, CHISELED_DEEPSLATE);
+		ctx.set(ax + 2, 20, az + 2, HANGING);
+		ctx.set(ax + 3, 20, az + 3, HANGING);
 	}
 
 	private static void buildGate(final Grid ctx, final VaultPlan plan) {
@@ -138,11 +155,21 @@ public final class VaultLayout {
 			int ax = VaultPlan.cellMinX(cell.i());
 			int az = VaultPlan.cellMinZ(cell.j());
 			int y = VaultPlan.stand(cell.level());
+			int roof = top(cell.level());
+			// Offset deepslate seal wing: chiseled corner pilasters and ceiling ribs
 			for (int[] corner : new int[][] {{0, 0}, {5, 0}, {0, 5}, {5, 5}}) {
-				ctx.fill(ax + corner[0], y, az + corner[1], ax + corner[0], y + 1, az + corner[1], CRYING);
+				ctx.set(ax + corner[0], y, az + corner[1], CHISELED_DEEPSLATE);
+				ctx.set(ax + corner[0], y + 1, az + corner[1], CRYING);
 				ctx.set(ax + corner[0], y + 2, az + corner[1], LANTERN);
+				ctx.set(ax + corner[0], roof, az + corner[1], DEEPSLATE_BRICKS);
+			}
+			// Offset deepslate ceiling arch on alternating side of the wing
+			int offsetSide = (k % 2 == 0) ? 0 : 5;
+			for (int s = 1; s <= 4; s++) {
+				ctx.set(ax + s, roof, az + offsetSide, POLISHED_DEEPSLATE);
 			}
 			ctx.fill(ax + 2, y, az + 2, ax + 3, y, az + 3, PLINTH);
+			ctx.marker(VaultMarkers.SEAL_WING, ax + 2, y, az + 2);
 			if (plan.holdsSeal(k)) {
 				ctx.set(ax + 2, y + 1, az + 2, VaultBlocks.SEAL.defaultBlockState());
 				ctx.marker(VaultMarkers.SEAL, ax + 2, y + 1, az + 2);
@@ -240,12 +267,13 @@ public final class VaultLayout {
 		int az = VaultPlan.cellMinZ(3);
 		ctx.fill(ax + 2, 9, az + 2, ax + 3, 9, az + 3, PLINTH);
 		ctx.placeCore(ax + 2, 10, az + 2);
+		ctx.marker(VaultMarkers.ROTUNDA, ax + 2, 10, az + 2);
 		ctx.set(ax + 1, 9, az + 2, CRYING);
 		ctx.set(ax + 2, 9, az + 4, CRYING);
 		ctx.set(ax + 4, 9, az + 3, CRYING);
-		ctx.set(ax + 5, 9, az + 5, CRYING);
+		ctx.set(ax + 5, 9, az + 5, CHISELED_DEEPSLATE);
 		ctx.set(ax + 5, 10, az + 5, LANTERN);
-		ctx.set(ax, 9, az + 5, CRYING);
+		ctx.set(ax, 9, az + 5, CHISELED_DEEPSLATE);
 		ctx.set(ax, 10, az + 5, LANTERN);
 		spiral(ctx, ax, az);
 	}
@@ -253,7 +281,15 @@ public final class VaultLayout {
 	private static void buildVaultCell(final Grid ctx) {
 		int ax = VaultPlan.cellMinX(3);
 		int az = VaultPlan.cellMinZ(3);
+		// Recessed deepslate treasury niche framing the inner vault
 		ctx.placeVault(ax + 2, 2, az + 5);
+		ctx.marker(VaultMarkers.TREASURY, ax + 2, 2, az + 4);
+		ctx.fill(ax + 1, 2, az + 5, ax + 1, 4, az + 5, CHISELED_DEEPSLATE);
+		ctx.fill(ax + 3, 2, az + 5, ax + 3, 4, az + 5, CHISELED_DEEPSLATE);
+		ctx.fill(ax + 1, 5, az + 5, ax + 3, 5, az + 5, DEEPSLATE_TILES);
+		ctx.set(ax + 1, 1, az + 4, POLISHED_DEEPSLATE);
+		ctx.set(ax + 2, 1, az + 4, DEEPSLATE_TILES);
+		ctx.set(ax + 3, 1, az + 4, POLISHED_DEEPSLATE);
 		for (int[] corner : new int[][] {{5, 0}, {0, 5}, {5, 5}}) {
 			ctx.fill(ax + corner[0], 2, az + corner[1], ax + corner[0], 3, az + corner[1], CRYING);
 			ctx.set(ax + corner[0], 4, az + corner[1], LANTERN);

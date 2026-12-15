@@ -22,8 +22,8 @@ public final class RuinConfig {
 	public static final double DEFAULT_UNIQUE_DROP_CHANCE = 0.001;
 	public static final int DEFAULT_VAULT_LEVELS_PER_ROLL = 25;
 	public static final int DEFAULT_VAULT_ROLLS_MAX = 5;
-	public static final double DEFAULT_TROPHY_CHANCE = 0.04;
-	public static final double DEFAULT_PITY_STEP = 0.06;
+	public static final double DEFAULT_TROPHY_CHANCE = 0.25;
+	public static final double DEFAULT_PITY_STEP = 0.25;
 	public static final double DEFAULT_LEAD_CHANCE = 0.5;
 	public static final int DEFAULT_TIER_CAP = 3;
 	public static final double DEFAULT_TIER_HEALTH_STEP = 0.25;

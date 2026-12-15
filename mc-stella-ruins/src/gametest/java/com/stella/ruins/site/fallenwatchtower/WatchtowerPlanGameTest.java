@@ -375,4 +375,42 @@ public class WatchtowerPlanGameTest {
 		helper.assertTrue(same, "the same seed drew different blocks");
 		helper.succeed();
 	}
+
+	@GameTest
+	public void breachedCurtainOffsetBarracksAndTimberLookoutsStandInExpandedNonSquareFootprint(final GameTestHelper helper) {
+		helper.assertTrue(WatchtowerPlan.SIZE_X != WatchtowerPlan.SIZE_Z, "watchtower footprint should be non-square");
+		for (int i = 0; i < 24; i++) {
+			WatchtowerPlan plan = WatchtowerPlan.derive(seed(i));
+			boolean hasCurtainTrim = false;
+			boolean hasTimberBeam = false;
+			boolean hasTimberFence = false;
+			boolean hasBarracksFloor = false;
+			for (int y = 0; y < WatchtowerPlan.SIZE_Y; y++) {
+				for (int z = 0; z < WatchtowerPlan.SIZE_Z; z++) {
+					for (int x = 0; x < WatchtowerPlan.SIZE_X; x++) {
+						byte id = plan.cell(x, y, z);
+						hasCurtainTrim |= id == WatchtowerPlan.CURTAIN_TRIM;
+						hasTimberBeam |= id == WatchtowerPlan.TIMBER_BEAM;
+						hasTimberFence |= id == WatchtowerPlan.TIMBER_FENCE;
+						if (x > WatchtowerPlan.BARRACKS_LOW_X && x < WatchtowerPlan.BARRACKS_HIGH_X
+							&& z > WatchtowerPlan.BARRACKS_LOW_Z && z < WatchtowerPlan.BARRACKS_HIGH_Z
+							&& y == 0 && id == WatchtowerPlan.FLOOR) {
+							hasBarracksFloor = true;
+						}
+					}
+				}
+			}
+			helper.assertTrue(hasCurtainTrim && hasTimberBeam && hasTimberFence && hasBarracksFloor,
+				"seed " + i + ": missing curtain/barracks/timber lookout palette");
+			// West curtain breach is open above ground.
+			helper.assertTrue(plan.cell(WatchtowerPlan.CURTAIN_LOW_X, 2, 14) == WatchtowerPlan.AIR,
+				"seed " + i + ": west curtain breach is blocked");
+			// Barracks doorway connects to the yard and is reachable from the entrance.
+			boolean[][][] seen = reach(plan);
+			helper.assertTrue(seen[WatchtowerPlan.BARRACKS_LOW_X + 1][1][13],
+				"seed " + i + ": offset barracks is not reachable from the entrance");
+		}
+		TowerTestSupport.result("watchtowerExpansion", "size=" + WatchtowerPlan.SIZE_X + "x" + WatchtowerPlan.SIZE_Y + "x" + WatchtowerPlan.SIZE_Z);
+		helper.succeed();
+	}
 }

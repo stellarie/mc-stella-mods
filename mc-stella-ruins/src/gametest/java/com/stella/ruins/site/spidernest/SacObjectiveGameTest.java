@@ -185,7 +185,8 @@ public class SacObjectiveGameTest {
 				Map<Item, Integer> loot = contents(arena.vault());
 				NestTestSupport.result("hatchedVault", "loot=" + loot + " sealed=" + arena.vault().sealed());
 				helper.assertTrue(!arena.vault().sealed() && !NestVaults.queued(arena.level(), arena.corePos()), "the vault is sealed or the swap is still queued");
-				helper.assertTrue(loot.size() == 1 && loot.getOrDefault(NestItems.SILKWEAVE_ITEM, 0) >= 2, "the hatched vault holds " + loot);
+				boolean onlyExpected = loot.keySet().stream().allMatch(item -> item == NestItems.SILKWEAVE_ITEM || item == net.minecraft.world.item.Items.ENCHANTED_BOOK || item.getDefaultInstance().isDamageableItem());
+				helper.assertTrue(onlyExpected && loot.getOrDefault(NestItems.SILKWEAVE_ITEM, 0) >= 2, "the hatched vault holds " + loot);
 				arena.leave(player);
 			} finally {
 				RuinClock.replace(saved);
@@ -434,14 +435,111 @@ public class SacObjectiveGameTest {
 		tag.putLong("deadline", 777L);
 		tag.putInt("total", 9);
 		tag.putBoolean("hatched", true);
+		tag.putBoolean("defensive_wave", true);
 		saved.load(tag);
-		helper.assertTrue(saved.stage() == SacObjective.Stage.HATCHED && saved.deadline() == 777L && saved.total() == 9 && saved.hatched(), "the loaded state differs");
+		helper.assertTrue(saved.stage() == SacObjective.Stage.HATCHED && saved.deadline() == 777L && saved.total() == 9 && saved.hatched() && saved.defensiveWaveTriggered(), "the loaded state differs");
 		SacObjective again = new SacObjective();
 		again.load(saved.save());
-		helper.assertTrue(again.stage() == SacObjective.Stage.HATCHED && again.deadline() == 777L && again.total() == 9 && again.hatched(), "the round trip differs");
+		helper.assertTrue(again.stage() == SacObjective.Stage.HATCHED && again.deadline() == 777L && again.total() == 9 && again.hatched() && again.defensiveWaveTriggered(), "the round trip differs");
 		SacObjective blank = new SacObjective();
 		blank.load(new net.minecraft.nbt.CompoundTag());
-		helper.assertTrue(blank.stage() == SacObjective.Stage.ARMED && blank.deadline() == 0L, "an empty tag did not load as armed");
+		helper.assertTrue(blank.stage() == SacObjective.Stage.ARMED && blank.deadline() == 0L && !blank.defensiveWaveTriggered(), "an empty tag did not load as armed");
 		helper.succeed();
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void theHudShowsSacsCountdownAndMatriarchHealth(final GameTestHelper helper) {
+		NestTestSupport.inArena(helper, SEED, arena -> {
+			long[] now = {START};
+			RuinClock.Source saved = RuinClock.replace(level -> now[0]);
+			try {
+				ServerPlayer player = arena.wake();
+				arena.freeze();
+				com.stella.ruins.world.Objective.Hud armed = arena.objective().hud(arena.level(), arena.corePos(), arena.sacs());
+				helper.assertTrue(armed.visible() && armed.hint().getString().contains("egg sacs"), "armed hud: " + armed.hint().getString());
+				arena.removeSac(0);
+				com.stella.ruins.world.Objective.Hud timing = arena.objective().hud(arena.level(), arena.corePos(), arena.sacs());
+				helper.assertTrue(timing.visible() && timing.hint().getString().contains("egg sacs left") && timing.hint().getString().contains("until hatch"), "timing hud: " + timing.hint().getString());
+				helper.assertTrue(timing.progress() > 0.0F && timing.progress() < 1.0F, "timing progress: " + timing.progress());
+				now[0] = arena.objective().deadline();
+				arena.core().pulse(arena.level());
+				arena.freeze();
+				com.stella.ruins.world.Objective.Hud hatched = arena.objective().hud(arena.level(), arena.corePos(), arena.sacs());
+				helper.assertTrue(hatched.visible() && hatched.hint().getString().contains("Matriarch") && hatched.hint().getString().contains("HP"), "hatched hud: " + hatched.hint().getString());
+				Mob mother = arena.firstOf(NestMobs.NEST_MATRIARCH);
+				mother.setHealth(mother.getMaxHealth() * 0.5F);
+				com.stella.ruins.world.Objective.Hud damaged = arena.objective().hud(arena.level(), arena.corePos(), arena.sacs());
+				helper.assertTrue(damaged.progress() < 0.6F && damaged.progress() > 0.4F, "damaged matriarch progress: " + damaged.progress());
+				mother.hurtServer(arena.level(), arena.level().damageSources().genericKill(), 1.0E9F);
+				com.stella.ruins.world.Objective.Hud done = arena.objective().hud(arena.level(), arena.corePos(), arena.sacs());
+				helper.assertTrue(!done.visible(), "done hud stayed visible");
+				NestTestSupport.result("hud", "armed=ok timing=" + timing.progress() + " damaged=" + damaged.progress());
+				arena.leave(player);
+			} finally {
+				RuinClock.replace(saved);
+			}
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void breakingHalfTheSacsTriggersOneDefensiveCrawlerWaveAndDoesNotRepeatAfterReload(final GameTestHelper helper) {
+		NestTestSupport.inArena(helper, SEED, arena -> {
+			RuinClock.Source saved = RuinClock.replace(level -> START);
+			try {
+				ServerPlayer player = arena.wake();
+				arena.freeze();
+				int sacs = arena.sacs().size();
+				int half = (sacs + 1) / 2;
+				for (int i = 0; i < half; i++) {
+					arena.removeSac(i);
+				}
+				arena.core().pulse(arena.level());
+				arena.freeze();
+				helper.assertTrue(arena.objective().defensiveWaveTriggered(), "defensive wave did not trigger at midpoint");
+				int afterFirst = arena.rosterOf(NestMobs.BROOD_CRAWLER);
+				helper.assertTrue(afterFirst == SacObjective.DEFENSIVE_WAVE_CRAWLERS, "expected " + SacObjective.DEFENSIVE_WAVE_CRAWLERS + " crawlers, got " + afterFirst);
+				// Simulate reload by re-persisting objective state and pulsing after another sac break.
+				net.minecraft.nbt.CompoundTag reloaded = arena.objective().save();
+				arena.entry().setObjective(reloaded);
+				if (half < sacs - 1) {
+					arena.removeSac(half);
+				}
+				arena.core().pulse(arena.level());
+				int afterReload = arena.rosterOf(NestMobs.BROOD_CRAWLER);
+				NestTestSupport.result("defensiveWave", "afterFirst=" + afterFirst + " afterReload=" + afterReload);
+				helper.assertTrue(afterReload == afterFirst, "defensive wave repeated after reload: " + afterReload);
+				arena.leave(player);
+			} finally {
+				RuinClock.replace(saved);
+			}
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void hatchedCompletionPathPreservesTrophyAndLeadInVault(final GameTestHelper helper) {
+		NestTestSupport.inArena(helper, SEED, arena -> {
+			long[] now = {START};
+			RuinClock.Source saved = RuinClock.replace(level -> now[0]);
+			try {
+				ServerPlayer player = arena.wake();
+				arena.freeze();
+				arena.removeSac(0);
+				now[0] = arena.objective().deadline();
+				arena.core().pulse(arena.level());
+				arena.freeze();
+				Mob mother = arena.firstOf(NestMobs.NEST_MATRIARCH);
+				mother.hurtServer(arena.level(), arena.level().damageSources().genericKill(), 1.0E9F);
+				helper.assertTrue(arena.phase() == RuinPhase.COMPLETE && NestVaults.queued(arena.level(), arena.corePos()), "hatched completion did not queue vault swap");
+				arena.vault().addReward(new ItemStack(NestItems.WIDOWS_FANG));
+				NestVaults.settle(arena.level().getServer());
+				Map<Item, Integer> loot = contents(arena.vault());
+				NestTestSupport.result("hatchedRewards", "loot=" + loot);
+				helper.assertTrue(loot.getOrDefault(NestItems.WIDOWS_FANG, 0) >= 1, "hatched vault swap dropped trophy: " + loot);
+				helper.assertTrue(loot.getOrDefault(NestItems.SILKWEAVE_ITEM, 0) >= 2, "hatched vault missing silkweave: " + loot);
+				arena.leave(player);
+			} finally {
+				RuinClock.replace(saved);
+			}
+		});
 	}
 }

@@ -199,7 +199,7 @@ public class KeepRewardGameTest {
 			net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE, level.registryAccess()), set.placement()).getOrThrow();
 		com.google.gson.JsonObject placement = json.getAsJsonObject();
 		KeepTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "the spread is " + placement.get("spacing") + "/" + placement.get("separation"));
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "the spread is " + placement.get("spacing") + "/" + placement.get("separation"));
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "the salt is " + placement.get("salt"));
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "the village exclusion is " + placement);
 		var structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).get(ResourceKey.create(Registries.STRUCTURE, com.stella.ruins.StellaRuins.id("ruined_keep")));
@@ -213,7 +213,7 @@ public class KeepRewardGameTest {
 		RuinSite site = KeepTestSupport.site();
 		helper.assertTrue(site != null, "the ruined_keep site is not registered");
 		helper.assertTrue(site.size() == SiteSize.LARGE, "the size is " + site.size());
-		helper.assertTrue(site.sizeX() == 48 && site.sizeY() == 48 && site.sizeZ() == 48, "the bounds are " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
+		helper.assertTrue(site.sizeX() == 56 && site.sizeY() == 48 && site.sizeZ() == 56, "the bounds are " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
 		helper.assertTrue(site.claim().isOnce() && site.claim().resetTicks(site.id()) == -1L, "the claim is not once");
 		helper.assertTrue(site.activationRadius() == 32, "the activation radius is " + site.activationRadius());
 		helper.assertTrue(site.clueWeight() == 0, "the clue weight is " + site.clueWeight());

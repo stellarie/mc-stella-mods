@@ -13,8 +13,10 @@ public class RuinConfigGameTest {
 		helper.assertTrue(defaults.clueChance() == 0.08, "clue_chance default is " + defaults.clueChance());
 		helper.assertTrue(defaults.uniqueDropChance() == 0.001, "unique_drop_chance default is " + defaults.uniqueDropChance());
 		helper.assertTrue(defaults.vaultLevelsPerRoll() == 25 && defaults.vaultRollsMax() == 5, "the vault roll defaults are " + defaults.vaultLevelsPerRoll() + " and " + defaults.vaultRollsMax());
+		helper.assertTrue(defaults.trophyChance() == 0.25 && defaults.pityStep() == 0.25, "trophy defaults are " + defaults.trophyChance() + " and " + defaults.pityStep());
 		helper.assertTrue(defaults.resetDays().isEmpty(), "reset_days is not empty by default");
-		helper.assertTrue(RuinConfig.DEFAULT_CLUE_CHANCE == defaults.clueChance() && RuinConfig.DEFAULT_UNIQUE_DROP_CHANCE == defaults.uniqueDropChance(), "the constants and the defaults differ");
+		helper.assertTrue(RuinConfig.DEFAULT_CLUE_CHANCE == defaults.clueChance() && RuinConfig.DEFAULT_UNIQUE_DROP_CHANCE == defaults.uniqueDropChance()
+			&& RuinConfig.DEFAULT_TROPHY_CHANCE == defaults.trophyChance() && RuinConfig.DEFAULT_PITY_STEP == defaults.pityStep(), "the constants and the defaults differ");
 		helper.succeed();
 	}
 

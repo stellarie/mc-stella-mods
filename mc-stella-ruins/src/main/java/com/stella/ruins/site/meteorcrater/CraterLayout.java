@@ -42,5 +42,8 @@ public final class CraterLayout {
 		for (CraterPlan.Spot slime : plan.slimes()) {
 			ctx.marker(CraterMarkers.SLIME, slime.x(), slime.y(), slime.z());
 		}
+		for (CraterPlan.Spot pit : plan.debrisPits()) {
+			ctx.marker(CraterMarkers.DEBRIS_PIT, pit.x(), pit.y(), pit.z());
+		}
 	}
 }

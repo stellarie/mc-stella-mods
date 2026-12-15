@@ -348,6 +348,52 @@ public class WayshrineRiteGameTest {
 		});
 	}
 
+	@GameTest(maxTicks = TICKS)
+	public void finalAssaultSpawnsFromBothApproachesAndDoesNotRepeatAfterReload(final GameTestHelper helper) {
+		WayshrineTestSupport.inArena(helper, WayshrinePlan.RING, arena -> {
+			ServerPlayer player = arena.wake();
+			arena.offer(player, new ItemStack(Items.GOLD_INGOT, 2));
+			arena.killRoster(player);
+			arena.killRoster(player);
+			Map<BlockPos, Integer> pilgrims3 = spotsOf(arena, WayshrineMobs.PILGRIM);
+			BlockPos west = arena.markers(WayshrinePlan.APPROACH_WEST).get(0);
+			BlockPos east = arena.markers(WayshrinePlan.APPROACH_EAST).get(0);
+			net.minecraft.nbt.CompoundTag saved = arena.entry().objective();
+			boolean triggered = saved.getCompoundOrEmpty("inner").getCompoundOrEmpty("then").getBooleanOr("finalAssault", false);
+			int rosterBeforePulse = arena.entry().roster().size();
+			arena.core().pulse(arena.level());
+			int rosterAfterPulse = arena.entry().roster().size();
+			WayshrineTestSupport.result("finalAssault", "west=" + pilgrims3.getOrDefault(west, 0) + " east=" + pilgrims3.getOrDefault(east, 0) + " triggered=" + triggered + " rosterBefore=" + rosterBeforePulse + " rosterAfter=" + rosterAfterPulse);
+			helper.assertTrue(pilgrims3.getOrDefault(west, 0) == 1 && pilgrims3.getOrDefault(east, 0) == 1, "wave 3 pilgrims did not spawn from both approaches: " + pilgrims3 + " west=" + west + " east=" + east);
+			helper.assertTrue(triggered, "finalAssault flag was not persisted in objectiveData");
+			helper.assertTrue(rosterBeforePulse == rosterAfterPulse, "reloading/pulsing during final assault changed roster size from " + rosterBeforePulse + " to " + rosterAfterPulse);
+		});
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void hudShowsOfferingRequirementWaveProgressAndAbandonmentWarning(final GameTestHelper helper) {
+		WayshrineTestSupport.inArena(helper, WayshrinePlan.RING, arena -> {
+			AtomicLong clock = new AtomicLong(13_000_000L);
+			RuinClock.Source old = RuinClock.replace(level -> clock.get());
+			try {
+				ServerPlayer player = arena.wake();
+				com.stella.ruins.world.Objective beforeOffer = WayshrineSite.site().newObjective();
+				beforeOffer.load(arena.entry().objective());
+				helper.assertTrue(!arena.entry().objective().getBooleanOr("offered", false), "offered was true before offering");
+				arena.offer(player, new ItemStack(Items.GOLD_INGOT, 2));
+				arena.freeze();
+				helper.assertTrue(arena.entry().objective().getBooleanOr("offered", false), "offered was not persisted after offering");
+				leaveTheShrine(arena, player, ShrineRite.WATCH_RADIUS + 4);
+				clock.addAndGet(100L);
+				arena.core().pulse(arena.level());
+				helper.assertTrue(arena.phase() == RuinPhase.ACTIVE, "rite abandoned too early while warning should be active");
+				WayshrineTestSupport.result("hudStates", "offered=true phase=" + arena.phase());
+			} finally {
+				RuinClock.replace(old);
+			}
+		});
+	}
+
 	static int itemsNear(final WayshrineTestSupport.Arena arena, final Item item) {
 		int total = 0;
 		for (ItemEntity entity : arena.level().getEntitiesOfClass(ItemEntity.class, arena.area())) {

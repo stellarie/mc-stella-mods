@@ -13,6 +13,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -31,16 +32,23 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class CoolingObjective implements Objective {
 	public static final int COOL_TICKS = 2400;
+	public static final int SURGE_WARNING_TICKS = 1100;
+	public static final int SURGE_TICKS = COOL_TICKS / 2;
+	public static final int SURGE_SLIMES = 2;
 	public static final double BOWL_RADIUS = 12.0;
 	public static final int SLIME_CAP = 6;
 
 	private boolean started;
 	private long startTick;
+	private boolean surgeWarned;
+	private boolean surgeTriggered;
 
 	@Override
 	public void start(final SiteRun run) {
 		this.started = false;
 		this.startTick = 0L;
+		this.surgeWarned = false;
+		this.surgeTriggered = false;
 		List<BlockPos> golemSpots = run.markers(CraterMarkers.GOLEM);
 		for (int i = 0; i < golemSpots.size(); i++) {
 			Mob golem = run.spawn(CraterMobs.STAR_GOLEM, Vec3.atBottomCenterOf(golemSpots.get(i)));
@@ -63,11 +71,85 @@ public final class CoolingObjective implements Objective {
 		if (!this.started && playerInBowl(level, run.core())) {
 			begin(level, run.core(), "bowl");
 		}
-		if (this.started && RuinClock.now(level) - this.startTick >= COOL_TICKS) {
-			cool(run);
-			return Progress.COMPLETE;
+		if (this.started) {
+			long elapsed = Math.max(0L, RuinClock.now(level) - this.startTick);
+			if (elapsed >= COOL_TICKS) {
+				cool(run);
+				return Progress.COMPLETE;
+			}
+			if (!this.surgeWarned && elapsed >= SURGE_WARNING_TICKS) {
+				warnHeatSurge(run);
+			}
+			if (!this.surgeTriggered && elapsed >= SURGE_TICKS) {
+				triggerHeatSurge(run);
+			}
 		}
 		return Progress.RUNNING;
+	}
+
+	@Override
+	public Hud hud(final SiteRun run) {
+		return hud(run.level());
+	}
+
+	/** Live HUD snapshot for this objective against the given level clock. */
+	public Hud hud(final ServerLevel level) {
+		Component title = Component.translatableWithFallback("objective.mod-stella-ruins.meteor_crater.title", "Meteor Crater");
+		if (!this.started) {
+			return new Hud(
+				title,
+				Component.translatableWithFallback("objective.mod-stella-ruins.meteor_crater.hint.enter", "Enter the bowl or mine hot ore to start cooling"),
+				0.0F,
+				true
+			);
+		}
+		long elapsed = Math.max(0L, RuinClock.now(level) - this.startTick);
+		float progress = Math.clamp((float) elapsed / COOL_TICKS, 0.0F, 1.0F);
+		int remainingSeconds = (int) Math.ceil(Math.max(0L, COOL_TICKS - elapsed) / 20.0);
+		if (this.surgeWarned && !this.surgeTriggered) {
+			return new Hud(
+				title,
+				Component.translatableWithFallback("objective.mod-stella-ruins.meteor_crater.hint.surge", "Heat surge incoming! Extract hot ore (%ds left)", remainingSeconds),
+				progress,
+				true
+			);
+		}
+		return new Hud(
+			title,
+			Component.translatableWithFallback("objective.mod-stella-ruins.meteor_crater.hint.cooling", "Mine hot ore before it cools (%ds left)", remainingSeconds),
+			progress,
+			true
+		);
+	}
+
+	private void warnHeatSurge(final SiteRun run) {
+		this.surgeWarned = true;
+		ServerLevel level = run.level();
+		BlockPos core = run.core();
+		level.sendParticles(ParticleTypes.LAVA, core.getX() + 0.5, core.getY() + 1.5, core.getZ() + 0.5, 16, 1.2, 0.6, 1.2, 0.05);
+		level.playSound(null, core, SoundEvents.BLAZE_AMBIENT, SoundSource.HOSTILE, 2.0F, 0.7F);
+		StellaRuins.LOGGER.debug("[RUINS] meteor core={} heat surge telegraphed", core.toShortString());
+	}
+
+	private void triggerHeatSurge(final SiteRun run) {
+		this.surgeTriggered = true;
+		ServerLevel level = run.level();
+		BlockPos core = run.core();
+		level.sendParticles(ParticleTypes.FLAME, core.getX() + 0.5, core.getY() + 1.2, core.getZ() + 0.5, 32, 1.8, 0.8, 1.8, 0.08);
+		level.playSound(null, core, SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 2.5F, 0.8F);
+		List<BlockPos> slimeSpots = run.markers(CraterMarkers.SLIME);
+		int spawned = 0;
+		for (int i = 0; i < SURGE_SLIMES; i++) {
+			Vec3 at = slimeSpots.isEmpty()
+				? Vec3.atBottomCenterOf(core.offset(i == 0 ? 2 : -2, 0, 0))
+				: Vec3.atBottomCenterOf(slimeSpots.get(i % slimeSpots.size()));
+			Mob slime = run.spawn(CraterMobs.EMBER_SLIME, at);
+			if (slime != null) {
+				CraterMobs.size(slime);
+				spawned++;
+			}
+		}
+		StellaRuins.LOGGER.debug("[RUINS] meteor core={} heat surge spawned slimes={}", core.toShortString(), spawned);
 	}
 
 	/** True when a player who counts stands within the bowl radius of the core, in 3D. */
@@ -150,11 +232,21 @@ public final class CoolingObjective implements Objective {
 		return this.startTick;
 	}
 
+	public boolean surgeWarned() {
+		return this.surgeWarned;
+	}
+
+	public boolean surgeTriggered() {
+		return this.surgeTriggered;
+	}
+
 	@Override
 	public CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
 		tag.putBoolean("started", this.started);
 		tag.putLong("start", this.startTick);
+		tag.putBoolean("surgeWarned", this.surgeWarned);
+		tag.putBoolean("surgeTriggered", this.surgeTriggered);
 		return tag;
 	}
 
@@ -162,6 +254,8 @@ public final class CoolingObjective implements Objective {
 	public void load(final CompoundTag tag) {
 		this.started = tag.getBooleanOr("started", false);
 		this.startTick = tag.getLongOr("start", 0L);
+		this.surgeWarned = tag.getBooleanOr("surgeWarned", false);
+		this.surgeTriggered = tag.getBooleanOr("surgeTriggered", false);
 	}
 
 	/** The site of this objective, for events that look one up. */

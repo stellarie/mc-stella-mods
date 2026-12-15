@@ -23,7 +23,7 @@ public class WatchtowerSiteGameTest {
 	@GameTest
 	public void theSiteRegistersWithItsBoundsClaimObjectiveAndNoFixedRoster(final GameTestHelper helper) {
 		RuinSite site = TowerTestSupport.site();
-		helper.assertTrue(site.sizeX() == 21 && site.sizeY() == 44 && site.sizeZ() == 21, "bounds " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
+		helper.assertTrue(site.sizeX() == WatchtowerPlan.SIZE_X && site.sizeY() == WatchtowerPlan.SIZE_Y && site.sizeZ() == WatchtowerPlan.SIZE_Z, "bounds " + site.sizeX() + "x" + site.sizeY() + "x" + site.sizeZ());
 		helper.assertTrue(site.size() == com.stella.ruins.world.SiteSize.SMALL && site.placement() instanceof com.stella.ruins.world.Placement.Surface surface && surface.maxSlope() == 4, "placement " + site.placement());
 		helper.assertTrue(!site.claim().isOnce() && site.claim().days() == 7 && site.claim().resetTicks(site.id()) == 7L * Claim.DAY_TICKS, "the claim is not a seven day reset");
 		helper.assertTrue(site.activationRadius() == FallenWatchtowerSite.ACTIVATION_RADIUS && site.clueWeight() == 3, "radius " + site.activationRadius() + " clue " + site.clueWeight());
@@ -44,7 +44,7 @@ public class WatchtowerSiteGameTest {
 		RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
 		JsonObject placement = StructurePlacement.CODEC.encodeStart(ops, set.placement()).getOrThrow().getAsJsonObject();
 		TowerTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "spread " + placement);
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "spread " + placement);
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "salt " + placement.get("salt"));
 		JsonObject zone = placement.getAsJsonObject("exclusion_zone");
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "exclusion " + placement);

@@ -70,25 +70,42 @@ public final class WayshrineSite {
 		WayshrineLamp.register();
 		WayshrineMobs.register();
 		WayshrineRewards.register();
-		Roster first = Roster.builder().add(WayshrineMobs.pilgrim(), 4).build();
-		Roster second = Roster.builder().add(WayshrineMobs.pilgrim(), 3).add(WayshrineMobs.wisp(), 3).build();
-		Roster third = Roster.builder().add(WayshrineMobs.pilgrim(), 2).add(WayshrineMobs.wisp(), 2).add(WayshrineMobs.acolyte(), 1).build();
+		Roster first = Roster.builder()
+			.add(WayshrineMobs.shrineVanguard(), 1)
+			.add(WayshrineMobs.shrineEliteMelee(), 1)
+			.add(WayshrineMobs.shrineEliteArcher(), 1)
+			.add(WayshrineMobs.shrineZombie(), 4)
+			.add(WayshrineMobs.shrineSkeleton(), 3)
+			.build();
+		Roster second = Roster.builder()
+			.add(WayshrineMobs.hexboundWarden(), 1)
+			.add(WayshrineMobs.shrineEliteMelee(), 2)
+			.add(WayshrineMobs.shrineEliteCaster(), 1)
+			.add(WayshrineMobs.shrineVindicator(), 4)
+			.add(WayshrineMobs.shrinePillager(), 4)
+			.add(WayshrineMobs.shrineSkeleton(), 4)
+			.add(WayshrineMobs.shrineZombie(), 4)
+			.build();
+		Roster third = Roster.builder()
+			.add(WayshrineMobs.fallenShrineChampion(), 1)
+			.add(WayshrineMobs.shrineEliteMelee(), 2)
+			.add(WayshrineMobs.shrineEliteArcher(), 1)
+			.add(WayshrineMobs.shrineEliteCaster(), 1)
+			.add(WayshrineMobs.shrineVindicator(), 7)
+			.add(WayshrineMobs.shrinePillager(), 6)
+			.add(WayshrineMobs.shrineSkeleton(), 6)
+			.add(WayshrineMobs.shrineZombie(), 6)
+			.build();
 		waves = WavePlan.of(first, second, third);
-		wispWaves = WavePlan.of(
-			Roster.builder().add(WayshrineMobs.wisp(), 4).build(),
-			Roster.builder().add(WayshrineMobs.wisp(), 5).add(WayshrineMobs.pilgrim(), 1).build(),
-			Roster.builder().add(WayshrineMobs.wisp(), 4).add(WayshrineMobs.pilgrim(), 1).add(WayshrineMobs.acolyte(), 1).build());
-		acolyteWaves = WavePlan.of(
-			Roster.builder().add(WayshrineMobs.pilgrim(), 2).add(WayshrineMobs.acolyte(), 1).build(),
-			Roster.builder().add(WayshrineMobs.pilgrim(), 2).add(WayshrineMobs.wisp(), 2).add(WayshrineMobs.acolyte(), 1).build(),
-			Roster.builder().add(WayshrineMobs.pilgrim(), 1).add(WayshrineMobs.wisp(), 1).add(WayshrineMobs.acolyte(), 2).build());
+		wispWaves = waves;
+		acolyteWaves = waves;
 		site = RuinSite.builder(ID)
 			.size(SiteSize.SMALL)
 			.placement(Placement.surface(SLOPE))
 			.bounds(WayshrinePlan.SIZE, 16, WayshrinePlan.SIZE)
 			.layout(WayshrineLayout::draw)
 			.claim(Claim.resetAfterDays(RESET_DAYS))
-			.objective(() -> new ShrineRite(() -> Objectives.choose(
+			.objective(() -> ShrineRite.choosing(() -> java.util.List.of(
 				new Objectives.Choice(stack -> stack.is(Items.GOLD_INGOT), new ShrineWaves(waves)),
 				new Objectives.Choice(stack -> stack.is(Items.EMERALD), new ShrineWaves(wispWaves)),
 				new Objectives.Choice(stack -> stack.is(WayshrineItems.SHRINE_SHARD), new ShrineWaves(acolyteWaves), ACOLYTE_EXTRA_ROLLS))))

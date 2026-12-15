@@ -6,5 +6,6 @@ import net.fabricmc.api.ClientModInitializer;
 public final class RuinsClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
+		BossTelegraphRenderer.register();
 	}
 }

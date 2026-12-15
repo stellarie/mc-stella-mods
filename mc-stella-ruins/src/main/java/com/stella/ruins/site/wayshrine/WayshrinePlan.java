@@ -40,6 +40,14 @@ public final class WayshrinePlan {
 	public static final int SUNKEN = 2;
 	public static final String SPAWN_PREFIX = "spawn.";
 	public static final String LAMP = "lamp";
+	public static final String SIDE_ALTAR = "side_altar";
+	public static final String APPROACH_WEST = "approach.west";
+	public static final String APPROACH_EAST = "approach.east";
+	private static final int[][] CURVED_PATH = {
+		{8, 1}, {7, 1}, {6, 1}, {6, 2}, {5, 2}, {4, 2}, {3, 2}, {3, 3}, {2, 3}, {2, 4}, {2, 5}, {2, 6},
+		{12, 1}, {13, 1}, {14, 1}, {14, 2}, {15, 2}, {16, 2}, {16, 3}, {17, 3}, {17, 4}, {18, 4}, {18, 5}, {18, 6}
+	};
+	private static final int[][] SIDE_ALTARS = {{3, 16}, {17, 16}};
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 	private static final long SALT_DECAY = 1L;
 	private static final long SALT_FLOOR = 2L;
@@ -106,6 +114,8 @@ public final class WayshrinePlan {
 			default -> sunken(main);
 		}
 		obelisk();
+		sideAltars();
+		approachMarkers();
 		weatherFloor();
 	}
 
@@ -256,6 +266,34 @@ public final class WayshrinePlan {
 				floorAt(x, z, Blocks.DIRT_PATH.defaultBlockState());
 			}
 		}
+		for (int[] spot : CURVED_PATH) {
+			floorAt(spot[0], spot[1], Blocks.DIRT_PATH.defaultBlockState());
+			for (int y = 1; y <= 4; y++) {
+				place(spot[0], y, spot[1], AIR);
+			}
+		}
+	}
+
+	/** Two flanking side altars with lit candles outside the central dais. */
+	private void sideAltars() {
+		BlockState candle = Blocks.CANDLE.defaultBlockState().setValue(CandleBlock.LIT, true);
+		for (int[] spot : SIDE_ALTARS) {
+			int x = spot[0];
+			int z = spot[1];
+			floorAt(x, z, this.palette.accent());
+			for (int y = 1; y <= 4; y++) {
+				place(x, y, z, AIR);
+			}
+			place(x, 1, z, this.palette.slab());
+			place(x, 2, z, candle);
+			marker(SIDE_ALTAR, x, 1, z);
+		}
+	}
+
+	/** Two approach markers on the curved pilgrimage paths for the lamp-signaled final assault. */
+	private void approachMarkers() {
+		marker(APPROACH_WEST, 2, 1, 6);
+		marker(APPROACH_EAST, 18, 1, 6);
 	}
 
 	/** A 3x3 dais, the core on it, and two to four lit candles on its corners. */

@@ -21,9 +21,17 @@ import net.minecraft.util.RandomSource;
  * landing. The next floor has no block above steps 3 to 5, so each flight has a stairwell hole.
  */
 public final class WatchtowerPlan {
-	public static final int SIZE_X = 21;
+	public static final int SIZE_X = 29;
 	public static final int SIZE_Y = 44;
-	public static final int SIZE_Z = 21;
+	public static final int SIZE_Z = 25;
+	public static final int CURTAIN_LOW_X = 2;
+	public static final int CURTAIN_HIGH_X = 18;
+	public static final int CURTAIN_LOW_Z = 2;
+	public static final int CURTAIN_HIGH_Z = 20;
+	public static final int BARRACKS_LOW_X = 19;
+	public static final int BARRACKS_HIGH_X = 27;
+	public static final int BARRACKS_LOW_Z = 8;
+	public static final int BARRACKS_HIGH_Z = 18;
 	public static final int FLOOR_HEIGHT = 6;
 	public static final int MIN_FLOORS = 4;
 	public static final int MAX_CROWN = 4;
@@ -66,6 +74,11 @@ public final class WatchtowerPlan {
 	public static final byte DAIS = 24;
 	public static final byte CORBEL = 25;
 	public static final byte CHEST = 26;
+	public static final byte TIMBER_BEAM = 27;
+	public static final byte TIMBER_SLAB = 28;
+	public static final byte TIMBER_FENCE = 29;
+	public static final byte CURTAIN_TRIM = 30;
+	public static final byte LANTERN = 31;
 
 	public static final String ARCHER = "archer";
 	public static final String CROSSBOW = "crossbow";
@@ -685,6 +698,9 @@ public final class WatchtowerPlan {
 		}
 		furnish();
 		crownTop();
+		buildCurtain(stream(seed, 4));
+		buildBarracks();
+		buildTimberLookouts();
 		rubbleField(rubbleRandom);
 	}
 
@@ -1003,6 +1019,12 @@ public final class WatchtowerPlan {
 			if (c[0] >= 9 && c[0] <= 11 && c[1] <= 5) {
 				continue;
 			}
+			if (c[0] >= BARRACKS_LOW_X && c[0] <= BARRACKS_HIGH_X && c[1] >= BARRACKS_LOW_Z && c[1] <= BARRACKS_HIGH_Z) {
+				continue;
+			}
+			if (c[0] >= CURTAIN_HIGH_X - 2 && c[0] <= BARRACKS_LOW_X && c[1] >= 11 && c[1] <= 15) {
+				continue;
+			}
 			long key = (long) c[0] * 100 + c[1];
 			int h = heights.getOrDefault(key, 0);
 			if (h >= 5) {
@@ -1016,6 +1038,138 @@ public final class WatchtowerPlan {
 			put(c[0], yb, c[1], kind < 0.4F ? RUBBLE_COBBLE : kind < 0.7F ? RUBBLE_MOSSY : kind < 0.9F ? RUBBLE_CRACKED : RUBBLE_SLAB);
 			heights.put(key, h + 1);
 			this.rubble++;
+		}
+	}
+
+	/** Draws a breached stone curtain around the tower yard, leaving the front gate and barracks doorway open. */
+	private void buildCurtain(final RandomSource random) {
+		for (int z = CURTAIN_LOW_Z; z <= CURTAIN_HIGH_Z; z++) {
+			for (int x = CURTAIN_LOW_X; x <= CURTAIN_HIGH_X; x++) {
+				boolean edge = x == CURTAIN_LOW_X || x == CURTAIN_HIGH_X || z == CURTAIN_LOW_Z || z == CURTAIN_HIGH_Z;
+				if (!edge) {
+					continue;
+				}
+				// Front gate opening aligned with the door strip.
+				if (z == CURTAIN_LOW_Z && x >= 9 && x <= 11) {
+					continue;
+				}
+				// Open doorway connecting the yard to the offset barracks.
+				if (x == CURTAIN_HIGH_X && z >= 12 && z <= 14) {
+					put(x, 0, z, STONE_FLOOR);
+					continue;
+				}
+				// Deliberate breaches in the west and back curtain walls.
+				boolean westBreach = x == CURTAIN_LOW_X && z >= 13 && z <= 15;
+				boolean backBreach = z == CURTAIN_HIGH_Z && x >= 7 && x <= 9;
+				if (westBreach || backBreach) {
+					put(x, 0, z, CURTAIN_TRIM);
+					if (x == CURTAIN_LOW_X && z == 13 || z == CURTAIN_HIGH_Z && x == 7) {
+						put(x, 1, z, WALL_CRACKED);
+					}
+					continue;
+				}
+				put(x, 0, z, CURTAIN_TRIM);
+				for (int y = 1; y <= 2; y++) {
+					int roll = random.nextInt(10);
+					byte wall = roll < 2 ? WALL_MOSSY : roll < 4 ? WALL_CRACKED : WALL;
+					put(x, y, z, wall);
+				}
+				boolean gatePier = z == CURTAIN_LOW_Z && (x == 8 || x == 12);
+				if (gatePier) {
+					put(x, 3, z, CURTAIN_TRIM);
+					put(x, 4, z, LANTERN);
+				} else if (((x + z) & 1) == 0) {
+					put(x, 3, z, WALL);
+				}
+			}
+		}
+	}
+
+	/** Draws an offset stone-and-timber barracks annex east of the curtain, creating a non-square silhouette. */
+	private void buildBarracks() {
+		for (int z = BARRACKS_LOW_Z; z <= BARRACKS_HIGH_Z; z++) {
+			for (int x = BARRACKS_LOW_X; x <= BARRACKS_HIGH_X; x++) {
+				boolean edgeX = x == BARRACKS_LOW_X || x == BARRACKS_HIGH_X;
+				boolean edgeZ = z == BARRACKS_LOW_Z || z == BARRACKS_HIGH_Z;
+				boolean corner = edgeX && edgeZ;
+				put(x, 0, z, edgeX || edgeZ ? CURTAIN_TRIM : FLOOR);
+				if (corner) {
+					for (int y = 1; y <= 4; y++) {
+						put(x, y, z, TIMBER_BEAM);
+					}
+				} else if (edgeX || edgeZ) {
+					boolean doorway = x == BARRACKS_LOW_X && z >= 12 && z <= 14;
+					if (doorway) {
+						put(x, 0, z, STONE_FLOOR);
+						put(x, 3, z, TIMBER_BEAM);
+					} else {
+						put(x, 1, z, CURTAIN_TRIM);
+						boolean window = (x == BARRACKS_HIGH_X && (z == 11 || z == 15))
+							|| ((z == BARRACKS_LOW_Z || z == BARRACKS_HIGH_Z) && x == 23);
+						put(x, 2, z, window ? AIR : WALL);
+						put(x, 3, z, WALL);
+					}
+				}
+				// Timber roof deck and lookout parapet.
+				put(x, 4, z, edgeX || edgeZ ? TIMBER_SLAB : FLOOR);
+				if ((edgeX || edgeZ) && !corner && ((x + z) & 1) == 0) {
+					put(x, 5, z, TIMBER_FENCE);
+				}
+			}
+		}
+		// Barracks interior furnishings, leaving the doorway aisle clear.
+		put(23, 1, 13, TABLE);
+		put(21, 1, 10, BARREL);
+		put(25, 1, 10, BARREL);
+		put(25, 1, 16, FLETCHING);
+		put(21, 1, 16, GRINDSTONE);
+		put(26, 1, 13, RACK);
+		put(23, 3, 13, LANTERN);
+	}
+
+	/** Draws timber lookout platforms on the west curtain and cantilevered off an upper tower floor. */
+	private void buildTimberLookouts() {
+		// Ground-level timber lookout platform against the west curtain.
+		for (int z = 6; z <= 10; z++) {
+			for (int x = 2; x <= 4; x++) {
+				boolean corner = (x == 2 || x == 4) && (z == 6 || z == 10);
+				if (corner) {
+					for (int y = 0; y <= 2; y++) {
+						put(x, y, z, TIMBER_BEAM);
+					}
+				}
+				put(x, 3, z, FLOOR);
+				if (x == 2 || z == 6 || z == 10) {
+					put(x, 4, z, TIMBER_FENCE);
+				}
+			}
+		}
+		// Upper cantilevered timber lookout balcony on the side opposite the collapse.
+		int yDeck = FLOOR_HEIGHT * (this.floors - 1);
+		int opp = (this.side + 2) % 4;
+		for (int lat = 8; lat <= 12; lat++) {
+			for (int out = 1; out <= 2; out++) {
+				int x = switch (opp) {
+					case 0, 2 -> lat;
+					case 1 -> OUTER_HIGH + out;
+					default -> OUTER_LOW - out;
+				};
+				int z = switch (opp) {
+					case 0 -> OUTER_HIGH + out;
+					case 2 -> OUTER_LOW - out;
+					default -> lat;
+				};
+				if (!inBox(x, yDeck + 1, z)) {
+					continue;
+				}
+				put(x, yDeck, z, FLOOR);
+				if (out == 1 && (lat == 8 || lat == 10 || lat == 12)) {
+					put(x, yDeck - 1, z, TIMBER_BEAM);
+				}
+				if (out == 2 || lat == 8 || lat == 12) {
+					put(x, yDeck + 1, z, TIMBER_FENCE);
+				}
+			}
 		}
 	}
 }

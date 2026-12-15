@@ -61,7 +61,7 @@ public final class NestItems {
 		SILKSTRING_BOW = RuinItems.register("silkstring_bow", SilkstringBow::new, new Item.Properties().durability(480).enchantable(1));
 		UniqueEffects.define(WidowEffect.ID, new WidowEffect());
 		WIDOWS_FANG = RuinUniques.register("widows_fang", Item::new,
-			new Item.Properties().stacksTo(1).sword(ToolMaterial.IRON, RuinGear.SWORD_DAMAGE, RuinGear.SWORD_SPEED), WidowEffect.ID);
+			new Item.Properties().stacksTo(1).sword(ToolMaterial.DIAMOND, RuinGear.SWORD_DAMAGE, RuinGear.SWORD_SPEED), WidowEffect.ID);
 	}
 
 	/** One armor piece: the material's own defense, plus the movement speed of its slot. */

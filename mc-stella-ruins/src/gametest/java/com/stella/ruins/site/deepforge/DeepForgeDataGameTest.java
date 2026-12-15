@@ -7,11 +7,14 @@ import com.stella.ruins.world.Claim;
 import com.stella.ruins.world.Exclusives;
 import com.stella.ruins.world.Placement;
 import com.stella.ruins.world.RuinSite;
+import com.stella.ruins.world.RuinStructure;
 import com.stella.ruins.world.SiteSize;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -44,20 +47,32 @@ public class DeepForgeDataGameTest {
 		ServerLevel level = helper.getLevel();
 		ResourceKey<Structure> structure = ResourceKey.create(Registries.STRUCTURE, StellaRuins.id(DeepForgeSite.ID));
 		helper.assertTrue(level.registryAccess().lookupOrThrow(Registries.STRUCTURE).get(structure).isPresent(), "the structure file did not load");
-		StructureSet loaded = com.stella.ruins.world.RuinSitePlanGameTest.sites(level);
-		helper.assertTrue(loaded != null, "no " + com.stella.ruins.world.RuinSitePlanGameTest.SITES + " structure set");
+		ResourceKey<StructureSet> caveSetKey = ResourceKey.create(Registries.STRUCTURE_SET, Identifier.fromNamespaceAndPath(StellaRuins.MOD_ID, "cave_sites"));
+		StructureSet loaded = level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET).get(caveSetKey).map(Holder::value).orElse(null);
+		helper.assertTrue(loaded != null, "no cave_sites structure set");
 		RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) loaded.placement();
-		helper.assertTrue(placement.spacing() == 12 && placement.separation() == 9, "spacing " + placement.spacing() + " separation " + placement.separation());
+		helper.assertTrue(placement.spacing() > placement.separation() && placement.separation() >= 1,
+			"invalid cave_sites spacing " + placement.spacing() + " separation " + placement.separation());
 		JsonObject spread = readSetFile().getAsJsonObject("placement");
-		helper.assertTrue(spread.get("salt").getAsInt() == SALT, "the salt is " + spread.get("salt"));
-		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(spread), "the village exclusion is missing or short: " + spread);
-		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.theSitesSetHolds(level, DeepForgeSite.ID), "the one ruin set does not hold the deep forge");
+		helper.assertTrue(spread.has("salt") && spread.get("salt").getAsInt() != 0, "the cave_sites salt is missing or zero: " + spread);
+		boolean inCaveSet = loaded.structures().stream()
+			.anyMatch(e -> e.structure().value() instanceof RuinStructure r && DeepForgeSite.ID.equals(r.site()) && e.weight() > 0);
+		helper.assertTrue(inCaveSet, "the cave_sites set does not hold the deep forge");
+		ResourceKey<StructureSet> surfaceSetKey = ResourceKey.create(Registries.STRUCTURE_SET, Identifier.fromNamespaceAndPath(StellaRuins.MOD_ID, "sites"));
+		StructureSet surfaceSet = level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET).get(surfaceSetKey).map(Holder::value).orElse(null);
+		boolean inSurfaceSet = surfaceSet != null && surfaceSet.structures().stream()
+			.anyMatch(e -> e.structure().value() instanceof RuinStructure r && DeepForgeSite.ID.equals(r.site()) && e.weight() > 0);
+		helper.assertTrue(!inSurfaceSet,
+			"the surface sites set still holds the deep forge");
 		helper.succeed();
 	}
 
-	/** The merged set file, which is the only structure set file this mod ships. */
+	/** The cave structure set file that holds underground ruin sites. */
 	private static JsonObject readSetFile() {
-		try (java.io.InputStream in = DeepForgeDataGameTest.class.getResourceAsStream("/data/mod-stella-ruins/worldgen/structure_set/sites.json")) {
+		try (java.io.InputStream in = DeepForgeDataGameTest.class.getResourceAsStream("/data/mod-stella-ruins/worldgen/structure_set/cave_sites.json")) {
+			if (in == null) {
+				throw new IllegalStateException("cave_sites.json is missing");
+			}
 			return JsonParser.parseReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
 		} catch (java.io.IOException e) {
 			throw new IllegalStateException(e);

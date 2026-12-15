@@ -20,9 +20,9 @@ import java.util.Random;
  * so the webs never trap a player for good. It finds the best route over the sacs with an exact search.
  */
 public final class NestPlan {
-	public static final int SIZE_X = 30;
-	public static final int SIZE_Y = 14;
-	public static final int NEST_Z = 30;
+	public static final int SIZE_X = 36;
+	public static final int SIZE_Y = 16;
+	public static final int NEST_Z = 36;
 	/** How far the mouth tunnel reaches out of the nest toward cave air. */
 	public static final int EXTENSION = 16;
 	public static final int SIZE_Z = NEST_Z + EXTENSION;
@@ -34,10 +34,10 @@ public final class NestPlan {
 	public static final int WEAVERS = 3;
 	public static final int CRAWLERS = 6;
 	/** The tunnel floor: the first block of air over the floor of the mouth. */
-	public static final int TUNNEL_FLOOR = 2;
+	public static final int TUNNEL_FLOOR = 3;
 	public static final int TUNNEL_HEIGHT = 3;
 	/** The highest air in the nest. Rock holds the two layers above. */
-	public static final int MAX_AIR_Y = 11;
+	public static final int MAX_AIR_Y = 13;
 
 	/** Cell contents of the grid. ROCK is whatever the world holds there; the layout writes nothing for it. */
 	public static final byte AIR = 0;
@@ -67,7 +67,7 @@ public final class NestPlan {
 	public static final double REACH = 4.0;
 	static final double MIN_SAC_GAP = 5.0;
 	/** The longest walk, in seconds, that the greedy route may take before the plan picks its sacs again. */
-	public static final double GREEDY_BUDGET = 34.0;
+	public static final double GREEDY_BUDGET = 40.0;
 	static final int PICK_ATTEMPTS = 10;
 	private static final int N = SIZE_X * NEST_Z;
 	private static final int[] DX8 = {1, -1, 0, 0, 1, 1, -1, -1};
@@ -190,7 +190,7 @@ public final class NestPlan {
 	private NestPlan(final long seed, final Integer webOverride) {
 		this.seed = seed;
 		this.rng = new Random(seed * 2654435761L ^ 0x5EED1234L);
-		int rolledBlobs = rint(3, 5);
+		int rolledBlobs = rint(4, 5);
 		int rolledWeb = rint(MIN_WEB_PERCENT, MAX_WEB_PERCENT);
 		int rolledSacs = rint(MIN_SACS, MAX_SACS);
 		this.blobCount = rolledBlobs;
@@ -200,7 +200,7 @@ public final class NestPlan {
 		this.boneTarget = rint(4, 9);
 		this.cocoonTarget = rint(2, 5);
 		this.tunnelLength = rint(6, 9);
-		this.heartFloor = rint(2, 3);
+		this.heartFloor = rint(3, 4);
 		Arrays.fill(this.grid, ROCK);
 		Arrays.fill(this.floor, (byte) -1);
 		build();
@@ -534,26 +534,26 @@ public final class NestPlan {
 	}
 
 	private void carveChambers() {
-		int hx = 15 + rint(-2, 2);
-		int hz = 15 + rint(-2, 2);
-		this.blobs.add(new Blob(hx, hz, 5 + this.rng.nextDouble() * 1.5, 5 + this.rng.nextDouble() * 1.5, this.heartFloor, 7 + this.rng.nextDouble() * 1.5));
+		int hx = SIZE_X / 2 + rint(-2, 2);
+		int hz = NEST_Z / 2 + rint(-2, 2);
+		this.blobs.add(new Blob(hx, hz, 5.5 + this.rng.nextDouble() * 1.5, 5.5 + this.rng.nextDouble() * 1.5, this.heartFloor, 8.0 + this.rng.nextDouble() * 1.5));
 		double base = this.rng.nextDouble() * Math.PI * 2;
 		for (int k = 1; k < this.blobCount; k++) {
 			double angle = base + (k - 1) * 2 * Math.PI / (this.blobCount - 1) + (this.rng.nextDouble() - .5) * .6;
-			double dist = 9 + this.rng.nextDouble() * 3.5;
-			double rx = 3.3 + this.rng.nextDouble() * 2;
-			double rz = 3.3 + this.rng.nextDouble() * 2;
+			double dist = 10.5 + this.rng.nextDouble() * 3.5;
+			double rx = 3.6 + this.rng.nextDouble() * 2;
+			double rz = 3.6 + this.rng.nextDouble() * 2;
 			int bx = (int) Math.round(hx + Math.cos(angle) * dist);
 			int bz = (int) Math.round(hz + Math.sin(angle) * dist);
-			bx = Math.max((int) Math.ceil(2 + rx), Math.min((int) Math.floor(27 - rx), bx));
-			bz = Math.max((int) Math.ceil(2 + rz), Math.min((int) Math.floor(27 - rz), bz));
-			this.blobs.add(new Blob(bx, bz, rx, rz, rint(2, 3), 5 + this.rng.nextDouble() * 2.5));
+			bx = Math.max((int) Math.ceil(2 + rx), Math.min((int) Math.floor((SIZE_X - 3) - rx), bx));
+			bz = Math.max((int) Math.ceil(2 + rz), Math.min((int) Math.floor((NEST_Z - 3) - rz), bz));
+			this.blobs.add(new Blob(bx, bz, rx, rz, rint(3, 4), 5.5 + this.rng.nextDouble() * 2.5));
 		}
 		int salt = (int) this.seed;
 		for (int bi = 0; bi < this.blobs.size(); bi++) {
 			Blob b = this.blobs.get(bi);
-			for (int z = 2; z <= 27; z++) {
-				for (int x = 2; x <= 27; x++) {
+			for (int z = 2; z <= NEST_Z - 3; z++) {
+				for (int x = 2; x <= SIZE_X - 3; x++) {
 					double ddx = (x - b.x()) / b.rx();
 					double ddz = (z - b.z()) / b.rz();
 					double d = (ddx * ddx + ddz * ddz) * (0.8 + 0.5 * valueNoise(x * .45 + bi * 13.1, z * .45, salt));
@@ -635,13 +635,13 @@ public final class NestPlan {
 					}
 				}
 			}
-			brush(ba % SIZE_X + .5, ba / SIZE_X + .5, bb % SIZE_X + .5, bb / SIZE_X + .5, 1.5, 2, 3, TAG_NECK, null);
+			brush(ba % SIZE_X + .5, ba / SIZE_X + .5, bb % SIZE_X + .5, bb / SIZE_X + .5, 1.5, TUNNEL_FLOOR, 3, TAG_NECK, null);
 		}
 	}
 
 	/** The 3 wide mouth, carved from the south wall to the nearest chamber. Returns the first cell behind the plug. */
 	private double[] carveMouth() {
-		this.mouthX = 15 + this.mouthOffset;
+		this.mouthX = SIZE_X / 2 + this.mouthOffset;
 		int target = -1;
 		double best = 1e9;
 		for (int i = 0; i < N; i++) {
@@ -678,8 +678,8 @@ public final class NestPlan {
 			double az = d[0] != 0 ? b.z() + 1.0 : b.z() + .5;
 			p0[0] = ax + d[0] * r * .6;
 			p0[1] = az + d[1] * r * .6;
-			double ex = Math.max(3, Math.min(27, p0[0] + d[0] * this.tunnelLength));
-			double ez = Math.max(3, Math.min(27, p0[1] + d[1] * this.tunnelLength));
+			double ex = Math.max(3, Math.min(SIZE_X - 3, p0[0] + d[0] * this.tunnelLength));
+			double ez = Math.max(3, Math.min(NEST_Z - 3, p0[1] + d[1] * this.tunnelLength));
 			p1[0] = ex;
 			p1[1] = ez;
 			if (Math.hypot(ex - p0[0], ez - p0[1]) >= 4.5 || j == 3) {
@@ -688,18 +688,18 @@ public final class NestPlan {
 		}
 		this.tunnelEndX = (int) Math.floor(p1[0]);
 		this.tunnelEndZ = (int) Math.floor(p1[1]);
-		brush(p0[0], p0[1], p1[0], p1[1], 1.0, 2, 3, TAG_SIDE_TUNNEL, null);
+		brush(p0[0], p0[1], p1[0], p1[1], 1.0, TUNNEL_FLOOR, 3, TAG_SIDE_TUNNEL, null);
 	}
 
 	/** The vault nook: a 3 wide niche in the heart's north wall, opposite the mouth. */
 	private int[] carveNook(final Blob heart, final int hx, final int hz) {
 		int hr = (int) Math.round(heart.rz());
-		int vt = Math.min(hr + 2, 27 - hz);
+		int vt = Math.min(hr + 2, (NEST_Z - 3) - hz);
 		for (int t = Math.max(2, vt - 3); t <= vt; t++) {
 			for (int p = -1; p <= 1; p++) {
 				int x = hx + p;
 				int z = hz + t;
-				if (x >= 2 && x <= 27 && z >= 2 && z <= 27) {
+				if (x >= 2 && x <= SIZE_X - 3 && z >= 2 && z <= NEST_Z - 3) {
 					carve(x, z, heart.floor(), 3, TAG_NOOK);
 				}
 			}
@@ -707,33 +707,12 @@ public final class NestPlan {
 		return new int[] {hx, hz + vt};
 	}
 
-	/** The brood pit: a flat 5 x 5 floor with five layers of air, in the biggest side chamber. */
+	/** The sunken brood pit: a flat 5 x 5 floor sunken 1 block below the central heart chamber, surrounded by satellite chambers. */
 	private void carvePit(final int hx, final int hz, final int[] vaultSpot) {
-		List<Integer> order = new ArrayList<>();
-		for (int k = 1; k < this.blobCount; k++) {
-			order.add(k);
-		}
-		order.sort((a, b) -> Double.compare(Math.min(this.blobs.get(b).rx(), this.blobs.get(b).rz()), Math.min(this.blobs.get(a).rx(), this.blobs.get(a).rz())));
-		int chosen = -1;
-		for (int k : order) {
-			Blob b = this.blobs.get(k);
-			int px = Math.max(3, Math.min(26, b.x()));
-			int pz = Math.max(3, Math.min(26, b.z()));
-			if (Math.hypot(px - vaultSpot[0], pz - vaultSpot[1]) < 5 || Math.hypot(px - hx, pz - hz) < 5) {
-				continue;
-			}
-			chosen = k;
-			break;
-		}
-		if (chosen < 0) {
-			chosen = order.get(0);
-		}
-		Blob b = this.blobs.get(chosen);
-		this.pitBlob = chosen;
-		this.pitX = Math.max(3, Math.min(26, b.x()));
-		this.pitZ = Math.max(3, Math.min(26, b.z()));
-		int center = this.pitZ * SIZE_X + this.pitX;
-		this.pitFloor = this.floor[center] >= 0 ? this.floor[center] : b.floor();
+		this.pitBlob = 0;
+		this.pitX = hx;
+		this.pitZ = hz;
+		this.pitFloor = this.heartFloor - 1;
 		for (int iz = -2; iz <= 2; iz++) {
 			for (int ix = -2; ix <= 2; ix++) {
 				int c = (this.pitZ + iz) * SIZE_X + this.pitX + ix;
@@ -760,15 +739,24 @@ public final class NestPlan {
 				}
 			}
 		}
-		this.core = new Spot(hx, this.floor[hz * SIZE_X + hx], hz);
+		int coreZ = Math.max(3, hz - 3);
+		int coreFloor = this.floor[coreZ * SIZE_X + hx];
+		if (coreFloor < 0) {
+			coreFloor = this.heartFloor;
+			carve(hx, coreZ, coreFloor, 3, 1);
+			for (int y = coreFloor; y <= this.top[coreZ * SIZE_X + hx]; y++) {
+				this.grid[index(hx, y, coreZ)] = AIR;
+			}
+		}
+		this.core = new Spot(hx, coreFloor, coreZ);
 		this.vault = new Spot(vaultSpot[0], this.floor[vaultSpot[1] * SIZE_X + vaultSpot[0]], vaultSpot[1]);
 		this.grid[index(this.core.x(), this.core.y(), this.core.z())] = CORE;
 		this.grid[index(this.vault.x(), this.vault.y(), this.vault.z())] = VAULT;
 		for (int dz = -1; dz <= 1; dz++) {
 			for (int dx = -1; dx <= 1; dx++) {
-				int c = (hz + dz) * SIZE_X + hx + dx;
-				if (this.floor[c] >= 0) {
-					this.grid[index(hx + dx, this.floor[c] - 1, hz + dz)] = BONE;
+				int c = (coreZ + dz) * SIZE_X + hx + dx;
+				if (this.floor[c] >= 0 && !this.pit[c]) {
+					this.grid[index(hx + dx, this.floor[c] - 1, coreZ + dz)] = BONE;
 				}
 			}
 		}
@@ -842,6 +830,9 @@ public final class NestPlan {
 				if (!this.stand[i]) {
 					continue;
 				}
+				if (x == sac.x && z == sac.z && sac.y <= this.floor[i] + 1) {
+					continue;
+				}
 				double ex = x + .5;
 				double ey = this.floor[i] + EYE;
 				double ez = z + .5;
@@ -912,7 +903,8 @@ public final class NestPlan {
 				if (this.grid[index(x, t, z)] == AIR && t >= f + 2 && isRock(x, t + 1, z)) {
 					out.add(new Sac(x, t, z, true, 0, 1, 0, chamber));
 				}
-				for (int y = f + 2; y <= Math.min(t, f + 3); y++) {
+				int minWallY = chamber == TUNNEL_CHAMBER ? f + 1 : f + 2;
+				for (int y = minWallY; y <= Math.min(t, f + 3); y++) {
 					if (this.grid[index(x, y, z)] != AIR) {
 						continue;
 					}
@@ -1412,7 +1404,7 @@ public final class NestPlan {
 				continue;
 			}
 			double r = Math.hypot(i % SIZE_X - hx, i / SIZE_X - hz);
-			if (r >= 3 && r <= 8 && footFree(i, 2)) {
+			if (r >= 3 && r <= 10 && footFree(i, 2)) {
 				weaverCells.add(i);
 			}
 		}

@@ -50,5 +50,8 @@ public final class GrottoLayout {
 		for (GrottoPlan.Cell cell : plan.slimeCells()) {
 			ctx.marker(RuinMarkers.SPAWN, cell.x(), GrottoPlan.FLOOR, cell.z() + GrottoPlan.EXTENSION);
 		}
+		for (GrottoPlan.Cell cell : plan.shelfCells()) {
+			ctx.marker(GrottoMarkers.SHELF, cell.x(), GrottoPlan.FLOOR + 1, cell.z() + GrottoPlan.EXTENSION);
+		}
 	}
 }

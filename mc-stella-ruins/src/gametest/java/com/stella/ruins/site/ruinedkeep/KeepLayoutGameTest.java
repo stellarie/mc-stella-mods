@@ -355,8 +355,41 @@ public class KeepLayoutGameTest {
 			double max = sorted.get(sorted.size() - 1);
 			double p95 = sorted.get((int) Math.ceil(sorted.size() * 0.95) - 1);
 			KeepTestSupport.result("generationTime", "chunks=" + clips.size() + " draws=" + TIMED_DRAWS + " samples=" + times.size() + " meanMs=" + String.format("%.1f", mean)
-				+ " p95Ms=" + String.format("%.1f", p95) + " maxMs=" + String.format("%.1f", max) + " budgetMs=" + CHUNK_BUDGET_MS + " input=48x48x48 keep, after one warm-up draw");
+				+ " p95Ms=" + String.format("%.1f", p95) + " maxMs=" + String.format("%.1f", max) + " budgetMs=" + CHUNK_BUDGET_MS + " input=56x48x56 keep, after one warm-up draw");
 			helper.assertTrue(mean <= CHUNK_BUDGET_MS, "the mean chunk took " + mean + " ms, over the " + CHUNK_BUDGET_MS + " ms budget");
 		});
+	}
+
+	@GameTest(maxTicks = 400)
+	public void asymmetricMossyKeepHasGatehouseCourtyardBrokenSideTowerAndStaysInFootprint(final GameTestHelper helper) {
+		int mossyBlocks = 0;
+		for (int i = 0; i < 4; i++) {
+			RuinFrame frame = KeepTestSupport.frame(seedOf(i), i, MIN);
+			BoundingBox box = frame.box();
+			Map<BlockPos, BlockState> blocks = KeepTestSupport.draw(frame, false);
+			for (Map.Entry<BlockPos, BlockState> entry : blocks.entrySet()) {
+				BlockPos pos = entry.getKey();
+				helper.assertTrue(pos.getX() >= box.minX() && pos.getX() <= box.maxX() && pos.getZ() >= box.minZ() && pos.getZ() <= box.maxZ(), "block outside footprint at " + pos);
+				Block block = entry.getValue().getBlock();
+				if (block == Blocks.MOSSY_STONE_BRICKS || block == Blocks.MOSS_BLOCK || block == Blocks.MOSSY_COBBLESTONE) {
+					mossyBlocks++;
+				}
+			}
+			// South gatehouse piers and open passage.
+			helper.assertTrue(!blocks.getOrDefault(frame.toWorld(20, 4, 51), Blocks.AIR.defaultBlockState()).isAir(), "west gatehouse pier missing");
+			helper.assertTrue(!blocks.getOrDefault(frame.toWorld(27, 4, 51), Blocks.AIR.defaultBlockState()).isAir(), "east gatehouse pier missing");
+			helper.assertTrue(blocks.getOrDefault(frame.toWorld(24, 2, 51), Blocks.AIR.defaultBlockState()).isAir(), "gatehouse passage is blocked");
+			// Asymmetric broken east side tower outside the main body.
+			helper.assertTrue(!blocks.getOrDefault(frame.toWorld(45, 6, 18), Blocks.AIR.defaultBlockState()).isAir(), "east broken side tower wall missing");
+			helper.assertTrue(blocks.getOrDefault(frame.toWorld(48, 4, 21), Blocks.AIR.defaultBlockState()).isAir(), "east broken side tower interior is not hollow");
+			// Honor guard markers exist inside the footprint.
+			com.stella.ruins.world.LayoutContext dry = com.stella.ruins.world.LayoutContext.forDryRun(frame);
+			KeepTestSupport.site().layout().draw(dry);
+			List<BlockPos> guards = dry.markers().getOrDefault(KeepLayout.M_HONOR_GUARD, List.of());
+			helper.assertTrue(guards.size() == KeepObjective.HONOR_GUARD_COUNT, "expected " + KeepObjective.HONOR_GUARD_COUNT + " honor guard markers, got " + guards.size());
+		}
+		helper.assertTrue(mossyBlocks > 200, "expected mossy palette across keep, saw only " + mossyBlocks + " mossy blocks");
+		KeepTestSupport.result("asymmetricMossyKeep", "mossyBlocks=" + mossyBlocks);
+		helper.succeed();
 	}
 }

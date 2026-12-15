@@ -42,8 +42,12 @@ public final class CraterPlan {
 	public static final int MIN_DEPTH = 8;
 	public static final int MAX_DEPTH = 16;
 	public static final double RIM_NOISE = 1.5;
+	/** Elliptical stretch of the impact bowl (wider east-west than north-south). */
+	public static final double ELLIPSE_ECCENTRICITY = 0.12;
 	/** No rim goes past this radius, so the ring always fits in the box. */
 	public static final double RIM_CAP = 18.4;
+	public static final int MIN_DEBRIS_PITS = 2;
+	public static final int MAX_DEBRIS_PITS = 4;
 	public static final int MIN_BLOB = 30;
 	public static final int MAX_BLOB = 60;
 	public static final int MIN_ORE = 8;
@@ -60,6 +64,7 @@ public final class CraterPlan {
 	public static final int NOTCH_Z = CENTER - 1;
 	private static final double TAU = Math.PI * 2.0;
 	private static final double[] GOLEM_ANGLES = {30.0, 150.0, 215.0};
+	private static final double[] DEBRIS_PIT_ANGLES = {45.0, 135.0, 225.0, 315.0};
 	private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 	private static final int[][] FACES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
 
@@ -69,7 +74,9 @@ public final class CraterPlan {
 		COARSE,
 		BLACKSTONE,
 		BASALT,
-		MAGMA
+		MAGMA,
+		OBSIDIAN,
+		CRYING_OBSIDIAN
 	}
 
 	public enum CrustKind {
@@ -107,6 +114,7 @@ public final class CraterPlan {
 	private final List<Spot> ore = new ArrayList<>();
 	private final List<Spot> golems = new ArrayList<>();
 	private final List<Spot> slimes = new ArrayList<>();
+	private final List<Spot> debrisPits = new ArrayList<>();
 	private final List<Fire> fires = new ArrayList<>();
 	private final Map<Integer, BlockState> overrides = new HashMap<>();
 	private int nicheZ = -1;
@@ -131,6 +139,7 @@ public final class CraterPlan {
 		chooseOre(blobRandom);
 		placeMarkers(markRandom);
 		placeFires(markRandom);
+		placeDebrisPits(markRandom);
 	}
 
 	public static CraterPlan derive(final RandomSource random) {
@@ -139,11 +148,12 @@ public final class CraterPlan {
 
 	// ---- shape ----
 
-	/** The rim radius at an angle: the rolled radius with noise, never past {@link #RIM_CAP}. */
+	/** The rim radius at an angle: elliptical impact bowl with noise, never past {@link #RIM_CAP}. */
 	public double rimAt(final double angle) {
+		double ellipse = 1.0 + ELLIPSE_ECCENTRICITY * StrictMath.cos(2.0 * angle);
 		double noise = 0.5 * StrictMath.sin(2.0 * angle + this.phase[0]) + 0.3 * StrictMath.sin(3.0 * angle + this.phase[1])
 			+ 0.2 * StrictMath.sin(5.0 * angle + this.phase[2]);
-		return Math.min(this.radius + RIM_NOISE * noise, RIM_CAP);
+		return clamp(this.radius * ellipse + RIM_NOISE * noise, FLAT + 2.0, RIM_CAP);
 	}
 
 	private void shapeGround() {
@@ -208,7 +218,7 @@ public final class CraterPlan {
 				} else if (distance <= rim + 1.5) {
 					boolean ring = distance <= rim + 0.5 || unit(x, z, 3) < 1.0 - (distance - rim - 0.5);
 					double p = unit(x, z, 2);
-					type = !ring ? Surface.GRASS : p < 0.55 ? Surface.COARSE : p < 0.90 ? Surface.BLACKSTONE : Surface.MAGMA;
+					type = !ring ? Surface.GRASS : p < 0.26 ? Surface.OBSIDIAN : p < 0.36 ? Surface.CRYING_OBSIDIAN : p < 0.62 ? Surface.COARSE : p < 0.90 ? Surface.BLACKSTONE : Surface.MAGMA;
 				} else {
 					type = Surface.GRASS;
 				}
@@ -504,6 +514,43 @@ public final class CraterPlan {
 		}
 	}
 
+	private void placeDebrisPits(final RandomSource random) {
+		int pitCount = MIN_DEBRIS_PITS + random.nextInt(MAX_DEBRIS_PITS - MIN_DEBRIS_PITS + 1);
+		int start = random.nextInt(DEBRIS_PIT_ANGLES.length);
+		for (int i = 0; i < pitCount; i++) {
+			double baseAngle = DEBRIS_PIT_ANGLES[(start + i) % DEBRIS_PIT_ANGLES.length];
+			double angle = Math.toRadians(baseAngle + random.nextDouble() * 14.0 - 7.0);
+			double dist = 22.0 + random.nextDouble() * 2.0;
+			int cx = (int) clamp(Math.floor(CENTER_POS + dist * StrictMath.cos(angle)), 3, SIZE_X - 4);
+			int cz = (int) clamp(Math.floor(CENTER_POS + dist * StrictMath.sin(angle)), 3, SIZE_Z - 4);
+			if (onRoute(cx, cz) || inNiche(cx, cz)) {
+				continue;
+			}
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					double d2 = dx * dx + dz * dz;
+					if (d2 > 4.25) {
+						continue;
+					}
+					int px = cx + dx;
+					int pz = cz + dz;
+					if (px <= 0 || pz <= 0 || px >= SIZE_X - 1 || pz >= SIZE_Z - 1 || onRoute(px, pz) || inNiche(px, pz)) {
+						continue;
+					}
+					double fromCenter = StrictMath.hypot(px + 0.5 - CENTER_POS, pz + 0.5 - CENTER_POS);
+					if (fromCenter <= this.rim[px][pz] + 1.5) {
+						continue;
+					}
+					int pitTop = d2 <= 1.0 ? GROUND - 2 : GROUND - 1;
+					this.top[px][pz] = Math.min(this.top[px][pz], pitTop);
+					this.affected[px][pz] = true;
+					this.surface[px][pz] = d2 == 0.0 ? Surface.MAGMA : d2 <= 1.0 ? Surface.OBSIDIAN : unit(px, pz, 4) < 0.5 ? Surface.BLACKSTONE : Surface.BASALT;
+				}
+			}
+			this.debrisPits.add(new Spot(cx, this.top[cx][cz] + 1, cz));
+		}
+	}
+
 	// ---- blocks ----
 
 	/** The block at a local spot, or null when the crater leaves that spot to the world. */
@@ -540,6 +587,8 @@ public final class CraterPlan {
 			case BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
 			case BASALT -> Blocks.SMOOTH_BASALT.defaultBlockState();
 			case MAGMA -> Blocks.MAGMA_BLOCK.defaultBlockState();
+			case OBSIDIAN -> Blocks.OBSIDIAN.defaultBlockState();
+			case CRYING_OBSIDIAN -> Blocks.CRYING_OBSIDIAN.defaultBlockState();
 		};
 	}
 
@@ -625,6 +674,10 @@ public final class CraterPlan {
 
 	public List<Spot> slimes() {
 		return List.copyOf(this.slimes);
+	}
+
+	public List<Spot> debrisPits() {
+		return List.copyOf(this.debrisPits);
 	}
 
 	public List<Fire> fires() {

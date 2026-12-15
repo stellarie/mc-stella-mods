@@ -36,6 +36,7 @@ public final class KeepLayout {
 	public static final String M_KNIGHT = "spawn_knight_";
 	public static final String M_WARDEN = "spawn_warden_";
 	public static final String M_CASTELLAN = "spawn_castellan";
+	public static final String M_HONOR_GUARD = "spawn_honor_guard";
 	public static final String M_THRONE_DOOR = "throne_door";
 	/** The local spot of the core, the vault and the Castellan. */
 	public static final int[] CORE = {24, 27, 32};
@@ -95,6 +96,8 @@ public final class KeepLayout {
 		furniture();
 		crown();
 		buttresses();
+		courtyardAndGatehouse();
+		brokenSideTower();
 		decay();
 		lanterns();
 		chestsAndMarkers();
@@ -465,11 +468,114 @@ public final class KeepLayout {
 		}
 	}
 
-	/** True for a column that holds wall: the outer ring, the partitions, a tower or a buttress. */
+	/** Walled mossy courtyard and twin-pier south gatehouse framing the approach to the keep. */
+	private void courtyardAndGatehouse() {
+		int sink = -this.ctx.foundation();
+		// Courtyard paving at y = -1 so the player at (24, 0, 47) stands on solid mossy stone.
+		box(15, sink, 40, 32, -2, 53, this.wall);
+		for (int x = 15; x <= 32; x++) {
+			for (int z = 40; z <= 53; z++) {
+				// Leave the forecourt landing and stairs untouched.
+				if (x >= 20 && x <= 27 && z <= 46) {
+					continue;
+				}
+				int r = roll(x, -1, z, 37);
+				BlockState pave = r < 40 ? this.floor : r < 75 ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
+				this.ctx.set(x, -1, z, pave);
+			}
+		}
+		// West and east courtyard walls with broken crenellations.
+		box(14, sink, 40, 15, 4, 50, this.wall);
+		box(32, sink, 40, 33, 4, 50, this.wall);
+		for (int z = 40; z <= 50; z += 2) {
+			if (roll(14, 5, z, 41) >= 30) {
+				this.ctx.set(14, 5, z, this.wall);
+			}
+			if (roll(33, 5, z, 41) >= 30) {
+				this.ctx.set(33, 5, z, this.wall);
+			}
+		}
+		// Front courtyard walls connecting to the gatehouse piers.
+		box(16, sink, 49, 18, 4, 50, this.wall);
+		box(29, sink, 49, 31, 4, 50, this.wall);
+		// South gatehouse: twin flanking piers and arched lintel over a 4-wide passage.
+		box(19, sink, 49, 21, 10, 53, this.wall);
+		box(26, sink, 49, 28, 10, 53, this.wall);
+		for (int x : new int[] {19, 21, 26, 28}) {
+			for (int z : new int[] {49, 51, 53}) {
+				if (roll(x, 11, z, 43) >= 25) {
+					this.ctx.set(x, 11, z, this.wall);
+				}
+			}
+		}
+		box(22, 0, 49, 25, 6, 53, this.air);
+		box(22, 7, 49, 25, 9, 53, this.wall);
+		BlockState hung = Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
+		this.ctx.set(22, 6, 51, hung);
+		this.ctx.set(25, 6, 51, hung);
+		// Mossy planters/rubble accents in courtyard corners, clear of the central walk.
+		for (int[] spot : new int[][] {{16, 41}, {17, 41}, {16, 42}, {31, 41}, {30, 41}, {31, 42}}) {
+			this.ctx.set(spot[0], 0, spot[1], Blocks.MOSS_BLOCK.defaultBlockState());
+		}
+	}
+
+	/** Asymmetric broken side tower on the east flank, joined by a ruined archway. */
+	private void brokenSideTower() {
+		int sink = -this.ctx.foundation();
+		int top = this.plan.sideTowerTop;
+		// Ruined curtain wall and open arch linking the east wall (x = 41) to the side tower (x = 44).
+		box(42, sink, 19, 43, 7, 23, this.wall);
+		box(42, 0, 20, 43, 4, 22, this.air);
+		// Side tower shell: 9x9 footprint at x = 44..52, z = 17..25.
+		box(44, sink, 17, 52, top - 3, 25, this.wall);
+		for (int x = 44; x <= 52; x++) {
+			for (int z = 17; z <= 25; z++) {
+				boolean ring = x <= 45 || x >= 51 || z <= 18 || z >= 24;
+				if (!ring) {
+					continue;
+				}
+				// Collapse the southeast shoulder lower for an asymmetric broken silhouette.
+				boolean brokenShoulder = x >= 49 && z >= 22;
+				int maxH = brokenShoulder ? top - 4 : top - 2 + (roll(x, 0, z, 47) < 40 ? 2 : roll(x, 0, z, 47) < 75 ? 1 : 0);
+				for (int y = top - 2; y <= maxH; y++) {
+					this.ctx.set(x, y, z, this.wall);
+				}
+				if (brokenShoulder) {
+					box(x, top - 4, z, x, top, z, this.air);
+				}
+			}
+		}
+		// Hollow interior with rubble floor.
+		box(46, 0, 19, 50, top, 23, this.air);
+		for (int x = 46; x <= 50; x++) {
+			for (int z = 19; z <= 23; z++) {
+				this.ctx.set(x, -1, z, rubble(x, -1, z));
+				if (roll(x, 0, z, 53) < 28) {
+					this.ctx.set(x, 0, z, rubble(x, 0, z));
+				}
+			}
+		}
+		// East breach in the side tower with spilled rubble outside.
+		box(51, 0, 20, 52, 4, 22, this.air);
+		for (int z = 20; z <= 22; z++) {
+			this.ctx.set(53, 0, z, rubble(53, 0, z));
+		}
+	}
+
+	/** True for a column that holds wall: the outer ring, the partitions, a tower, buttress, courtyard, gatehouse or side tower. */
 	private boolean wallColumn(final int x, final int z) {
 		if (x >= KeepPlan.BODY_MIN_X && x <= KeepPlan.BODY_MAX_X && z >= KeepPlan.BODY_MIN_Z && z <= KeepPlan.BODY_MAX_Z) {
 			boolean ring = x < 8 || x > 39 || z < 6 || z > 37;
 			return ring || x == 18 || x == 29 || z == 16 || z == 27;
+		}
+		if ((x >= 14 && x <= 15 || x >= 32 && x <= 33) && z >= 40 && z <= 50) {
+			return true;
+		}
+		if (x >= 16 && x <= 31 && z >= 49 && z <= 53) {
+			return true;
+		}
+		if (x >= 42 && x <= 52 && z >= 17 && z <= 25) {
+			return true;
 		}
 		for (Tower t : this.plan.towers) {
 			if (x >= t.corner().footX && x <= t.corner().footX + 8 && z >= t.corner().footZ && z <= t.corner().footZ + 8) {
@@ -487,8 +593,8 @@ public final class KeepLayout {
 	/** Moss and cracks on the wall blocks, by position. Only a plain wall block changes. */
 	private void decay() {
 		int highest = this.plan.height();
-		for (int x = 0; x < KeepPlan.SIZE; x++) {
-			for (int z = 0; z < KeepPlan.SIZE; z++) {
+		for (int x = 0; x < KeepPlan.SIZE_X; x++) {
+			for (int z = 0; z < KeepPlan.SIZE_Z; z++) {
 				if (!wallColumn(x, z)) {
 					continue;
 				}
@@ -571,6 +677,8 @@ public final class KeepLayout {
 			this.ctx.marker((m.kind() == Kind.SENTINEL ? M_SENTINEL : M_KNIGHT) + "4", m.x(), s, m.z());
 		}
 		this.ctx.marker(M_CASTELLAN, CASTELLAN[0], CASTELLAN[1], CASTELLAN[2]);
+		this.ctx.marker(M_HONOR_GUARD, 19, s, 12);
+		this.ctx.marker(M_HONOR_GUARD, 29, s, 12);
 		for (Tower tower : this.plan.towers) {
 			int fx = tower.corner().footX;
 			int fz = tower.corner().footZ;

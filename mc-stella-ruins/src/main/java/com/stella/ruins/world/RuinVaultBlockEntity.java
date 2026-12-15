@@ -34,6 +34,7 @@ public final class RuinVaultBlockEntity extends BaseContainerBlockEntity {
 	private NonNullList<ItemStack> items = NonNullList.withSize(SIZE, ItemStack.EMPTY);
 	/** Rewards that found no free slot. They drop at the vault when a player opens it. */
 	private final List<ItemStack> overflow = new ArrayList<>();
+	private int completionGeneration;
 
 	public RuinVaultBlockEntity(final BlockPos pos, final BlockState state) {
 		super(RuinBlocks.VAULT_ENTITY, pos, state);
@@ -52,8 +53,14 @@ public final class RuinVaultBlockEntity extends BaseContainerBlockEntity {
 		}
 	}
 
+	/** Persistent completion identifier incremented on each vault fill. */
+	public String completionId() {
+		return "gen:" + this.completionGeneration;
+	}
+
 	/** Rolls a table once for each roll. Stacks go to free slots at random, and the rest wait as overflow. */
 	public void fill(final ServerLevel level, final ResourceKey<LootTable> key, final int rolls) {
+		this.completionGeneration++;
 		LootTable table = level.getServer().reloadableRegistries().getLootTable(key);
 		LootParams params = new LootParams.Builder(level)
 			.withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(this.worldPosition))
@@ -129,6 +136,13 @@ public final class RuinVaultBlockEntity extends BaseContainerBlockEntity {
 	}
 
 	@Override
+	public void clearContent() {
+		super.clearContent();
+		this.overflow.clear();
+		setChanged();
+	}
+
+	@Override
 	public int getContainerSize() {
 		return SIZE;
 	}
@@ -156,6 +170,7 @@ public final class RuinVaultBlockEntity extends BaseContainerBlockEntity {
 		ContainerHelper.loadAllItems(input, this.items);
 		this.overflow.clear();
 		input.listOrEmpty("overflow", ItemStack.CODEC).forEach(this.overflow::add);
+		this.completionGeneration = input.getIntOr("completionGeneration", 0);
 	}
 
 	@Override
@@ -164,5 +179,6 @@ public final class RuinVaultBlockEntity extends BaseContainerBlockEntity {
 		ContainerHelper.saveAllItems(output, this.items);
 		ValueOutput.TypedOutputList<ItemStack> pending = output.list("overflow", ItemStack.CODEC);
 		this.overflow.forEach(pending::add);
+		output.putInt("completionGeneration", this.completionGeneration);
 	}
 }

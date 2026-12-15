@@ -360,4 +360,29 @@ public class DeepForgeLayoutGameTest {
 		helper.assertTrue(corners.size() == 4, "the core lands on " + corners.size() + " spots over four turns, not 4");
 		helper.succeed();
 	}
+
+	@GameTest
+	public void expandedForgeHasOffsetFoundryRailGalleriesAndBasaltSmelter(final GameTestHelper helper) {
+		ForgeTestSupport.Capture c = ForgeTestSupport.capture(seedOf(4), 0);
+		ForgeTestSupport.Walk walk = new ForgeTestSupport.Walk(c);
+		Set<Long> seen = walk.reach(c.markers("entry").get(0));
+		BlockPos foundryFloor = c.local(50, Geo.Level.B.floor + 1, 18);
+		helper.assertTrue(walk.reached(seen, foundryFloor), "the NE offset foundry is not walkable from the entry gate");
+		int rails = 0;
+		int basalt = 0;
+		int furnaces = 0;
+		for (BlockState state : c.blocks().values()) {
+			if (state.is(Blocks.RAIL)) {
+				rails++;
+			} else if (state.is(Blocks.POLISHED_BASALT) || state.is(Blocks.SMOOTH_BASALT)) {
+				basalt++;
+			} else if (state.is(Blocks.BLAST_FURNACE)) {
+				furnaces++;
+			}
+		}
+		ForgeTestSupport.result("expandedForge", "rails=" + rails + " basalt=" + basalt + " furnaces=" + furnaces);
+		helper.assertTrue(rails >= 40, "expected rail galleries, found only " + rails + " rails");
+		helper.assertTrue(basalt >= 20 && furnaces >= 2, "expected basalt smelter palette, found basalt=" + basalt + " furnaces=" + furnaces);
+		helper.succeed();
+	}
 }

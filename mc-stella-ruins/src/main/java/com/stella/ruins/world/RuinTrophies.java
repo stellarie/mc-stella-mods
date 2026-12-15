@@ -19,19 +19,35 @@ public final class RuinTrophies {
 		return Math.min(1.0, config.trophyChance() + config.pityStep() * dry);
 	}
 
+	/** True when a clear of this site always pays its unique instead of rolling pity. */
+	public static boolean guaranteedOnClear(final RuinSite site) {
+		return site.size() == SiteSize.LARGE && site.claim().isOnce();
+	}
+
 	/** Adds the extras of one clear to the vault. */
 	public static void award(final ServerLevel level, final RuinSite site, final RuinVaultBlockEntity vault) {
+		award(level, site, vault, guaranteedOnClear(site));
+	}
+
+	/** Adds the extras of one clear to the vault, optionally guaranteeing the site unique. */
+	public static void award(final ServerLevel level, final RuinSite site, final RuinVaultBlockEntity vault, final boolean guaranteedUnique) {
 		RuinConfig.Values config = RuinConfig.get();
 		RandomSource random = level.getRandom();
 		if (site.hasUnique()) {
-			RuinPity pity = RuinPity.get(level);
-			int dry = pity.dry(site.id());
 			ItemStack unique = site.newUnique();
-			if (random.nextDouble() < chance(config, dry) && vault.addReward(unique)) {
-				pity.reset(site.id());
-				StellaRuins.LOGGER.debug("[RUINS] trophy {} paid by {} after {} dry clears", unique.getItem(), site.id(), dry);
+			if (guaranteedUnique) {
+				if (!unique.isEmpty() && vault.addReward(unique)) {
+					StellaRuins.LOGGER.debug("[RUINS] guaranteed trophy {} paid by {}", unique.getItem(), site.id());
+				}
 			} else {
-				pity.miss(site.id());
+				RuinPity pity = RuinPity.get(level);
+				int dry = pity.dry(site.id());
+				if (!unique.isEmpty() && random.nextDouble() < chance(config, dry) && vault.addReward(unique)) {
+					pity.reset(site.id());
+					StellaRuins.LOGGER.debug("[RUINS] trophy {} paid by {} after {} dry clears", unique.getItem(), site.id(), dry);
+				} else {
+					pity.miss(site.id());
+				}
 			}
 		}
 		List<String> leads = site.leads();
@@ -41,5 +57,6 @@ public final class RuinTrophies {
 				StellaRuins.LOGGER.debug("[RUINS] lead to {} paid by {}", lead, site.id());
 			}
 		}
+		BossTokenRewards.award(level, site, vault);
 	}
 }

@@ -109,7 +109,7 @@ public class WayshrineSiteGameTest {
 		helper.assertTrue(found != null, "no sites structure set");
 		JsonObject placement = StructurePlacement.CODEC.encodeStart(ops, found.placement()).getOrThrow().getAsJsonObject();
 		WayshrineTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "the spread is " + placement.get("spacing") + "/" + placement.get("separation"));
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "the spread is " + placement.get("spacing") + "/" + placement.get("separation"));
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "the salt is " + placement.get("salt"));
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "the village exclusion is " + placement);
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.theSitesSetHolds(level, WayshrineSite.ID), "the one ruin set does not hold the wayshrine");

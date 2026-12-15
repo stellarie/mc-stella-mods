@@ -1,6 +1,7 @@
 package com.stella.ruins.site.spidernest;
 
 import com.stella.ruins.StellaRuins;
+import com.stella.ruins.world.RuinClueItem;
 import com.stella.ruins.world.RuinConfig;
 import com.stella.ruins.world.RuinCoreBlockEntity;
 import com.stella.ruins.world.RuinData;
@@ -14,6 +15,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -78,11 +80,30 @@ public final class NestVaults {
 		int swapped = 0;
 		for (BlockPos vault : block.markers().getOrDefault(RuinMarkers.VAULT, List.of())) {
 			if (level.getBlockEntity(vault) instanceof RuinVaultBlockEntity chest) {
+				List<ItemStack> preserved = new ArrayList<>();
+				for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+					ItemStack stack = chest.getItem(slot);
+					if (!stack.isEmpty() && isAwardedExtra(stack)) {
+						preserved.add(stack.copy());
+					}
+				}
+				for (ItemStack stack : chest.overflow()) {
+					if (!stack.isEmpty() && isAwardedExtra(stack)) {
+						preserved.add(stack.copy());
+					}
+				}
 				chest.clearContent();
 				chest.fill(level, NestMobs.HATCHED_VAULT_LOOT, rolls);
+				for (ItemStack extra : preserved) {
+					chest.addReward(extra);
+				}
 				swapped++;
 			}
 		}
 		StellaRuins.LOGGER.info("[RUINS] nest core={} vault swapped to the hatched table vaults={} rolls={}", core.toShortString(), swapped, rolls);
+	}
+
+	private static boolean isAwardedExtra(final ItemStack stack) {
+		return stack.is(NestItems.WIDOWS_FANG) || stack.getItem() instanceof RuinClueItem;
 	}
 }

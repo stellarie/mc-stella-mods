@@ -1,5 +1,6 @@
 package com.stella.ruins.site.ambushcamp;
 
+import com.stella.ruins.world.Objective;
 import com.stella.ruins.world.RuinClock;
 import com.stella.ruins.world.RuinPhase;
 import java.util.ArrayList;
@@ -133,10 +134,11 @@ public class ChiefObjectiveGameTest {
 				helper.assertTrue(arena.objective().revealedAt() == now[0], "the reveal time is " + arena.objective().revealedAt());
 				now[0] += ChiefObjective.REINFORCE_DELAY - 1L;
 				arena.core().pulse(arena.level());
-				helper.assertTrue(arena.entry().roster().size() == before && !arena.objective().hasReinforced(), "reinforcements came one tick early");
+				helper.assertTrue(arena.objective().hasFlanked() && !arena.objective().hasReinforced(), "flank should arrive on reveal and trail reinforcements should wait");
+				helper.assertTrue(arena.entry().roster().size() == before + ChiefObjective.FLANK_REINFORCEMENTS, "roster " + arena.entry().roster().size() + " after flank");
 				now[0] += 1L;
 				arena.core().pulse(arena.level());
-				helper.assertTrue(arena.entry().roster().size() == before + ChiefObjective.REINFORCEMENTS && arena.objective().hasReinforced(), "roster " + arena.entry().roster().size() + " after the delay");
+				helper.assertTrue(arena.entry().roster().size() == before + ChiefObjective.FLANK_REINFORCEMENTS + ChiefObjective.REINFORCEMENTS && arena.objective().hasReinforced(), "roster " + arena.entry().roster().size() + " after the delay");
 				BlockPos trail = arena.markers(CampMarkers.TRAIL).get(0);
 				int arrived = 0;
 				for (Mob mob : arena.rosterOf("bandit")) {
@@ -148,7 +150,7 @@ public class ChiefObjectiveGameTest {
 				arena.core().pulse(arena.level());
 				now[0] += 1000L;
 				arena.core().pulse(arena.level());
-				helper.assertTrue(arena.entry().roster().size() == before + ChiefObjective.REINFORCEMENTS, "a second wave came: " + arena.entry().roster().size());
+				helper.assertTrue(arena.entry().roster().size() == before + ChiefObjective.FLANK_REINFORCEMENTS + ChiefObjective.REINFORCEMENTS, "a second wave came: " + arena.entry().roster().size());
 				CampTestSupport.result("reinforce", "before=" + before + " after=" + arena.entry().roster().size() + " atTrail=" + arrived);
 				arena.leave(player);
 			} finally {
@@ -263,15 +265,50 @@ public class ChiefObjectiveGameTest {
 		tag.putInt("chief", 3);
 		tag.putInt("tell", 1);
 		tag.putBoolean("done", true);
+		tag.putBoolean("flanked", true);
 		tag.putBoolean("reinforced", true);
 		tag.putLong("revealedAt", 4242L);
 		source.load(tag);
 		ChiefObjective copy = new ChiefObjective();
 		copy.load(source.save());
-		helper.assertTrue(copy.chiefTent() == 3 && copy.tellTent() == 1 && copy.isDone() && copy.hasReinforced() && copy.revealedAt() == 4242L, "the state did not survive: " + source.save());
+		helper.assertTrue(copy.chiefTent() == 3 && copy.tellTent() == 1 && copy.isDone() && copy.hasFlanked() && copy.hasReinforced() && copy.revealedAt() == 4242L, "the state did not survive: " + source.save());
 		ChiefObjective fresh = new ChiefObjective();
 		fresh.load(new net.minecraft.nbt.CompoundTag());
-		helper.assertTrue(fresh.chiefTent() == -1 && fresh.tellTent() == -1 && !fresh.isDone() && !fresh.hasReinforced() && fresh.revealedAt() == -1L, "an empty tag is not a fresh objective");
+		helper.assertTrue(fresh.chiefTent() == -1 && fresh.tellTent() == -1 && !fresh.isDone() && !fresh.hasFlanked() && !fresh.hasReinforced() && fresh.revealedAt() == -1L, "an empty tag is not a fresh objective");
 		helper.succeed();
+	}
+
+	@GameTest(maxTicks = TICKS)
+	public void hudShowsSearchRevealAndChiefHealthAndFlankDoesNotRepeatAfterReload(final GameTestHelper helper) {
+		CampTestSupport.inArena(helper, CampTestSupport.SEED, arena -> {
+			ServerPlayer player = arena.wake();
+			arena.freeze();
+			Objective.Hud searchHud = arena.objective().hud(arena.level(), arena.corePos());
+			helper.assertTrue(searchHud.visible() && searchHud.progress() == 0.0F && searchHud.hint().getString().contains("Search"), "search HUD wrong: " + searchHud);
+			int before = arena.entry().roster().size();
+			Mob chief = arena.chief();
+			chief.hurtServer(arena.level(), arena.level().damageSources().playerAttack(player), 1.0F);
+			arena.core().pulse(arena.level());
+			helper.assertTrue(arena.objective().hasFlanked(), "flank reinforcement did not trigger on reveal");
+			int afterFlank = arena.entry().roster().size();
+			helper.assertTrue(afterFlank == before + ChiefObjective.FLANK_REINFORCEMENTS, "flank roster " + afterFlank + " expected " + (before + ChiefObjective.FLANK_REINFORCEMENTS));
+			Objective.Hud revealHud = arena.objective().hud(arena.level(), arena.corePos());
+			helper.assertTrue(revealHud.visible() && revealHud.progress() > 0.0F && revealHud.hint().getString().contains("HP"), "reveal HUD wrong: " + revealHud);
+			float halfHp = Math.max(1.0F, chief.getMaxHealth() * 0.5F);
+			chief.setHealth(halfHp);
+			Objective.Hud woundedHud = arena.objective().hud(arena.level(), arena.corePos());
+			helper.assertTrue(woundedHud.progress() < revealHud.progress(), "HUD progress did not drop with chief health: " + woundedHud.progress() + " vs " + revealHud.progress());
+			// Reload safety: pulsing again with persisted state must not trigger a second flank wave.
+			ChiefObjective reloaded = new ChiefObjective();
+			reloaded.load(arena.entry().objective());
+			helper.assertTrue(reloaded.hasFlanked(), "reloaded objective lost flanked flag");
+			arena.core().pulse(arena.level());
+			helper.assertTrue(arena.entry().roster().size() == afterFlank, "flank wave repeated after reload: " + arena.entry().roster().size());
+			killChief(arena, player);
+			Objective.Hud doneHud = arena.objective().hud(arena.level(), arena.corePos());
+			helper.assertTrue(!doneHud.visible() && arena.phase() == RuinPhase.COMPLETE, "completed HUD should be hidden");
+			CampTestSupport.result("hudAndFlank", "search=" + searchHud.progress() + " reveal=" + revealHud.progress() + " wounded=" + woundedHud.progress() + " flankAdded=" + (afterFlank - before));
+			arena.leave(player);
+		});
 	}
 }

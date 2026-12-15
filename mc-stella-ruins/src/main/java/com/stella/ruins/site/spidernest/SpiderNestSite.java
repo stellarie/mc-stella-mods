@@ -16,7 +16,7 @@ public final class SpiderNestSite {
 	public static final String ID = "spider_nest";
 	/** Nest Weavers that wake with the nest. */
 	public static final int WEAVERS = NestPlan.WEAVERS;
-	public static final int ACTIVATION_RADIUS = 14;
+	public static final int ACTIVATION_RADIUS = 18;
 	public static final int RESET_DAYS = 3;
 	public static final int CLUE_WEIGHT = 3;
 	public static final int COVER = 8;

@@ -183,7 +183,7 @@ public class WatchtowerLayoutGameTest {
 			}
 		}
 		double mean = total / 1.0e6 / draws;
-		TowerTestSupport.result("layoutTime", "chunks=" + chunks.size() + " draws=" + draws + " meanMs=" + mean + " budgetMs=" + BUDGET_MS + " scale=21x44x21");
+		TowerTestSupport.result("layoutTime", "chunks=" + chunks.size() + " draws=" + draws + " meanMs=" + mean + " budgetMs=" + BUDGET_MS + " scale=" + WatchtowerPlan.SIZE_X + "x" + WatchtowerPlan.SIZE_Y + "x" + WatchtowerPlan.SIZE_Z);
 		helper.assertTrue(mean < BUDGET_MS, "the mean draw took " + mean + " ms a chunk, over " + BUDGET_MS);
 		helper.succeed();
 	}

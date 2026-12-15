@@ -54,9 +54,9 @@ public final class CraterItems {
 		STAR_FRAGMENT = RuinItems.register("star_fragment", Item::new, new Item.Properties());
 		EMBER_CORE = RuinItems.register("ember_core", Item::new, new Item.Properties());
 		STARWEAVE = RuinSets.define(SET_ID, SetSpec.builder()
-			.durabilityFactor(25)
-			.defense(2, 6, 5, 2)
-			.toughness(1.0F)
+			.durabilityFactor(33)
+			.defense(3, 8, 6, 3)
+			.toughness(2.0F)
 			.knockbackResistance(0.0F)
 			.enchantValue(18)
 			.repair(STARMETAL_REPAIR)

@@ -60,7 +60,7 @@ public class CraterRewardsGameTest {
 
 	@GameTest
 	public void theStarweaveSetHasTheMageNumbersAndRepairsWithIngots(final GameTestHelper helper) {
-		int[] defense = {2, 6, 5, 2};
+		int[] defense = {3, 8, 6, 3};
 		for (int i = 0; i < 4; i++) {
 			ItemStack stack = new ItemStack(piece(ARMOR[i]));
 			double armor = 0.0;
@@ -69,7 +69,7 @@ public class CraterRewardsGameTest {
 				armor += entry.attribute().is(Attributes.ARMOR) ? entry.modifier().amount() : 0.0;
 				toughness += entry.attribute().is(Attributes.ARMOR_TOUGHNESS) ? entry.modifier().amount() : 0.0;
 			}
-			helper.assertTrue(armor == defense[i] && toughness == 1.0, ARMOR[i] + " armor " + armor + " toughness " + toughness);
+			helper.assertTrue(armor == defense[i] && toughness == 2.0, ARMOR[i] + " armor " + armor + " toughness " + toughness);
 		}
 		helper.assertTrue(CraterItems.STARWEAVE.spec().repair().equals(CraterItems.STARMETAL_REPAIR), "the set repairs with " + CraterItems.STARWEAVE.spec().repair());
 		helper.assertTrue(new ItemStack(CraterItems.STARMETAL_INGOT).is(CraterItems.STARMETAL_REPAIR), "an ingot does not repair the set");
@@ -252,6 +252,8 @@ public class CraterRewardsGameTest {
 					emeralds += stack.getCount();
 				} else if (stack.is(CraterItems.EMBERWARD.template()) && stack.getCount() == 1) {
 					templates++;
+				} else if (stack.isDamageableItem() || stack.is(Items.ENCHANTED_BOOK)) {
+					// Wave 2 enchanted equipment pool
 				} else {
 					helper.fail("the vault table gave " + stack);
 				}

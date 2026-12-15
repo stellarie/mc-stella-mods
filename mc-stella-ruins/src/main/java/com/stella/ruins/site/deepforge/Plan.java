@@ -71,8 +71,15 @@ record Plan(
 		}
 		chosen.sort(Comparator.comparing((Cell c) -> c.level().ordinal()).thenComparing(c -> c.slot().ordinal()));
 
-		List<Template> kinds = new ArrayList<>(List.of(Template.values()));
+		List<Template> kinds = new ArrayList<>();
+		for (Template t : Template.values()) {
+			if (t != Template.SMELTER) {
+				kinds.add(t);
+			}
+		}
 		shuffle(kinds, r);
+		kinds.add(0, Template.SMELTER);
+		shuffle(kinds.subList(0, Math.min(count, kinds.size())), r);
 		Set<Geo.Slot> stacked = new HashSet<>();
 		for (int i = 0; i < chosen.size(); i++) {
 			for (int j = i + 1; j < chosen.size(); j++) {
@@ -326,6 +333,7 @@ record Plan(
 		List<int[]> rects = new ArrayList<>();
 		rects.add(new int[] {Geo.HALL_MIN - 1, Geo.HALL_MIN - 1, Geo.HALL_MAX + 1, Geo.HALL_MAX + 1});
 		rects.add(new int[] {27, 14, 35, 18});
+		rects.add(new int[] {44, 11, 58, 28});
 		Set<Geo.Slot> used = new HashSet<>();
 		used.add(gate);
 		for (ChamberPlan chamber : chambers) {

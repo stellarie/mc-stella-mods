@@ -147,10 +147,29 @@ after it has defined the hybrids.
 `RuinGear.isMeleeWeapon` and `RuinGear.isPickaxeOrAxe` test an item by its components. Item tags list vanilla items
 only, so an affix `accepts` filter for modded gear uses these.
 
+## Wave 2 payouts and equipment parity
+
+- **Guaranteed first-clear uniques**: `deep_forge`, `ruined_keep`, and `sealed_vault` guarantee exactly one site unique
+  on their first clear per core. `proving_grounds` guarantees one `gladius_of_the_crowd` on its first T3 clear per core
+  (T1 and T2 clears never consume the guarantee; repeat T3 clears retain ordinary trophy eligibility). Reloads, multiple
+  vaults, and full inventories cannot duplicate or lose guaranteed rewards.
+- **Small-site trophy pity**: small sites default to `25%`, `50%`, `75%`, and `100%` trophy chances across consecutive
+  dry clears. A successful award resets pity. Pity persists independently by site kind, explicit config overrides remain
+  effective, and both `spider_nest` completion paths preserve trophies and leads.
+- **Equipment parity**: `gladius_of_the_crowd` matches Netherite sword damage, speed, and durability. `widows_fang`
+  matches Diamond sword damage, speed, and durability. `starweave` and `hawkeye` each meet or exceed Diamond defense,
+  toughness, and durability per slot while keeping their unique effects, set bonuses, repair ingredients, and ids.
+- **Objective vault loot**: all 14 vault tables (`chests/*`) produce directly equippable enchanted gear with fitting
+  enchantments alongside existing material pools. `proving_grounds` reward quality scales up across T1, T2, and T3;
+  `spider_nest_hatched` remains weaker than `spider_nest`. Equipment pools never bypass trophy guarantees or exclusive
+  ownership.
+
 ## Tests
 
 `RewardTestInit` (gametest source set) registers test-only content with ids that start with `test_`. The jar of
 the mod carries none of it. The gametest classes `RuinSetsGameTest`, `RuinAffixesGameTest`,
-`RuinUniquesGameTest`, `RuinGearGameTest`, `RuinHybridsGameTest` and `RuinSinkAffixesGameTest` are listed in `src/gametest/resources/fabric.mod.json`.
+`RuinUniquesGameTest`, `RuinGearGameTest`, `RuinHybridsGameTest`, `RuinSinkAffixesGameTest`,
+`Wave2EquipmentGameTest`, `Wave2TrophyGameTest`, and `Wave2LootGameTest` are listed in
+`src/gametest/resources/fabric.mod.json`.
 
 A test player has no packet listener, so nothing ticks it. `RewardTestSupport.join` ticks it each tick.

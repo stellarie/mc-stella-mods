@@ -7,7 +7,9 @@ public final class RuinsRewards {
 
 	public static void register() {
 		RuinsTab.register();
+		RuinItems.registerMaterials();
 		RuinAffixes.register();
+		UniqueSalvageRecipe.register();
 		RuinUniques.register();
 		RuinSets.register();
 		UniqueEffects.register();

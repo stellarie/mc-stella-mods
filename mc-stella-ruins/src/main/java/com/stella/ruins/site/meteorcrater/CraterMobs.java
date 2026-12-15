@@ -1,5 +1,6 @@
 package com.stella.ruins.site.meteorcrater;
 
+import com.stella.ruins.BossTelegraphPayload;
 import com.stella.ruins.StellaRuins;
 import com.stella.ruins.world.MobAbility;
 import com.stella.ruins.world.RuinMobKind;
@@ -7,6 +8,7 @@ import com.stella.ruins.world.RuinMobs;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -111,6 +113,11 @@ public final class CraterMobs {
 
 	/** The falling-star strike of a Star Golem: a warning, then 5 damage at the marked spot. */
 	public static final class StarStrike implements MobAbility {
+		private static final double METEOR_START_HEIGHT = 12.0;
+		private static final DustParticleOptions GOLD_DUST = new DustParticleOptions(0xFFD24C, 1.4F);
+		private static final DustParticleOptions ASTRAL_DUST = new DustParticleOptions(0xB56BFF, 1.25F);
+		private static final DustParticleOptions CORE_DUST = new DustParticleOptions(0xFFF3B0, 1.6F);
+
 		private record Pending(Vec3 spot, int due) {
 		}
 
@@ -135,7 +142,8 @@ public final class CraterMobs {
 			}
 			Pending pending = PENDING.get(mob.getUUID());
 			if (pending != null) {
-				warn(level, pending.spot());
+				double progress = Math.clamp((WARNING_TICKS - (pending.due() - mob.tickCount)) / (double) WARNING_TICKS, 0.0, 1.0);
+				warn(mob, level, pending.spot(), progress);
 				if (mob.tickCount >= pending.due()) {
 					PENDING.remove(mob.getUUID());
 					land(mob, level, pending.spot());
@@ -146,22 +154,104 @@ public final class CraterMobs {
 			if (phase >= STRIKE_TICKS && phase % STRIKE_TICKS < RuinMobs.ABILITY_TICKS && nearest != null) {
 				Vec3 spot = nearest.position();
 				PENDING.put(mob.getUUID(), new Pending(spot, mob.tickCount + WARNING_TICKS));
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_ASTROLABE,
+					spot,
+					0.0F,
+					(float) STRIKE_RADIUS,
+					0.0F,
+					0xFFD24C,
+					WARNING_TICKS,
+					mob.getId()
+				);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_COMET,
+					spot,
+					0.0F,
+					1.1F,
+					(float) METEOR_START_HEIGHT,
+					0x82EBFF,
+					WARNING_TICKS,
+					mob.getId()
+				);
 				StellaRuins.LOGGER.debug("[RUINS] star golem {} marks {}", mob.getUUID(), spot);
-				warn(level, spot);
+				warn(mob, level, spot, 0.0);
 			}
 		}
 
-		private static void warn(final ServerLevel level, final Vec3 spot) {
-			for (int i = 0; i < 12; i++) {
-				double angle = i * Math.PI / 6.0;
-				level.sendParticles(ParticleTypes.END_ROD, spot.x + Math.cos(angle) * STRIKE_RADIUS, spot.y + 0.1, spot.z + Math.sin(angle) * STRIKE_RADIUS, 1, 0.0, 0.0, 0.0, 0.0);
+		private static void warn(final Mob mob, final ServerLevel level, final Vec3 spot, final double progress) {
+			double spin = progress * Math.PI * 0.5;
+			for (int i = 0; i < 16; i++) {
+				double angle = i * (Math.PI / 8.0) + spin;
+				double rx = spot.x + Math.cos(angle) * STRIKE_RADIUS;
+				double rz = spot.z + Math.sin(angle) * STRIKE_RADIUS;
+				level.sendParticles((i & 1) == 0 ? GOLD_DUST : ParticleTypes.END_ROD, rx, spot.y + 0.12, rz, 1, 0.0, 0.0, 0.0, 0.0);
 			}
-			level.sendParticles(ParticleTypes.FIREWORK, spot.x, spot.y + 6.0, spot.z, 4, 0.2, 2.0, 0.2, 0.02);
+			double innerRadius = Math.max(0.35, STRIKE_RADIUS * (1.0 - progress));
+			DustParticleOptions innerDust = progress >= 0.75 ? GOLD_DUST : ASTRAL_DUST;
+			for (int i = 0; i < 12; i++) {
+				double angle = i * (Math.PI / 6.0) - spin;
+				double rx = spot.x + Math.cos(angle) * innerRadius;
+				double rz = spot.z + Math.sin(angle) * innerRadius;
+				level.sendParticles(innerDust, rx, spot.y + 0.15, rz, 1, 0.0, 0.0, 0.0, 0.0);
+			}
+			level.sendParticles(ParticleTypes.END_ROD, spot.x, spot.y + 0.25, spot.z, 2, 0.08, 0.1, 0.08, 0.01);
+
+			double meteorY = spot.y + METEOR_START_HEIGHT * (1.0 - progress);
+			level.sendParticles(ParticleTypes.FLAME, spot.x, meteorY, spot.z, 6, 0.18, 0.18, 0.18, 0.02);
+			level.sendParticles(ParticleTypes.END_ROD, spot.x, meteorY, spot.z, 4, 0.12, 0.12, 0.12, 0.02);
+			level.sendParticles(CORE_DUST, spot.x, meteorY, spot.z, 5, 0.2, 0.2, 0.2, 0.0);
+			for (int step = 1; step <= 4; step++) {
+				double tailY = meteorY + step * 0.75;
+				if (tailY > spot.y + METEOR_START_HEIGHT + 1.5) {
+					break;
+				}
+				DustParticleOptions tailDust = (step & 1) == 1 ? GOLD_DUST : ASTRAL_DUST;
+				level.sendParticles(tailDust, spot.x, tailY, spot.z, 3, 0.12, 0.15, 0.12, 0.0);
+				if (step <= 2) {
+					level.sendParticles(ParticleTypes.FLAME, spot.x, tailY, spot.z, 2, 0.1, 0.12, 0.1, 0.01);
+				}
+			}
+
+			double auraY = mob.getY() + mob.getBbHeight() * 0.55;
+			for (int i = 0; i < 6; i++) {
+				double angle = i * (Math.PI / 3.0) + spin * 2.0;
+				double ax = mob.getX() + Math.cos(angle) * 0.95;
+				double az = mob.getZ() + Math.sin(angle) * 0.95;
+				level.sendParticles((i & 1) == 0 ? GOLD_DUST : ASTRAL_DUST, ax, auraY, az, 1, 0.05, 0.12, 0.05, 0.0);
+			}
+			level.sendParticles(ParticleTypes.END_ROD, mob.getX(), auraY + 0.3, mob.getZ(), 3, 0.35, 0.35, 0.35, 0.02);
 		}
 
 		private static void land(final Mob mob, final ServerLevel level, final Vec3 spot) {
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_SHOCKWAVE,
+				spot,
+				0.0F,
+				(float) (STRIKE_RADIUS * 1.35),
+				0.0F,
+				0x82EBFF,
+				14,
+				BossTelegraphPayload.NO_SOURCE
+			);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_PILLAR,
+				spot,
+				0.0F,
+				0.85F,
+				9.0F,
+				0xFFD24C,
+				16,
+				BossTelegraphPayload.NO_SOURCE
+			);
 			level.sendParticles(ParticleTypes.EXPLOSION, spot.x, spot.y + 0.5, spot.z, 2, 0.4, 0.2, 0.4, 0.0);
 			level.sendParticles(ParticleTypes.FLAME, spot.x, spot.y + 0.3, spot.z, 24, 0.8, 0.2, 0.8, 0.05);
+			level.sendParticles(ParticleTypes.END_ROD, spot.x, spot.y + 0.5, spot.z, 14, 0.7, 0.4, 0.7, 0.08);
+			level.sendParticles(GOLD_DUST, spot.x, spot.y + 0.4, spot.z, 16, 0.9, 0.3, 0.9, 0.0);
 			level.playSound(null, mob.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.0F, 1.4F);
 			for (Player player : level.players()) {
 				if (!player.isSpectator() && player.isAlive() && player.position().distanceToSqr(spot) <= STRIKE_RADIUS * STRIKE_RADIUS) {

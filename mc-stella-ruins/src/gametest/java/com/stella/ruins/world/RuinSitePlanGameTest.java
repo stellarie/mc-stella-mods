@@ -25,13 +25,15 @@ import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement
 /**
  * Item 2 and item 3 of the structure notes: no ruin site stands inside another's footprint, and the crater thinned.
  * <p>
- * Every ruin structure shares one structure set, so one grid places the whole family. {@code separation} is then the
- * whole guarantee: two sites of one set can never fall closer than that many chunks on each axis, whatever their
- * kinds, so a pair of footprints narrower than the separation cannot both hold blocks. The guards read what ships.
+ * Surface ruins share {@code sites} and cave ruins share {@code cave_sites}, so each group has its own grid and
+ * separation guarantee. The guards read what ships.
  */
 public class RuinSitePlanGameTest {
-	/** The one set every ruin structure belongs to. */
+	/** The surface ruin structure set. */
 	public static final String SITES = "sites";
+	/** The cave ruin structure set. */
+	public static final String CAVE_SITES = "cave_sites";
+	static final List<String> RUIN_SETS = List.of(SITES, CAVE_SITES);
 	/** The seed and the chunk region every measurement uses. */
 	static final long SEED = 12345L;
 	static final int MIN_CHUNK = -64;
@@ -47,18 +49,27 @@ public class RuinSitePlanGameTest {
 	record Plan(String id, RuinSite site, int weight, RandomSpreadStructurePlacement placement) {
 	}
 
-	static ResourceKey<StructureSet> sitesKey() {
-		return ResourceKey.create(Registries.STRUCTURE_SET, Identifier.fromNamespaceAndPath(StellaRuins.MOD_ID, SITES));
+	static ResourceKey<StructureSet> setKey(final String path) {
+		return ResourceKey.create(Registries.STRUCTURE_SET, Identifier.fromNamespaceAndPath(StellaRuins.MOD_ID, path));
 	}
 
-	/** The one ruin structure set, or null when the merge did not land. */
+	static ResourceKey<StructureSet> sitesKey() {
+		return setKey(SITES);
+	}
+
+	/** The surface ruin structure set, or null when missing. */
 	public static StructureSet sites(final ServerLevel level) {
 		return level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET).get(sitesKey()).map(Holder::value).orElse(null);
 	}
 
-	/** Every ruin structure of the set, with the site it names. */
-	static List<Plan> plans(final ServerLevel level) {
-		StructureSet set = sites(level);
+	/** The cave ruin structure set, or null when missing. */
+	public static StructureSet caveSites(final ServerLevel level) {
+		return level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET).get(setKey(CAVE_SITES)).map(Holder::value).orElse(null);
+	}
+
+	/** Every ruin structure of one set, with the site it names. */
+	static List<Plan> plans(final ServerLevel level, final String setPath) {
+		StructureSet set = level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET).get(setKey(setPath)).map(Holder::value).orElse(null);
 		List<Plan> plans = new ArrayList<>();
 		if (set == null || !(set.placement() instanceof RandomSpreadStructurePlacement spread)) {
 			return plans;
@@ -73,6 +84,15 @@ public class RuinSitePlanGameTest {
 			}
 		}
 		return plans;
+	}
+
+	/** Every ruin structure across both surface and cave sets, with the site it names. */
+	static List<Plan> plans(final ServerLevel level) {
+		List<Plan> all = new ArrayList<>();
+		for (String setPath : RUIN_SETS) {
+			all.addAll(plans(level, setPath));
+		}
+		return all;
 	}
 
 	/** Every structure set this mod ships, so the merge itself is checked. */
@@ -143,47 +163,52 @@ public class RuinSitePlanGameTest {
 	@GameTest(maxTicks = 400)
 	public void noRuinSiteStandsInsideAnotherSitesFootprint(final GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
-		List<Plan> plans = plans(level);
-		List<ChunkPos> chunks = plans.isEmpty() ? List.of() : potential(plans.getFirst().placement());
-		int separation = plans.isEmpty() ? 0 : plans.getFirst().placement().separation();
-		int widestSpan = 0;
-		String widest = "none";
-		for (Plan plan : plans) {
-			int span = Math.max(spanX(plan.site()), spanZ(plan.site()));
-			if (span > widestSpan) {
-				widestSpan = span;
-				widest = plan.id();
-			}
-		}
-		int needed = widestSpan * 2;
+		int totalStructures = 0;
 		List<String> collisions = new ArrayList<>();
-		int closest = Integer.MAX_VALUE;
-		for (int i = 0; i < chunks.size(); i++) {
-			for (int j = i + 1; j < chunks.size(); j++) {
-				ChunkPos a = chunks.get(i);
-				ChunkPos b = chunks.get(j);
-				int dx = Math.abs(a.x() - b.x());
-				int dz = Math.abs(a.z() - b.z());
-				closest = Math.min(closest, Math.max(dx, dz));
-				if (dx < needed && dz < needed && collisions.size() < 8) {
-					collisions.add(a.x() + "," + a.z() + " x " + b.x() + "," + b.z() + " dx=" + dx + " dz=" + dz);
+		for (String setPath : RUIN_SETS) {
+			List<Plan> setPlans = plans(level, setPath);
+			totalStructures += setPlans.size();
+			List<ChunkPos> chunks = setPlans.isEmpty() ? List.of() : potential(setPlans.getFirst().placement());
+			int separation = setPlans.isEmpty() ? 0 : setPlans.getFirst().placement().separation();
+			int widestSpan = 0;
+			String widest = "none";
+			for (Plan plan : setPlans) {
+				int span = Math.max(spanX(plan.site()), spanZ(plan.site()));
+				if (span > widestSpan) {
+					widestSpan = span;
+					widest = plan.id();
 				}
 			}
+			int needed = widestSpan * 2;
+			int closest = Integer.MAX_VALUE;
+			for (int i = 0; i < chunks.size(); i++) {
+				for (int j = i + 1; j < chunks.size(); j++) {
+					ChunkPos a = chunks.get(i);
+					ChunkPos b = chunks.get(j);
+					int dx = Math.abs(a.x() - b.x());
+					int dz = Math.abs(a.z() - b.z());
+					closest = Math.min(closest, Math.max(dx, dz));
+					if (dx < needed && dz < needed && collisions.size() < 8) {
+						collisions.add(setPath + ":" + a.x() + "," + a.z() + " x " + b.x() + "," + b.z() + " dx=" + dx + " dz=" + dz);
+					}
+				}
+			}
+			WorldTestSupport.result("siteOverlap", "set=" + setPath + " structures=" + setPlans.size() + " sites=" + chunks.size() + " separation=" + separation
+				+ " widestFootprint=" + widestSpan + " at " + widest + " widestPair=" + needed + " seed=" + SEED
+				+ " chunks=" + MIN_CHUNK + ".." + MAX_CHUNK + " collisions=" + collisions.size()
+				+ " closestChunkGap=" + (closest == Integer.MAX_VALUE ? "n/a" : closest) + (collisions.isEmpty() ? "" : " first=" + collisions));
+			helper.assertTrue(!setPlans.isEmpty(), "no ruin structures are in set " + setPath);
+			helper.assertTrue(!chunks.isEmpty(), "the region holds no potential ruin chunk for " + setPath);
+			helper.assertTrue(separation >= needed, setPath + " separation of " + separation + " is below the " + needed + " chunks two footprints need");
 		}
-		WorldTestSupport.result("siteOverlap", "structures=" + plans.size() + " sites=" + chunks.size() + " separation=" + separation
-			+ " widestFootprint=" + widestSpan + " at " + widest + " widestPair=" + needed + " seed=" + SEED
-			+ " chunks=" + MIN_CHUNK + ".." + MAX_CHUNK + " collisions=" + collisions.size()
-			+ " closestChunkGap=" + (closest == Integer.MAX_VALUE ? "n/a" : closest) + (collisions.isEmpty() ? "" : " first=" + collisions));
-		helper.assertTrue(plans.size() >= SITE_COUNT, "only " + plans.size() + " ruin structures are in the set");
-		helper.assertTrue(chunks.size() > 0, "the region holds no potential ruin chunk, so the measurement proves nothing");
-		helper.assertTrue(separation >= needed, "a separation of " + separation + " is below the " + needed + " chunks two footprints need");
+		helper.assertTrue(totalStructures >= SITE_COUNT, "only " + totalStructures + " ruin structures are in the sets");
 		helper.assertTrue(collisions.isEmpty(), collisions.size() + " ruin footprints collide: " + collisions);
 		helper.succeed();
 	}
 
 	/**
-	 * Item 2, the property the guard above rests on. Every ruin structure sits in the one set, the widest pair of
-	 * footprints is 8 chunks, and the separation is at or above it, so two sites cannot both hold blocks.
+	 * Item 2, the property the guard above rests on. Every ruin structure sits in the surface or cave set, and each
+	 * set's separation is at or above the widest pair of footprints.
 	 */
 	@GameTest(maxTicks = 400)
 	public void everyRuinStructureSitsInOneSetWithASeparationWideEnoughForTwoFootprints(final GameTestHelper helper) {
@@ -191,21 +216,18 @@ public class RuinSitePlanGameTest {
 		List<Plan> plans = plans(level);
 		List<String> setIds = ruinSetIds(level);
 		List<String> spreads = new ArrayList<>();
-		Set<Integer> separations = new LinkedHashSet<>();
-		Set<Integer> spacings = new LinkedHashSet<>();
-		for (Plan plan : plans) {
-			separations.add(plan.placement().separation());
-			spacings.add(plan.placement().spacing());
+		for (String setPath : RUIN_SETS) {
+			List<Plan> setPlans = plans(level, setPath);
+			helper.assertTrue(!setPlans.isEmpty(), "set " + setPath + " has no ruin structures");
+			int separation = setPlans.getFirst().placement().separation();
+			int spacing = setPlans.getFirst().placement().spacing();
+			spreads.add(setPath + "=" + spacing + "/" + separation);
+			helper.assertTrue(separation >= WIDEST_PAIR_SPAN, setPath + " separation of " + separation + " is below the " + WIDEST_PAIR_SPAN + " chunk footprint pair");
+			helper.assertTrue(spacing > separation, setPath + " spacing " + spacing + " is not above the separation " + separation);
 		}
-		int separation = separations.isEmpty() ? 0 : separations.iterator().next();
-		int spacing = spacings.isEmpty() ? 0 : spacings.iterator().next();
-		WorldTestSupport.result("siteGrid", "ruinSets=" + setIds + " structures=" + plans.size() + " spacing=" + spacing
-			+ " separation=" + separation + " widestPair=" + WIDEST_PAIR_SPAN + " spreads=" + spreads);
-		helper.assertTrue(setIds.size() == 1, "the ruins are split over " + setIds.size() + " structure sets: " + setIds);
-		helper.assertTrue(plans.size() >= SITE_COUNT, "only " + plans.size() + " ruin structures are in the set");
-		helper.assertTrue(spacings.size() == 1 && separations.size() == 1, "the structures do not share one grid");
-		helper.assertTrue(separation >= WIDEST_PAIR_SPAN, "a separation of " + separation + " is below the " + WIDEST_PAIR_SPAN + " chunk footprint pair");
-		helper.assertTrue(spacing > separation, "the spacing " + spacing + " is not above the separation " + separation);
+		WorldTestSupport.result("siteGrid", "ruinSets=" + setIds + " structures=" + plans.size() + " widestPair=" + WIDEST_PAIR_SPAN + " spreads=" + spreads);
+		helper.assertTrue(setIds.size() == RUIN_SETS.size() && setIds.containsAll(RUIN_SETS), "expected structure sets " + RUIN_SETS + ", got " + setIds);
+		helper.assertTrue(plans.size() >= SITE_COUNT, "only " + plans.size() + " ruin structures are in the sets");
 		helper.succeed();
 	}
 
@@ -217,7 +239,7 @@ public class RuinSitePlanGameTest {
 	@GameTest(maxTicks = 400)
 	public void theCraterRateFellAgainstTheGridItShippedBefore(final GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
-		List<Plan> plans = plans(level);
+		List<Plan> plans = plans(level, SITES);
 		Plan crater = null;
 		int totalWeight = 0;
 		for (Plan plan : plans) {
@@ -242,30 +264,33 @@ public class RuinSitePlanGameTest {
 	}
 
 	/**
-	 * The merge itself. One set holds every ruin structure, each with a positive weight, and the set keeps the
-	 * village exclusion. A structure left out of the set would never place, and a lost exclusion would drop a rule
-	 * every ruin set shipped with.
+	 * The surface/cave split. Both sets together hold every ruin structure, each with a positive weight, and both
+	 * keep the village exclusion.
 	 */
 	@GameTest(maxTicks = 400)
 	public void theOneSetHoldsEveryRuinStructureAndKeepsTheVillageExclusion(final GameTestHelper helper) {
 		ServerLevel level = helper.getLevel();
 		List<Plan> plans = plans(level);
-		StructureSet set = sites(level);
+		StructureSet surface = sites(level);
+		StructureSet cave = caveSites(level);
 		RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
-		JsonElement encoded = set == null ? null : StructurePlacement.CODEC.encodeStart(ops, set.placement()).getOrThrow();
+		JsonElement encodedSurface = surface == null ? null : StructurePlacement.CODEC.encodeStart(ops, surface.placement()).getOrThrow();
+		JsonElement encodedCave = cave == null ? null : StructurePlacement.CODEC.encodeStart(ops, cave.placement()).getOrThrow();
 		Set<String> ids = new LinkedHashSet<>();
 		int zeroWeight = 0;
 		for (Plan plan : plans) {
 			ids.add(plan.id());
 			zeroWeight += plan.weight() > 0 ? 0 : 1;
 		}
-		WorldTestSupport.result("sitesSet", "set=" + SITES + " structures=" + plans.size() + " ids=" + ids + " zeroWeight=" + zeroWeight
-			+ " placement=" + encoded);
-		helper.assertTrue(set != null, "no " + SITES + " structure set");
-		helper.assertTrue(plans.size() >= SITE_COUNT, "the set holds " + plans.size() + " ruin structures, not " + SITE_COUNT + ": " + ids);
-		helper.assertTrue(ids.size() == plans.size(), "a site appears twice in the set: " + ids);
+		WorldTestSupport.result("sitesSet", "sets=" + RUIN_SETS + " structures=" + plans.size() + " ids=" + ids + " zeroWeight=" + zeroWeight
+			+ " surfacePlacement=" + encodedSurface + " cavePlacement=" + encodedCave);
+		helper.assertTrue(surface != null, "no " + SITES + " structure set");
+		helper.assertTrue(cave != null, "no " + CAVE_SITES + " structure set");
+		helper.assertTrue(plans.size() >= SITE_COUNT, "the sets hold " + plans.size() + " ruin structures, not " + SITE_COUNT + ": " + ids);
+		helper.assertTrue(ids.size() == plans.size(), "a site appears twice across the sets: " + ids);
 		helper.assertTrue(zeroWeight == 0, zeroWeight + " structures carry no weight, so they never place");
-		helper.assertTrue(excludesVillages(encoded), "the merged set lost the village exclusion: " + encoded);
+		helper.assertTrue(excludesVillages(encodedSurface), "the surface set lost the village exclusion: " + encodedSurface);
+		helper.assertTrue(excludesVillages(encodedCave), "the cave set lost the village exclusion: " + encodedCave);
 		helper.succeed();
 	}
 

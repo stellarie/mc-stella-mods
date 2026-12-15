@@ -24,6 +24,7 @@ public final class StellaRuins implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		BossTelegraphPayload.register();
 		RuinsWorld.register();
 		RuinsRewards.register();
 		RuinsTab.add(RuinClueItem.ITEM);

@@ -25,7 +25,7 @@ public class GrottoSiteGameTest {
 	@GameTest
 	public void theSiteRegistersWithItsClaimRadiusAndClue(final GameTestHelper helper) {
 		RuinSite site = GrottoTestSupport.site();
-		helper.assertTrue(site.activationRadius() == 12 && site.clueWeight() == 3, "radius " + site.activationRadius() + " clue " + site.clueWeight());
+		helper.assertTrue(site.activationRadius() == 14 && site.clueWeight() == 3, "radius " + site.activationRadius() + " clue " + site.clueWeight());
 		helper.assertTrue(!site.claim().isOnce() && site.claim().days() == 3 && site.claim().resetTicks(site.id()) == 3L * Claim.DAY_TICKS, "the claim is not a three day reset");
 		helper.assertTrue(site.roster().size() == 3 && site.hasUnique() && site.vaultLoot().equals(GrottoMobs.VAULT_LOOT), "roster " + site.roster().size());
 		helper.assertTrue(site.newObjective() instanceof ChimeObjective, "the objective is not the chime objective");
@@ -43,7 +43,7 @@ public class GrottoSiteGameTest {
 		RegistryOps<JsonElement> ops = RegistryOps.create(JsonOps.INSTANCE, level.registryAccess());
 		JsonObject placement = StructurePlacement.CODEC.encodeStart(ops, set.placement()).getOrThrow().getAsJsonObject();
 		GrottoTestSupport.result("structureSet", placement.toString());
-		helper.assertTrue(placement.get("spacing").getAsInt() == 12 && placement.get("separation").getAsInt() == 9, "spread " + placement);
+		helper.assertTrue(placement.get("spacing").getAsInt() == 15 && placement.get("separation").getAsInt() == 10, "spread " + placement);
 		helper.assertTrue(placement.get("salt").getAsInt() == 702913845, "salt " + placement.get("salt"));
 		JsonObject zone = placement.getAsJsonObject("exclusion_zone");
 		helper.assertTrue(com.stella.ruins.world.RuinSitePlanGameTest.excludesVillages(placement), "exclusion " + placement);

@@ -4,17 +4,25 @@ import com.stella.ruins.StellaRuins;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /** The life of a core: waking, running the objective, paying out, and rearming. */
 final class RuinRuns {
+	private static final int STARFALL_BONUS_EMERALDS = 8;
+
 	private RuinRuns() {
 	}
 
@@ -41,12 +49,14 @@ final class RuinRuns {
 				tickObjective(level, site, data, entry, core.markers());
 			}
 			case COMPLETE -> {
+				SiteBossBar.remove(level, pos);
 				long delay = site.claim().resetTicks(site.id());
 				if (delay >= 0 && RuinClock.now(level) - entry.claimTime() >= delay) {
 					rearm(level, site, data, entry, core.markers());
 				}
 			}
 			case COOLDOWN -> {
+				SiteBossBar.remove(level, pos);
 				if (SiteRun.playersNear(level, pos, site.activationRadius()).isEmpty()) {
 					entry.setPhase(RuinPhase.DORMANT);
 					StellaRuins.LOGGER.debug("[RUINS] core {} {} cooled down to dormant", site.id(), pos.toShortString());
@@ -110,6 +120,7 @@ final class RuinRuns {
 		Objective objective = site.newObjective();
 		objective.start(run);
 		entry.setObjective(objective.save());
+		SiteBossBar.sync(run, objective);
 		StellaRuins.LOGGER.debug("[RUINS] core {} {} woke roster={}", site.id(), entry.pos().toShortString(), entry.roster().size());
 	}
 
@@ -121,10 +132,13 @@ final class RuinRuns {
 		entry.setObjective(objective.save());
 		if (progress == Progress.COMPLETE) {
 			complete(level, site, entry, run);
+		} else {
+			SiteBossBar.sync(run, objective);
 		}
 	}
 
 	private static void complete(final ServerLevel level, final RuinSite site, final RuinData.Entry entry, final SiteRun run) {
+		SiteBossBar.remove(level, entry.pos());
 		entry.setPhase(RuinPhase.COMPLETE);
 		entry.setClaimTime(RuinClock.now(level));
 		int mobLevel = run.containerLevel();
@@ -143,10 +157,28 @@ final class RuinRuns {
 				opened++;
 			}
 		}
+		grantStarfallBlessing(level, site, entry.pos());
 		StellaRuins.LOGGER.debug("[RUINS] core {} {} complete level={} rolls={} vaultsOpened={}", site.id(), entry.pos().toShortString(), mobLevel, rolls, opened);
 	}
 
+	private static void grantStarfallBlessing(final ServerLevel level, final RuinSite site, final BlockPos pos) {
+		double cx = pos.getX() + 0.5;
+		double cy = pos.getY() + 1.5;
+		double cz = pos.getZ() + 0.5;
+		level.sendParticles(ParticleTypes.END_ROD, cx, cy, cz, 28, 1.2, 1.0, 1.2, 0.08);
+		level.sendParticles(ParticleTypes.FIREWORK, cx, cy, cz, 24, 1.0, 0.9, 1.0, 0.12);
+		level.playSound(null, pos, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F);
+		for (ServerPlayer player : SiteRun.playersNear(level, pos, site.activationRadius())) {
+			ItemStack emeralds = new ItemStack(Items.EMERALD, STARFALL_BONUS_EMERALDS);
+			if (!player.getInventory().add(emeralds)) {
+				player.spawnAtLocation(level, emeralds);
+			}
+			player.sendSystemMessage(Component.literal("[*] Ruin Conquered!").withStyle(ChatFormatting.GOLD), true);
+		}
+	}
+
 	private static void rearm(final ServerLevel level, final RuinSite site, final RuinData data, final RuinData.Entry entry, final Map<String, List<BlockPos>> markers) {
+		SiteBossBar.remove(level, entry.pos());
 		for (BlockPos vault : markers.getOrDefault(RuinMarkers.VAULT, List.of())) {
 			if (level.getBlockEntity(vault) instanceof RuinVaultBlockEntity chest) {
 				chest.setSealed(level, true);

@@ -81,7 +81,7 @@ public final class GroundsRewards {
 			.bonus(new SetBonus(4, List.of(AttributeBonus.multiplyBase(Attributes.ATTACK_SPEED, SPEED_BONUS))))
 			.build());
 		UniqueEffects.define(CROWD_EFFECT, new CrowdHook());
-		gladius = RuinUniques.register("gladius_of_the_crowd", Item::new, new Item.Properties().stacksTo(1).sword(ToolMaterial.IRON, 3.0F, -2.4F), CROWD_EFFECT);
+		gladius = RuinUniques.register("gladius_of_the_crowd", Item::new, new Item.Properties().stacksTo(1).sword(ToolMaterial.NETHERITE, 3.0F, -2.4F), CROWD_EFFECT);
 		ServerLivingEntityEvents.AFTER_DEATH.register(GroundsRewards::onKill);
 		ServerTickEvents.END_SERVER_TICK.register(server -> expire(server.getPlayerList().getPlayers()));
 	}

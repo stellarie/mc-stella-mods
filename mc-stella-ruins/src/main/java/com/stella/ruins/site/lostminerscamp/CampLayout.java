@@ -89,6 +89,11 @@ public final class CampLayout {
 		ctx.marker(CampMarkers.TENT, tent.x(), tent.y(), tent.z());
 		CampPlan.Spot fire = plan.fire();
 		ctx.marker(CampMarkers.FIRE, fire.x(), fire.y(), fire.z());
+		CampPlan.Spot bunkhouse = plan.bunkhouse();
+		ctx.marker(CampMarkers.BUNKHOUSE, bunkhouse.x(), bunkhouse.y(), bunkhouse.z());
+		for (CampPlan.Spot spot : plan.ambushes()) {
+			ctx.marker(CampMarkers.AMBUSH, spot.x(), spot.y(), spot.z());
+		}
 		for (CampPlan.Spot spot : plan.lanterns()) {
 			ctx.marker(CampMarkers.LANTERN, spot.x(), spot.y(), spot.z());
 		}

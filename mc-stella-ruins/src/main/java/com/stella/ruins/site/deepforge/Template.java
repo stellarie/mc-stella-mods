@@ -10,7 +10,8 @@ enum Template {
 	BELLOWS("bellows", 9, 0, 8, 5, LeverWall.SIDE_POSITIVE, 2, -1),
 	MINE("mine", 9, 0, 8, -5, LeverWall.SIDE_NEGATIVE, 8, -3),
 	LAVA("lava", 8, 0, 8, 5, LeverWall.SIDE_POSITIVE, 3, 0),
-	ARMORY("armory", 9, 0, 9, 4, LeverWall.BACK, 3, 3);
+	ARMORY("armory", 9, 0, 9, 4, LeverWall.BACK, 3, 3),
+	SMELTER("smelter", 8, 0, 8, -5, LeverWall.SIDE_NEGATIVE, 3, 2);
 
 	/** Which wall a lever hangs on. */
 	enum LeverWall {

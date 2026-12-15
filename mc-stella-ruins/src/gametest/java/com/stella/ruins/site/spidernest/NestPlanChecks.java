@@ -66,6 +66,9 @@ final class NestPlanChecks {
 				fail.add(where + "core or vault front is not standable and web-free");
 			}
 		}
+		if (plan.pitFloor() >= plan.heartFloor) {
+			fail.add(where + "the brood pit is not sunken: pitFloor " + plan.pitFloor() + " heartFloor " + plan.heartFloor);
+		}
 		for (int iz = -2; iz <= 2; iz++) {
 			for (int ix = -2; ix <= 2; ix++) {
 				int x = plan.pitX() + ix;

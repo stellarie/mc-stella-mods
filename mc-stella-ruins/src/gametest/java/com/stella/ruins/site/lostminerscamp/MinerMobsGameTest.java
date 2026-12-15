@@ -162,7 +162,7 @@ public class MinerMobsGameTest {
 					coal += stack.getCount();
 				} else if (stack.is(Items.DIAMOND)) {
 					diamonds += stack.getCount();
-				} else if (!stack.is(CampItems.MINERS_JOURNAL_PAGE)) {
+				} else if (!stack.is(CampItems.MINERS_JOURNAL_PAGE) && !stack.isDamageableItem() && !stack.is(Items.ENCHANTED_BOOK)) {
 					helper.fail("the cache gave " + stack);
 				}
 			}

@@ -9,6 +9,7 @@ import com.stella.ruins.world.RuinSites;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -71,10 +72,13 @@ public final class ChimeStrikes {
 		}
 		objective.load(entry.objective());
 		ChimeObjective.Outcome outcome = objective.strike(level, markers, pillar, level.getRandom());
-		entry.setObjective(objective.save());
 		if (outcome == ChimeObjective.Outcome.WRONG) {
-			summonSentinels(level, entry, markers.getOrDefault(GrottoMarkers.SENTINEL, List.of()));
+			summonSentinels(level, entry, markers.getOrDefault(GrottoMarkers.SENTINEL, List.of()), SENTINELS_PER_MISTAKE);
+		} else if (outcome == ChimeObjective.Outcome.INTERLUDE) {
+			List<UUID> spawned = summonSentinels(level, entry, markers.getOrDefault(GrottoMarkers.SENTINEL, List.of()), ChimeObjective.INTERLUDE_SENTINELS);
+			objective.recordInterludeSentinels(spawned);
 		}
+		entry.setObjective(objective.save());
 		return outcome;
 	}
 
@@ -105,14 +109,17 @@ public final class ChimeStrikes {
 		return best;
 	}
 
-	private static void summonSentinels(final ServerLevel level, final RuinData.Entry entry, final List<BlockPos> spots) {
+	private static List<UUID> summonSentinels(final ServerLevel level, final RuinData.Entry entry, final List<BlockPos> spots, final int count) {
 		List<BlockPos> pool = new ArrayList<>(spots);
-		for (int i = 0; i < SENTINELS_PER_MISTAKE && !pool.isEmpty(); i++) {
+		List<UUID> spawned = new ArrayList<>();
+		for (int i = 0; i < count && !pool.isEmpty(); i++) {
 			BlockPos spot = pool.remove(level.getRandom().nextInt(pool.size()));
 			Mob mob = GrottoMobs.SHARD_SENTINEL.spawn(level, new Vec3(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5));
 			if (mob != null) {
 				entry.addMob(mob.getUUID());
+				spawned.add(mob.getUUID());
 			}
 		}
+		return spawned;
 	}
 }

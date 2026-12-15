@@ -73,6 +73,9 @@ public final class TierObjective implements Objective {
 	public static final long GRATE_FIRST_TICKS = 200L;
 	public static final long GRATE_PERIOD_TICKS = 400L;
 	public static final long GRATE_OPEN_TICKS = 60L;
+	public static final long GATE_TELEGRAPH_DELAY_TICKS = 60L;
+	public static final long GATE_RELEASE_DURATION_TICKS = 40L;
+	public static final int GATE_RELEASE_HOUNDS = 2;
 	public static final int PORTCULLIS_HEIGHT = 3;
 
 	/** What a try on the gong or a lectern did. */
@@ -125,6 +128,9 @@ public final class TierObjective implements Objective {
 	private long nextWaveAt = -1L;
 	private long grateNext = -1L;
 	private long grateUntil = -1L;
+	private long gateTelegraphAt = -1L;
+	private long gateReleaseAt = -1L;
+	private boolean gateReleased;
 	private List<Runner> runners = new ArrayList<>();
 
 	/** The number of waves of a tier. A tier is 1 to 3. */
@@ -154,6 +160,62 @@ public final class TierObjective implements Objective {
 		return this.grateUntil >= 0;
 	}
 
+	public boolean gateTelegraphing() {
+		return this.gateReleaseAt >= 0 && !this.gateReleased;
+	}
+
+	public boolean gateReleased() {
+		return this.gateReleased;
+	}
+
+	@Override
+	public Hud hud(final SiteRun run) {
+		return hud(Arena.of(run));
+	}
+
+	/** Live bossbar snapshot for an arena state. */
+	Hud hud(final Arena arena) {
+		if (!running()) {
+			return new Hud(
+				Component.translatableWithFallback("objective.mod-stella-ruins.proving_grounds.title", "Proving Grounds"),
+				Component.empty(),
+				0.0F,
+				false
+			);
+		}
+		int totalWaves = waveCount(this.tier);
+		int currentWave = Math.min(this.wave + 1, totalWaves);
+		int alive = arena.alive();
+		int waveTotal = Math.max(1, ProvingGroundsSite.waves(this.tier).waves().get(Math.min(this.wave, totalWaves - 1)).size());
+		float waveProgress = this.nextWaveAt >= 0 ? 1.0F : Math.clamp(1.0F - (float) alive / waveTotal, 0.0F, 1.0F);
+		float progress = Math.clamp((this.wave + waveProgress) / totalWaves, 0.0F, 1.0F);
+		Component title = Component.translatableWithFallback(
+			"objective.mod-stella-ruins.proving_grounds.tier_wave",
+			"Proving Grounds — Tier " + this.tier + " Wave " + currentWave + "/" + totalWaves,
+			this.tier, currentWave, totalWaves
+		);
+		Component hint;
+		if (gateTelegraphing()) {
+			hint = Component.translatableWithFallback(
+				"objective.mod-stella-ruins.proving_grounds.gate_telegraph",
+				"Holding gate rattling — " + alive + " remaining",
+				alive
+			);
+		} else if (this.nextWaveAt >= 0) {
+			hint = Component.translatableWithFallback(
+				"objective.mod-stella-ruins.proving_grounds.next_wave",
+				"Next wave incoming"
+			);
+		} else {
+			hint = Component.translatableWithFallback(
+				"objective.mod-stella-ruins.proving_grounds.remaining",
+				alive + " opponents remaining",
+				alive
+			);
+		}
+		return new Hud(title, hint, progress, true);
+	}
+
 	@Override
 	public void start(final SiteRun run) {
 		this.armedUntil = -1L;
@@ -162,6 +224,9 @@ public final class TierObjective implements Objective {
 		this.nextWaveAt = -1L;
 		this.grateNext = -1L;
 		this.grateUntil = -1L;
+		this.gateTelegraphAt = -1L;
+		this.gateReleaseAt = -1L;
+		this.gateReleased = false;
 		this.runners = new ArrayList<>();
 	}
 
@@ -184,6 +249,7 @@ public final class TierObjective implements Objective {
 			return;
 		}
 		hazards(arena, now);
+		gateEvent(arena, now);
 		if (arena.alive() > 0) {
 			return;
 		}
@@ -230,6 +296,9 @@ public final class TierObjective implements Objective {
 		this.armedUntil = -1L;
 		this.grateNext = picked >= GRATE_TIER ? now + GRATE_FIRST_TICKS : -1L;
 		this.grateUntil = -1L;
+		this.gateTelegraphAt = picked >= GRATE_TIER ? now + GATE_TELEGRAPH_DELAY_TICKS : -1L;
+		this.gateReleaseAt = -1L;
+		this.gateReleased = false;
 		this.runners = new ArrayList<>();
 		AABB bounds = bounds(arena);
 		for (ServerPlayer near : level.players()) {
@@ -335,7 +404,9 @@ public final class TierObjective implements Objective {
 	private void complete(final Arena arena, final long now) {
 		ServerLevel level = arena.level();
 		int finished = this.tier;
+		boolean firstTierThree = finished == TIERS && !ProvingData.get(level).hasClaimed(arena.core(), TIERS);
 		portcullis(arena, false);
+		holdingGate(arena, false);
 		braziers(arena, false);
 		grates(arena, false);
 		ResourceKey<LootTable> table = ProvingGroundsSite.vaultTable(finished);
@@ -346,7 +417,7 @@ public final class TierObjective implements Objective {
 				chest.setSealed(level, false);
 				chest.fill(level, table, rolls);
 				if (opened == 0 && finished == TIERS) {
-					RuinTrophies.award(level, ProvingGroundsSite.site(), chest);
+					RuinTrophies.award(level, ProvingGroundsSite.site(), chest, firstTierThree);
 				}
 				opened++;
 			}
@@ -380,6 +451,7 @@ public final class TierObjective implements Objective {
 			stray.discard();
 		}
 		portcullis(arena, false);
+		holdingGate(arena, false);
 		braziers(arena, false);
 		grates(arena, false);
 		StellaRuins.LOGGER.debug("[RUINS] proving grounds {} tier {} failed: {}", arena.core().toShortString(), this.tier, reason);
@@ -399,7 +471,57 @@ public final class TierObjective implements Objective {
 		this.armedUntil = -1L;
 		this.grateNext = -1L;
 		this.grateUntil = -1L;
+		this.gateTelegraphAt = -1L;
+		this.gateReleaseAt = -1L;
+		this.gateReleased = false;
 		this.runners = new ArrayList<>();
+	}
+
+	private void gateEvent(final Arena arena, final long now) {
+		if (this.tier < GRATE_TIER || this.gateReleased || arena.alive() <= 0) {
+			return;
+		}
+		ServerLevel level = arena.level();
+		if (this.gateReleaseAt < 0 && this.gateTelegraphAt >= 0 && now >= this.gateTelegraphAt) {
+			this.gateReleaseAt = now + GATE_RELEASE_DURATION_TICKS;
+			for (BlockPos spot : arena.markers(ArenaPlan.HOLDING_GATE)) {
+				level.sendParticles(ParticleTypes.SMOKE, spot.getX() + 0.5, spot.getY() + 1.0, spot.getZ() + 0.5, 10, 0.3, 0.6, 0.3, 0.02);
+				level.playSound(null, spot, SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 1.2F, 0.6F);
+			}
+			for (Runner runner : this.runners) {
+				ServerPlayer player = level.getServer().getPlayerList().getPlayer(runner.id());
+				if (player != null) {
+					player.sendOverlayMessage(Component.translatableWithFallback("message.mod-stella-ruins.proving_grounds.gate_telegraph", "A holding gate rattles open..."));
+				}
+			}
+			return;
+		}
+		if (this.gateReleaseAt >= 0 && now >= this.gateReleaseAt) {
+			this.gateReleased = true;
+			this.gateReleaseAt = -1L;
+			this.gateTelegraphAt = -1L;
+			holdingGate(arena, true);
+			List<BlockPos> spots = arena.markers(ArenaPlan.SPAWN_PREFIX + GroundsMobs.HOUND);
+			for (int i = 0; i < GATE_RELEASE_HOUNDS; i++) {
+				Vec3 at = spots.isEmpty() ? around(arena, i) : atSpot(spots.get(i % spots.size()));
+				Mob mob = GroundsMobs.hound().spawn(level, at);
+				if (mob != null) {
+					arena.entry().addMob(mob.getUUID());
+				}
+			}
+		}
+	}
+
+	private static void holdingGate(final Arena arena, final boolean open) {
+		BlockState state = open ? Blocks.AIR.defaultBlockState() : Blocks.IRON_BARS.defaultBlockState();
+		for (BlockPos base : arena.markers(ArenaPlan.HOLDING_GATE)) {
+			for (int i = 0; i < PORTCULLIS_HEIGHT; i++) {
+				arena.level().setBlock(base.above(i), state, Block.UPDATE_ALL);
+			}
+			if (open) {
+				arena.level().sendParticles(ParticleTypes.LARGE_SMOKE, base.getX() + 0.5, base.getY() + 1.0, base.getZ() + 0.5, 12, 0.3, 0.6, 0.3, 0.03);
+			}
+		}
 	}
 
 	private void hazards(final Arena arena, final long now) {
@@ -457,6 +579,9 @@ public final class TierObjective implements Objective {
 		tag.putLong("next_wave_at", this.nextWaveAt);
 		tag.putLong("grate_next", this.grateNext);
 		tag.putLong("grate_until", this.grateUntil);
+		tag.putLong("gate_telegraph_at", this.gateTelegraphAt);
+		tag.putLong("gate_release_at", this.gateReleaseAt);
+		tag.putBoolean("gate_released", this.gateReleased);
 		tag.putInt("runners", this.runners.size());
 		for (int i = 0; i < this.runners.size(); i++) {
 			Runner runner = this.runners.get(i);
@@ -477,6 +602,9 @@ public final class TierObjective implements Objective {
 		this.nextWaveAt = tag.getLongOr("next_wave_at", -1L);
 		this.grateNext = tag.getLongOr("grate_next", -1L);
 		this.grateUntil = tag.getLongOr("grate_until", -1L);
+		this.gateTelegraphAt = tag.getLongOr("gate_telegraph_at", -1L);
+		this.gateReleaseAt = tag.getLongOr("gate_release_at", -1L);
+		this.gateReleased = tag.getBooleanOr("gate_released", false);
 		this.runners = new ArrayList<>();
 		int count = tag.getIntOr("runners", 0);
 		for (int i = 0; i < count; i++) {

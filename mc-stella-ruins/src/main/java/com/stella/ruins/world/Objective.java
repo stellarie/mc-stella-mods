@@ -1,6 +1,7 @@
 package com.stella.ruins.world;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -30,7 +31,37 @@ public interface Objective {
 		return 0;
 	}
 
+	/** Live bossbar snapshot for an active encounter. */
+	default Hud hud(final SiteRun run) {
+		String id = run.site().id();
+		int total = run.site().roster().size();
+		float progress = total > 0 ? Math.clamp(1.0F - (float) run.alive() / total, 0.0F, 1.0F) : 0.0F;
+		return new Hud(
+			Component.translatable("objective.mod-stella-ruins." + id + ".title"),
+			Component.translatable("objective.mod-stella-ruins." + id + ".hint"),
+			progress,
+			true
+		);
+	}
+
 	CompoundTag save();
 
 	void load(CompoundTag tag);
+
+	/** Snapshot of an objective's bossbar title, actionable hint, bounded progress and visibility. */
+	record Hud(Component title, Component hint, float progress, boolean visible) {
+		public Hud {
+			progress = Math.clamp(progress, 0.0F, 1.0F);
+		}
+
+		public Component barLabel() {
+			if (this.hint == null || this.hint.getString().isBlank()) {
+				return this.title;
+			}
+			return Component.empty()
+				.append(this.title)
+				.append(Component.literal(" — "))
+				.append(this.hint);
+		}
+	}
 }

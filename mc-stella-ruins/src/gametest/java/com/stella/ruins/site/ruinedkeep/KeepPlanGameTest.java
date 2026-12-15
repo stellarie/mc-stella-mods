@@ -79,6 +79,8 @@ public class KeepPlanGameTest {
 			String where = "seed " + seed;
 			helper.assertTrue(plan.towers.size() >= 2 && plan.towers.size() <= 4, where + ": " + plan.towers.size() + " towers");
 			helper.assertTrue(plan.height() >= 42 && plan.height() <= 48, where + ": height " + plan.height());
+			helper.assertTrue(plan.sideTowerTop >= 18 && plan.sideTowerTop <= 24, where + ": sideTowerTop " + plan.sideTowerTop);
+			helper.assertTrue(plan.moss >= 24, where + ": moss " + plan.moss);
 			int extra = plan.holes.size() + plan.breaches.size();
 			helper.assertTrue(extra >= 2 && extra <= 5, where + ": " + extra + " holes and breaches");
 			Cell arrival = KeepPlan.GATE_CELL;

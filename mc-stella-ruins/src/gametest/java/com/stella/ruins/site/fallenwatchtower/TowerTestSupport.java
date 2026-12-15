@@ -136,10 +136,17 @@ final class TowerTestSupport {
 
 		int killRoster(final ServerPlayer player) {
 			int killed = 0;
-			for (UUID id : new ArrayList<>(entry().roster())) {
-				if (this.level.getEntity(id) instanceof Mob mob) {
-					mob.hurtServer(this.level, this.level.damageSources().playerAttack(player), 10_000.0F);
-					killed++;
+			for (int pass = 0; pass < 4; pass++) {
+				List<UUID> ids = new ArrayList<>(entry().roster());
+				if (ids.isEmpty()) {
+					break;
+				}
+				freeze();
+				for (UUID id : ids) {
+					if (this.level.getEntity(id) instanceof Mob mob) {
+						mob.hurtServer(this.level, this.level.damageSources().playerAttack(player), 10_000.0F);
+						killed++;
+					}
 				}
 			}
 			return killed;

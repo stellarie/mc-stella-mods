@@ -16,6 +16,10 @@ public final class CampMarkers {
 	public static final String LANTERN = "lantern";
 	/** The first block of the mouth, at the cave air end. */
 	public static final String MOUTH = "mouth";
+	/** Where a branching rail tunnel ambush spawns. */
+	public static final String AMBUSH = "ambush";
+	/** The interior of the collapsed bunkhouse. */
+	public static final String BUNKHOUSE = "bunkhouse";
 
 	private CampMarkers() {
 	}
