@@ -125,7 +125,7 @@ public final class Tier2ArcaneSpells {
 		ServerLevel level = caster.level();
 		Vec3 from = caster.getEyePosition();
 		double range = 16.0 * modifiers.radiusMultiplier();
-		Vec3 dir = resolveDirection(caster, target, point, from);
+		Vec3 dir = target != null ? target.getEyePosition().subtract(from).normalize() : caster.getLookAngle().normalize();
 		Vec3 to = from.add(dir.scale(range));
 		double width = modifiers.awakened() ? 1.8 : 1.3;
 		float damage = matkDamage(caster, 12.0F, modifiers);
@@ -610,7 +610,7 @@ public final class Tier2ArcaneSpells {
 		ServerLevel level = caster.level();
 		Vec3 from = caster.getEyePosition();
 		double range = 18.0 * modifiers.radiusMultiplier();
-		Vec3 dir = resolveDirection(caster, target, point, from);
+		Vec3 dir = target != null ? target.getEyePosition().subtract(from).normalize() : caster.getLookAngle().normalize();
 		Vec3 to = from.add(dir.scale(range));
 		double width = modifiers.awakened() ? 1.8 : 1.3;
 		float damage = priestPower(caster, SpellNumbers.HOLY_LANCE.damage(), modifiers);

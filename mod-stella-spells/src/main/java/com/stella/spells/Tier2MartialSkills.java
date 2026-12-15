@@ -6,16 +6,25 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ProjectileWeaponItem;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -27,6 +36,8 @@ import org.jspecify.annotations.Nullable;
 public final class Tier2MartialSkills {
 	private static final String TIER_2_REQUIRED_MSG =
 		"Requires a Tier-2 class (Lv. 45 Promotion) to use this skill.";
+	private static final String DEADEYE_WEAPON_REQUIRED_MSG =
+		"Requires a bow or crossbow to use this skill.";
 
 	private static final int WARLORD_CRIMSON = 0xD93829;
 	private static final int WARLORD_GOLD = 0xE6B84C;
@@ -81,6 +92,86 @@ public final class Tier2MartialSkills {
 			return false;
 		}
 		return true;
+	}
+
+	private static boolean checkDeadeye(final ServerPlayer caster, final int arrowsRequired) {
+		if (!checkTier2(caster)) {
+			return false;
+		}
+		if (!ArcherSkills.bowReady(caster)) {
+			caster.sendSystemMessage(Component.literal(DEADEYE_WEAPON_REQUIRED_MSG), true);
+			return false;
+		}
+		if (arrowsRequired <= 0 || isAmmoFree(caster)) {
+			return true;
+		}
+		if (countArrows(caster) < arrowsRequired) {
+			String noun = arrowsRequired == 1 ? "arrow" : "arrows";
+			caster.sendSystemMessage(
+				Component.literal("Requires " + arrowsRequired + " " + noun + " to use this skill."), true
+			);
+			return false;
+		}
+		consumeArrows(caster, arrowsRequired);
+		return true;
+	}
+
+	private static boolean isAmmoFree(final ServerPlayer caster) {
+		if (caster.getAbilities().instabuild
+			|| ArcherSkills.imbuedCast()
+			|| caster.hasEffect(SpellStatus.SPECTRAL_QUIVER)) {
+			return true;
+		}
+		Holder<Enchantment> infinity = caster.level().registryAccess()
+			.lookupOrThrow(Registries.ENCHANTMENT)
+			.getOrThrow(Enchantments.INFINITY);
+		return hasInfinity(RpgBridge.skillWeapon(caster), infinity)
+			|| hasInfinity(caster.getMainHandItem(), infinity)
+			|| hasInfinity(caster.getOffhandItem(), infinity);
+	}
+
+	private static boolean hasInfinity(final ItemStack stack, final Holder<Enchantment> infinity) {
+		return stack.getItem() instanceof ProjectileWeaponItem
+			&& EnchantmentHelper.getItemEnchantmentLevel(infinity, stack) > 0;
+	}
+
+	private static boolean isArrow(final ItemStack stack) {
+		return !stack.isEmpty() && (stack.is(ItemTags.ARROWS) || stack.is(Items.ARROW)
+			|| stack.is(Items.SPECTRAL_ARROW) || stack.is(Items.TIPPED_ARROW));
+	}
+
+	private static int countArrows(final ServerPlayer caster) {
+		int total = 0;
+		ItemStack quiver = Quiver.held(caster);
+		if (!quiver.isEmpty()) {
+			for (ItemStack stack : Quiver.contents(quiver)) {
+				if (isArrow(stack)) {
+					total += stack.getCount();
+				}
+			}
+		}
+		for (int slot = 0; slot < caster.getInventory().getContainerSize(); slot++) {
+			ItemStack stack = caster.getInventory().getItem(slot);
+			if (isArrow(stack)) {
+				total += stack.getCount();
+			}
+		}
+		return total;
+	}
+
+	private static void consumeArrows(final ServerPlayer caster, final int count) {
+		int remaining = count;
+		while (remaining > 0 && !Quiver.takeArrow(caster).isEmpty()) {
+			remaining--;
+		}
+		for (int slot = 0; remaining > 0 && slot < caster.getInventory().getContainerSize(); slot++) {
+			ItemStack stack = caster.getInventory().getItem(slot);
+			if (isArrow(stack)) {
+				int take = Math.min(remaining, stack.getCount());
+				stack.shrink(take);
+				remaining -= take;
+			}
+		}
 	}
 
 	// =========================================================================
@@ -454,7 +545,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 3)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -478,7 +569,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -513,7 +604,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -549,7 +640,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -599,7 +690,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -626,7 +717,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 3)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -654,7 +745,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -681,7 +772,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -711,7 +802,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 3)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -737,7 +828,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 2)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -771,7 +862,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 2)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
@@ -797,7 +888,7 @@ public final class Tier2MartialSkills {
 		final ServerPlayer caster, final @Nullable Mob target, final @Nullable Vec3 point,
 		final SpellModifiers.CastModifiers modifiers
 	) {
-		if (!checkTier2(caster)) {
+		if (!checkDeadeye(caster, 1)) {
 			return false;
 		}
 		ServerLevel level = (ServerLevel) caster.level();
