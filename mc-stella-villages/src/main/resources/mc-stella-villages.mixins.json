@@ -12,7 +12,8 @@
 		"PatrolHostilesMixin",
 		"VillageWitchSplashMixin",
 		"TrainingDummyHurtMixin",
-		"ApprenticeChestplateMixin"
+		"ApprenticeChestplateMixin",
+		"GuardHoldTheLineMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

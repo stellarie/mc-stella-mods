@@ -131,6 +131,7 @@ public final class PatrolService {
 		FILL_ATTEMPTS.clear();
 		VillageCoverage.clear();
 		RaidAlert.clear();
+		WardenGuard.clear();
 	}
 
 	/** The village's bell: its meeting point, where the head keeps its watch. */
@@ -428,7 +429,7 @@ public final class PatrolService {
 			VillageWitchKit.apply(mob);
 		} else if (role == PatrolState.Role.PILLAGER) {
 			mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
-			mob.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+			mob.setItemSlot(EquipmentSlot.OFFHAND, PatrolVisuals.gildedShield(PatrolVisuals.isSeniorGuard(mob)));
 		} else if (role == PatrolState.Role.RANGED_GUARD) {
 			mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.CROSSBOW));
 		} else if (role == PatrolState.Role.TRAINER) {
@@ -689,6 +690,7 @@ public final class PatrolService {
 		final float damage,
 		final boolean blocked
 	) {
+		WardenGuard.onAfterDamage(victim, source, damage, blocked);
 		if (!(victim.level() instanceof ServerLevel level) || damage <= 0.0F) {
 			return;
 		}
@@ -732,6 +734,7 @@ public final class PatrolService {
 		PatrolState.markDead(mob);
 		VillageWorldData.get(level).markMemberDead(mob.getUUID());
 		ACTIVE_MEMBERS.remove(mob.getUUID(), mob);
+		WardenGuard.remove(mob.getUUID());
 		McStellaVillages.LOGGER.info(
 			"[BEHAVIOR] mod={} event=patrol_member_died entity={} village={}",
 			McStellaVillages.MOD_ID, mob.getUUID(), PatrolState.villageId(mob)
@@ -746,6 +749,8 @@ public final class PatrolService {
 			keepTrainersPeaceful(level);
 		}
 		PatrolVisuals.sparkle(level, tick, ACTIVE_MEMBERS.values());
+		WardenGuard.tick(level, tick, ACTIVE_MEMBERS.values());
+		AstralArchivist.tick(level, tick, ACTIVE_MEMBERS.values());
 		retireStaleMembers(level);
 		VillageCoverage.tick(level, tick);
 		VillageWorldData data = VillageWorldData.get(level);
@@ -882,7 +887,8 @@ public final class PatrolService {
 					"[BEHAVIOR] mod={} event=patrol_shield_restored entity={} replaced={}",
 					McStellaVillages.MOD_ID, mob.getUUID(), mob.getOffhandItem().getItem()
 				);
-				mob.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+				mob.setItemSlot(EquipmentSlot.OFFHAND, PatrolVisuals.gildedShield(PatrolVisuals.isSeniorGuard(mob)));
+				mob.setDropChance(EquipmentSlot.OFFHAND, 0.0F);
 				// The mobs mod reads the off hand
 				// once, when the mob loads.
 				BehaviorInstaller.installShield(mob);
