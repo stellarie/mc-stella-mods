@@ -42,17 +42,17 @@ public final class RpgLevelUp {
 
 	private static void sendMilestoneHints(final ServerPlayer player, final int previousLevel, final int newLevel) {
 		if (previousLevel < 1 && newLevel >= 1) {
-			player.sendSystemMessage(Component.literal("✦ You gained stat points! Open your Stats screen to spend them.")
+			player.sendSystemMessage(Component.literal("[*] You gained stat points! Open your Stats screen to spend them.")
 				.withStyle(ChatFormatting.GOLD));
 		}
 		if (previousLevel < 10 && newLevel >= 10) {
-			player.sendSystemMessage(Component.literal("✦ Level 10 reached! Visit a Village Trainer to choose your Job (Mage, Fighter, Archer, or Priest) and open your Tome of Knowledge!")
+			player.sendSystemMessage(Component.literal("[*] Level 10 reached! Visit a Village Trainer to choose your Job (Mage, Fighter, Archer, or Priest) and open your Tome of Knowledge!")
 				.withStyle(ChatFormatting.GOLD));
 		}
 		if (newLevel >= 40) {
 			int latestTrialLevel = 40 + ((newLevel - 40) / 30) * 30;
 			if (latestTrialLevel > previousLevel) {
-				player.sendSystemMessage(Component.literal("✦ A new Job Trial is ready! Speak with any Village Trainer to advance.")
+				player.sendSystemMessage(Component.literal("[*] A new Job Trial is ready! Speak with any Village Trainer to advance.")
 					.withStyle(ChatFormatting.GOLD));
 			}
 		}
