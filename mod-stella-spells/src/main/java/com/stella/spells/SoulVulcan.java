@@ -1,7 +1,9 @@
 package com.stella.spells;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -9,7 +11,11 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
@@ -28,7 +34,11 @@ final class SoulVulcan {
 	static final double RANGE = 24.0;
 	static final double FALLBACK_DISTANCE = 14.0;
 	static final double CONE_COS = 0.5; // cos(60 deg) for 120-degree forward cone
-	static final float SOUL_FLAT_DAMAGE = 0.5F;
+	static final float SOUL_FLAT_DAMAGE = 0.8F;
+	static final float RESONANCE_PER_HIT = 0.06F;
+	static final int RESONANCE_MAX_STACKS = 25;
+	static final int FINISHER_DEBUFF_TICKS = 60;
+	static final int FINISHER_COLOR = 0xD8B4FF;
 	static final int BASE_IMPACT_TICKS = 10;
 	static final byte KIND_SOUL_ORB = 5;
 	static final int SOUL_COLOR = 0xFFFDF2;
@@ -42,6 +52,7 @@ final class SoulVulcan {
 		final double power;
 		final int totalSouls;
 		final CastHits.PendingCredit credit;
+		final Map<UUID, Integer> hitCounts = new HashMap<>();
 		int soulsFired;
 		int nextSoulTick;
 
@@ -65,10 +76,13 @@ final class SoulVulcan {
 		final double power;
 		final int impactTick;
 		final CastHits.PendingCredit credit;
+		final Map<UUID, Integer> hitCounts;
+		final boolean waveFinisher;
 
 		ScheduledImpact(
 			final ServerLevel level, final UUID casterId, final LivingEntity target,
-			final double power, final int impactTick, final CastHits.PendingCredit credit
+			final double power, final int impactTick, final CastHits.PendingCredit credit,
+			final Map<UUID, Integer> hitCounts, final boolean waveFinisher
 		) {
 			this.level = level;
 			this.casterId = casterId;
@@ -76,6 +90,8 @@ final class SoulVulcan {
 			this.power = power;
 			this.impactTick = impactTick;
 			this.credit = credit;
+			this.hitCounts = hitCounts;
+			this.waveFinisher = waveFinisher;
 		}
 	}
 
@@ -158,9 +174,11 @@ final class SoulVulcan {
 		SpellEffectPayload.sendToNearby(
 			level, KIND_SOUL_ORB, "soul_vulcan", origin, impactPoint, 1.0F, SOUL_COLOR, flightTicks, seed
 		);
+		boolean waveFinisher = (idx + 1) % SOULS_PER_WAVE == 0;
 		if (chosen != null) {
 			IMPACTS.add(new ScheduledImpact(
-				level, barrage.casterId, chosen, barrage.power, now + flightTicks, barrage.credit
+				level, barrage.casterId, chosen, barrage.power, now + flightTicks, barrage.credit,
+				barrage.hitCounts, waveFinisher
 			));
 		}
 	}
@@ -203,10 +221,26 @@ final class SoulVulcan {
 			if (caster == null || !caster.isAlive() || victim == null || !victim.isAlive() || victim.isRemoved()) {
 				continue;
 			}
-			float damage = RpgBridge.damage(caster, SOUL_FLAT_DAMAGE, impact.power);
+			int priorHits = impact.hitCounts.getOrDefault(victim.getUUID(), 0);
+			impact.hitCounts.put(victim.getUUID(), priorHits + 1);
+			float resonance = 1.0F + Math.min(RESONANCE_MAX_STACKS, priorHits) * RESONANCE_PER_HIT;
+			float damage = RpgBridge.damage(caster, SOUL_FLAT_DAMAGE, impact.power) * resonance;
 			victim.damageCooldownTime = 0;
 			if (victim.hurtServer(impact.level, SpellCasting.spellSource(caster), damage) && impact.credit != null) {
 				impact.credit.fire(server);
+			}
+			if (impact.waveFinisher && victim.isAlive()) {
+				victim.addEffect(new MobEffectInstance(MobEffects.GLOWING, FINISHER_DEBUFF_TICKS, 0));
+				victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, FINISHER_DEBUFF_TICKS, 0));
+				Vec3 pos = victim.position();
+				SpellEffectPayload.sendToNearby(
+					impact.level, SpellEffectPayload.KIND_SHOCKWAVE, "soul_vulcan",
+					pos, pos, 2.2F, FINISHER_COLOR, 12, victim.getId() ^ now
+				);
+				impact.level.playSound(
+					null, victim.getX(), victim.getY(), victim.getZ(),
+					SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.75F, 1.35F
+				);
 			}
 		}
 	}
