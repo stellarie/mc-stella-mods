@@ -27,6 +27,10 @@ public record BossTelegraphPayload(
 ) implements CustomPacketPayload {
 	public static final byte SHAPE_CIRCLE = 0;
 	public static final byte SHAPE_CORRIDOR = 1;
+	public static final byte SHAPE_PILLAR = 2;
+	public static final byte SHAPE_SHOCKWAVE = 3;
+	public static final byte SHAPE_SLASH = 4;
+	public static final byte SHAPE_BURST = 5;
 	public static final int NO_SOURCE = -1;
 
 	private static final double RANGE_SQ = 64.0 * 64.0;

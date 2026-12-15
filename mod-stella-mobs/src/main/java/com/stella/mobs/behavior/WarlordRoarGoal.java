@@ -168,6 +168,18 @@ public class WarlordRoarGoal extends Goal {
 
 	private void roar(final ServerLevel level) {
 		this.emitReleaseFeedback(level);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			this.brute.position(),
+			0.0F,
+			(float) RADIUS,
+			0.0F,
+			0xC88A3B,
+			8,
+			12,
+			BossTelegraphPayload.NO_SOURCE
+		);
 		AABB box = this.brute.getBoundingBox().inflate(RADIUS);
 		this.brute.addEffect(new MobEffectInstance(MobEffects.STRENGTH, EFFECT_TICKS, STRENGTH_AMPLIFIER), this.brute);
 

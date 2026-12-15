@@ -325,6 +325,18 @@ public final class BossAbilities {
 			boolean nearLanding = dx * dx + dz * dz <= SLAM_RADIUS * SLAM_RADIUS
 				&& Math.abs(this.spider.getY() - landing.y) <= SLAM_VERTICAL_TOLERANCE;
 			if (nearLanding) {
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_SHOCKWAVE,
+					landing,
+					0.0F,
+					(float) SLAM_RADIUS,
+					0.0F,
+					0xF0EDE5,
+					6,
+					10,
+					BossTelegraphPayload.NO_SOURCE
+				);
 				this.resolveSlam(level, landing);
 				this.nextReadyTick = now + COOLDOWN_TICKS;
 			}
@@ -581,6 +593,30 @@ public final class BossAbilities {
 			);
 
 			this.resolveCleave(level, destination, direction);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_BURST,
+				destination,
+				0.0F,
+				1.8F,
+				0.0F,
+				0xD946EF,
+				4,
+				6,
+				BossTelegraphPayload.NO_SOURCE
+			);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_SLASH,
+				destination,
+				BossTelegraphPayload.yawFromDirection(direction),
+				(float) CLEAVE_RANGE,
+				110.0F,
+				0xD946EF,
+				5,
+				8,
+				BossTelegraphPayload.NO_SOURCE
+			);
 			this.nextReadyTick = now + COOLDOWN_TICKS;
 			this.cancelAttack();
 		}

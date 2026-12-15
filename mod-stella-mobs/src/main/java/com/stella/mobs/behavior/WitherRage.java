@@ -102,6 +102,31 @@ public final class WitherRage {
 				fired++;
 			}
 		}
+		float burstRadius = (float) Math.min(10.0, Math.max(4.0, config.get(WitherConfig.SPHERE_RANGE)));
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_BURST,
+			wither.position(),
+			0.0F,
+			2.6F,
+			0.0F,
+			TELEGRAPH_COLOR,
+			4,
+			8,
+			BossTelegraphPayload.NO_SOURCE
+		);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			wither.position(),
+			0.0F,
+			burstRadius,
+			0.0F,
+			TELEGRAPH_COLOR,
+			6,
+			10,
+			BossTelegraphPayload.NO_SOURCE
+		);
 		// The beat counts this tick, so the next burst comes `interval` ticks after this one.
 		WitherState.set(wither, state.withSphere(true, Math.max(0, config.getInt(WitherConfig.SPHERE_INTERVAL) - 1)));
 		StellaMobs.LOGGER.info("[BEHAVIOR] test=witherSphere BURST uuid={} fraction={} fired={} of={} live={}",

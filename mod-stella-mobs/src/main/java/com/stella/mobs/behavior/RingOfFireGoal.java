@@ -122,6 +122,30 @@ public class RingOfFireGoal extends Goal {
 	}
 
 	private void fireRing(final ServerLevel level) {
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			this.blaze.position(),
+			0.0F,
+			(float) BURN_RADIUS,
+			0.0F,
+			0xFF7B1A,
+			6,
+			10,
+			BossTelegraphPayload.NO_SOURCE
+		);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_PILLAR,
+			this.blaze.position(),
+			0.0F,
+			1.4F,
+			5.5F,
+			0xFF7B1A,
+			4,
+			8,
+			BossTelegraphPayload.NO_SOURCE
+		);
 
 		for (int i = 0; i < FIREBALLS; i++) {
 			double angle = 2.0 * Math.PI * i / FIREBALLS;
