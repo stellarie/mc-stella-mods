@@ -14,8 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
-import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -266,10 +264,6 @@ public final class AscensionTrial {
 		)
 	);
 
-	public static final AttachmentType<Boolean> WARDEN_RELICS_MIGRATED = AttachmentRegistry.createPersistent(
-		StellaRpg.id("warden_relics_migrated"), Codec.BOOL
-	);
-
 	private static final Map<UUID, TrialSession> ACTIVE_TRIALS = new ConcurrentHashMap<>();
 	private static final Map<UUID, BurstTracker> BURST_TRACKERS = new ConcurrentHashMap<>();
 	private static final List<ReturnPortal> ACTIVE_PORTALS = new CopyOnWriteArrayList<>();
@@ -362,15 +356,6 @@ public final class AscensionTrial {
 		});
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
 			ServerPlayer player = handler.getPlayer();
-			if (Jobs.of(player).isTier2() && !Boolean.TRUE.equals(player.getAttached(WARDEN_RELICS_MIGRATED))) {
-				player.setAttached(WARDEN_RELICS_MIGRATED, true);
-				markWardensDefeated(server);
-				giveOrDrop(player, new ItemStack(IRONHEART_AEGIS));
-				giveOrDrop(player, new ItemStack(STARLIGHT_ASTROLABE));
-				player.sendSystemMessage(Component.literal(
-					"[ASCENSION] Tier-2 migration: granted Ironheart Aegis & Starlight Astrolabe and unlocked Tower Warden floors!"
-				).withStyle(ChatFormatting.GOLD));
-			}
 			TrialSession session = ACTIVE_TRIALS.get(player.getUUID());
 			if (session != null && hasSurvivingWarden(session)) {
 				session.bossBar.addPlayer(player);
@@ -423,12 +408,6 @@ public final class AscensionTrial {
 	/** Spawns a standalone Vespera scaled for tower/world combat without binding to a trial session. */
 	public static Mob spawnStandaloneVespera(final ServerLevel level, final Vec3 pos) {
 		return spawnWarden(level, pos, false, null);
-	}
-
-	private static void giveOrDrop(final ServerPlayer player, final ItemStack stack) {
-		if (!player.getInventory().add(stack) && !stack.isEmpty()) {
-			player.level().addFreshEntity(new ItemEntity(player.level(), player.getX(), player.getY(), player.getZ(), stack));
-		}
 	}
 
 	/** Grants an Echo of Ascension (practice rematch item) to any player. */
