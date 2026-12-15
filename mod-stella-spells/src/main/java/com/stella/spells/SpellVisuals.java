@@ -147,7 +147,7 @@ public final class SpellVisuals {
 		visual("memorize", ParticleTypes.DRIPPING_DRIPSTONE_WATER, ParticleTypes.END_ROD, 0.0),
 		visual("soul_vulcan", ParticleTypes.DRIPPING_DRIPSTONE_LAVA, ParticleTypes.SOUL_FIRE_FLAME, 0.0),
 		visual("spell_writer", ParticleTypes.PALE_OAK_LEAVES, ParticleTypes.END_ROD, 0.0),
-		areaVisual("silent_zone", ParticleTypes.REVERSE_PORTAL, ParticleTypes.ENCHANT, SpellNumbers.SILENT_ZONE.radius(), 0x7A8BFF),
+		areaVisual("silent_zone", ParticleTypes.REVERSE_PORTAL, ParticleTypes.ENCHANT, 0.0, 0x7A8BFF),
 		visual("cleave", ParticleTypes.DAMAGE_INDICATOR, ParticleTypes.CRIT, 0.0),
 		areaVisual("leap_slam", ParticleTypes.EXPLOSION_EMITTER, ParticleTypes.POOF, FighterSkills.CHARGE_WIDTH + 2.5, 0xB33A3A),
 		areaVisual("whirlwind", ParticleTypes.CLOUD, ParticleTypes.CRIT, FighterSkills.CHARGE_WIDTH + 1.5, 0xB33A3A),

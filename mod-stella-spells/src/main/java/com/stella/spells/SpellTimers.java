@@ -229,6 +229,17 @@ public final class SpellTimers {
 			if (touched && zone.credit() != null) {
 				zone.credit().fire(server);
 			}
+			for (int i = 0; i < 4; i++) {
+				double angle = level.getRandom().nextDouble() * Math.PI * 2.0;
+				double dist = Math.sqrt(level.getRandom().nextDouble()) * zone.radius() * 0.85;
+				double px = zone.center().x + Math.cos(angle) * dist;
+				double pz = zone.center().z + Math.sin(angle) * dist;
+				double py = zone.center().y + 0.15 + level.getRandom().nextDouble() * 0.6;
+				level.sendParticles(
+					i < 2 ? ParticleTypes.CAMPFIRE_COSY_SMOKE : ParticleTypes.ASH,
+					px, py, pz, 1, 0.08, 0.04, 0.08, 0.015
+				);
+			}
 		}
 	}
 
