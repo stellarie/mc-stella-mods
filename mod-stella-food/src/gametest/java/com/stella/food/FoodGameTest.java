@@ -60,8 +60,8 @@ public final class FoodGameTest {
 		consumable.onConsume(helper.getLevel(), player, apple);
 		MobEffectInstance regeneration = player.getEffect(MobEffects.REGENERATION);
 		helper.assertTrue(
-			regeneration != null && regeneration.getAmplifier() == 0 && regeneration.getDuration() == 40,
-			"vanilla food did not grant Regeneration I for two seconds"
+			regeneration != null && regeneration.getAmplifier() == 0 && regeneration.getDuration() == FoodBehavior.REGEN_TICKS,
+			"vanilla food did not grant Regeneration I for five seconds"
 		);
 		helper.succeed();
 	}
@@ -91,8 +91,8 @@ public final class FoodGameTest {
 		MobEffectInstance regeneration = player.getEffect(MobEffects.REGENERATION);
 		MobEffectInstance nourished = player.getEffect(effect("nourished"));
 		helper.assertTrue(
-			regeneration != null && regeneration.getDuration() == 40,
-			"ordinary modded food did not grant two-second regeneration"
+			regeneration != null && regeneration.getDuration() == FoodBehavior.REGEN_TICKS,
+			"ordinary modded food did not grant five-second regeneration"
 		);
 		helper.assertTrue(
 			nourished != null && nourished.getDuration() == ORDINARY_TICKS,
@@ -403,6 +403,32 @@ public final class FoodGameTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	public void infusedBeneficialPotionUsesCappedDuration(final GameTestHelper helper) {
+		FoodTestLog.track(helper, "infusedBeneficialPotionUsesCappedDuration");
+		ServerPlayer player = player(helper);
+		AbstractContainerMenu menu = openStationMenu(helper, player,
+			item("hunter_stew").getDefaultInstance(), PotionContents.createItemStack(Items.POTION, Potions.STRENGTH));
+		ItemStack infused = takeStationResult(helper, player, menu);
+		consume(helper, player, infused);
+		MobEffectInstance dish = player.getEffect(effect("surefooted"));
+		MobEffectInstance strength = player.getEffect(MobEffects.STRENGTH);
+		MobEffectInstance regeneration = player.getEffect(MobEffects.REGENERATION);
+		helper.assertTrue(
+			dish != null && dish.getDuration() == FoodBehavior.INFUSED_TICKS,
+			"infusion did not keep the extended dish buff duration: " + dish
+		);
+		helper.assertTrue(
+			strength != null && strength.getDuration() == FoodBehavior.INFUSED_POTION_TICKS,
+			"infused combat potion did not use the capped potion duration: " + strength
+		);
+		helper.assertTrue(
+			regeneration != null && regeneration.getDuration() == FoodBehavior.REGEN_TICKS,
+			"infused dish did not grant five-second regeneration: " + regeneration
+		);
+		helper.succeed();
+	}
+
 	/** A stack of potions infuses one dish and keeps the rest: one potion used, one bottle back. */
 	@GameTest
 	public void infusionFromStackUsesOnePotion(final GameTestHelper helper) {
@@ -539,8 +565,8 @@ public final class FoodGameTest {
 		MobEffectInstance regeneration = player.getEffect(MobEffects.REGENERATION);
 		MobEffectInstance sugarRush = player.getEffect(effect("sugar_rush"));
 		helper.assertTrue(
-			regeneration != null && regeneration.getDuration() == 40,
-			source + " did not grant Regeneration I for two seconds"
+			regeneration != null && regeneration.getDuration() == FoodBehavior.REGEN_TICKS,
+			source + " did not grant Regeneration I for five seconds"
 		);
 		helper.assertTrue(
 			sugarRush != null && sugarRush.getDuration() == ORDINARY_TICKS,

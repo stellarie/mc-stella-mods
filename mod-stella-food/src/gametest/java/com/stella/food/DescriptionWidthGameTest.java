@@ -53,7 +53,7 @@ public final class DescriptionWidthGameTest {
 		FoodTestLog.track(helper, "theWrappedTooltipKeepsTheDurationsAndTheEffectText");
 		String apple = String.join(" ", DescriptionSupport.text(DescriptionSupport.lines(helper, new ItemStack(Items.APPLE))));
 		String stew = String.join(" ", DescriptionSupport.text(DescriptionSupport.lines(helper, new ItemStack(FoodItems.HUNTER_STEW))));
-		helper.assertTrue(apple.contains("Requires: none Desc: Regeneration I for 2 seconds."), "apple lost its regeneration line: " + apple);
+		helper.assertTrue(apple.contains("Requires: none Desc: Regeneration I for " + FoodBehavior.REGEN_TICKS / 20 + " seconds."), "apple lost its regeneration line: " + apple);
 		helper.assertTrue(apple.contains("Quick Step for " + FoodBehavior.ORDINARY_TICKS / 1200 + " minutes: Walk 8% faster."),
 			"apple lost its buff line: " + apple);
 		helper.assertTrue(stew.contains("Surefooted for " + FoodBehavior.DISH_TICKS / 1200 + " minutes: Take 25% less knockback."),
