@@ -47,9 +47,12 @@ public final class WeaponSlotClient {
 	private static final int MODE_Y = 168;
 	private static final int MODE_WIDTH = 88;
 	private static final int MODE_HEIGHT = 20;
+	private static final int QUICKBAR_BORDER = 0xDDF2C14E;
 	// Hotkeys with a key-down sent and no key-up yet.
 	private static final boolean[] HELD = new boolean[9];
 	private static KeyMapping readyKey;
+	private static KeyMapping toggleModeKey;
+	private static KeyMapping holdCastKey;
 
 	private WeaponSlotClient() {
 	}
@@ -58,7 +61,14 @@ public final class WeaponSlotClient {
 		readyKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 			"key.mod-stella-rpg.ready_weapon", InputConstants.KEY_R, CATEGORY
 		));
+		toggleModeKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+			"key.mod-stella-rpg.toggle_quickbar", InputConstants.KEY_GRAVE, CATEGORY
+		));
+		holdCastKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+			"key.mod-stella-rpg.hold_cast", InputConstants.KEY_LALT, CATEGORY
+		));
 		ClientTickEvents.END_CLIENT_TICK.register(WeaponSlotClient::pollReadyKey);
+		ClientTickEvents.END_CLIENT_TICK.register(WeaponSlotClient::pollToggleKey);
 		ClientTickEvents.END_CLIENT_TICK.register(WeaponSlotClient::pollReleases);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, StellaRpg.id("weapon_box"), (graphics, tracker) -> {
 			if (active()) {
@@ -96,9 +106,23 @@ public final class WeaponSlotClient {
 		return client.player != null && ClientPlayNetworking.canSend(WeaponHotkeyPayload.TYPE) && QuickbarMode.isOn(client.player);
 	}
 
+	/** True when the hold-to-cast modifier (default Left/Right Alt) is held down. */
+	public static boolean isHoldCastDown() {
+		if (holdCastKey == null) {
+			return false;
+		}
+		return holdCastKey.isDown() || (holdCastKey.isDefault() && InputConstants.isKeyDown(InputConstants.KEY_RALT));
+	}
+
 	/** Sends one key-down per press; a key repeat is swallowed. */
 	public static boolean sendHotkey(final int index) {
-		if (!active()) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.player == null || !ClientPlayNetworking.canSend(WeaponHotkeyPayload.TYPE)) {
+			return false;
+		}
+		boolean quickbar = QuickbarMode.isOn(client.player);
+		boolean holdCast = !quickbar && index >= 0 && index < HELD.length && isHoldCastDown();
+		if (!quickbar && !holdCast) {
 			return false;
 		}
 		if (index >= 0 && index < HELD.length) {
@@ -107,7 +131,7 @@ public final class WeaponSlotClient {
 			}
 			HELD[index] = true;
 		}
-		ClientPlayNetworking.send(new WeaponHotkeyPayload(index, true));
+		ClientPlayNetworking.send(new WeaponHotkeyPayload(index, true, holdCast));
 		return true;
 	}
 
@@ -156,6 +180,15 @@ public final class WeaponSlotClient {
 		}
 	}
 
+	private static void pollToggleKey(final Minecraft client) {
+		while (toggleModeKey.consumeClick()) {
+			if (client.player != null && client.gui.screen() == null && !client.player.isSpectator()
+				&& ClientPlayNetworking.canSend(QuickbarMode.ModePayload.PAYLOAD_TYPE)) {
+				ClientPlayNetworking.send(new QuickbarMode.ModePayload(!QuickbarMode.isOn(client.player)));
+			}
+		}
+	}
+
 	/** The weapon slot beside the hotbar, on the side the offhand box does not use; lit while the weapon is held. */
 	private static void drawWeaponBox(final GuiGraphicsExtractor graphics) {
 		Minecraft client = Minecraft.getInstance();
@@ -165,6 +198,15 @@ public final class WeaponSlotClient {
 		boolean right = client.player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
 		int center = graphics.guiWidth() / 2;
 		int height = graphics.guiHeight();
+		// Clear HUD border highlight around the hotbar while Quickslot mode is active.
+		int barLeft = center - HALF_HOTBAR - 1;
+		int barRight = center + HALF_HOTBAR + 1;
+		int barTop = height - 23;
+		int barBottom = height;
+		graphics.fill(barLeft, barTop, barRight, barTop + 1, QUICKBAR_BORDER);
+		graphics.fill(barLeft, barBottom - 1, barRight, barBottom, QUICKBAR_BORDER);
+		graphics.fill(barLeft, barTop, barLeft + 1, barBottom, QUICKBAR_BORDER);
+		graphics.fill(barRight - 1, barTop, barRight, barBottom, QUICKBAR_BORDER);
 		int boxX = right ? center + HALF_HOTBAR : center - HALF_HOTBAR - BOX_WIDTH;
 		graphics.blitSprite(RenderPipelines.GUI_TEXTURED, right ? BOX_RIGHT : BOX_LEFT, boxX, height - 23, BOX_WIDTH, 24);
 		int itemX = right ? boxX + 10 : boxX + 3;

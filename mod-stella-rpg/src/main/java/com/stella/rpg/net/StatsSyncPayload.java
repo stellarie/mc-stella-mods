@@ -65,7 +65,7 @@ public record StatsSyncPayload(
 		return new StatsSyncPayload(
 			base,
 			bonus,
-			StatPoints.unspent(player.experienceLevel, sheet),
+			StatPoints.unspent(player),
 			player.experienceLevel,
 			Math.round(DefenseBonuses.flat(player)),
 			(byte) result.ordinal(),

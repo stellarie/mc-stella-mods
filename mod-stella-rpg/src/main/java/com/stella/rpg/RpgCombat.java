@@ -1,8 +1,11 @@
 package com.stella.rpg;
 
 import com.stella.rpg.roll.Affix;
+import com.stella.rpg.job.AscensionTrial;
 import com.stella.rpg.job.DoubleStrike;
 import com.stella.rpg.job.JobItems;
+import com.stella.rpg.job.Jobs;
+import com.stella.rpg.job.Tier2Passives;
 import com.stella.rpg.roll.Affixes;
 import java.util.Map;
 import java.util.UUID;
@@ -143,21 +146,31 @@ public final class RpgCombat {
 		}
 		scaled += Affixes.total(attacker, Affix.DAMAGE_FLAT) / RpgScale.k();
 		scaled *= damageFactor(attacker);
+		if (attacker instanceof ServerPlayer sp) {
+			scaled *= Jobs.of(sp).atkMatkGrowthMultiplier();
+		}
 		if (isMelee(source)) {
 			scaled *= JobItems.meleeFactor(attacker, victim);
+			if (attacker instanceof ServerPlayer sp) {
+				scaled *= Tier2Passives.onWarlordMeleeHit(sp);
+			}
+		}
+		double deadeyeCritBonus = 0.0;
+		if (source.is(DamageTypeTags.IS_PROJECTILE) && attacker instanceof ServerPlayer sp) {
+			deadeyeCritBonus = Tier2Passives.onDeadeyeProjectileHit(sp);
 		}
 		if (attacker instanceof Mob mob) {
 			scaled *= levelGap(mob, victim);
 		}
 		double chance = RpgCurve.critChance(StatBonuses.effective(attacker, Stat.LUK));
 		if (roller.roll(attacker, attacker.getRandom(), chance)) {
-			scaled *= CritBonuses.critMultiplier(attacker);
+			scaled *= (CritBonuses.critMultiplier(attacker) + deadeyeCritBonus);
 			CRIT_VICTIM.set(victim);
 			if (attacker instanceof ServerPlayer) {
 				emitCritSpark(victim);
 			}
 		}
-		return (float) scaled;
+		return AscensionTrial.modifyIncomingDamage(victim, (float) scaled);
 	}
 
 	private static void emitCritSpark(final LivingEntity victim) {

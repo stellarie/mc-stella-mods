@@ -17,6 +17,17 @@ public abstract class RpgBagPickupMixin {
 	@Final
 	public Player player;
 
+	// Stackable items already present in the bag auto-stack into the bag first, leaving overflow for the inventory.
+	@Inject(method = "add(ILnet/minecraft/world/item/ItemStack;)Z", at = @At("HEAD"), cancellable = true)
+	private void stellaRpg$stackIntoBagFirst(final int slot, final ItemStack stack, final CallbackInfoReturnable<Boolean> callback) {
+		if (slot != -1 || stack.isEmpty() || !stack.isStackable()) {
+			return;
+		}
+		if (Bag.stackIntoExisting(this.player, stack) && stack.isEmpty()) {
+			callback.setReturnValue(true);
+		}
+	}
+
 	// Only the "any slot" add overflows into the bag.
 	@Inject(method = "add(ILnet/minecraft/world/item/ItemStack;)Z", at = @At("RETURN"), cancellable = true)
 	private void stellaRpg$overflowToBag(final int slot, final ItemStack stack, final CallbackInfoReturnable<Boolean> callback) {

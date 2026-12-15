@@ -16,7 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 
-/** The bag: saved, opened as a three-row chest menu, filled by pickups, moved by shift-click, and buried. */
+/** The bag: saved, opened as a six-row chest menu, auto-stacked, filled by pickups, moved by shift-click, and buried. */
 public final class BagGameTest {
 	@GameTest
 	public void persists(final GameTestHelper helper) {
@@ -103,6 +103,38 @@ public final class BagGameTest {
 		RpgTestSupport.result("tombstone", "tomb=" + (tomb == null ? null : tomb.contents()) + " kept0=" + kept.get(0) + " kept1=" + kept.get(1));
 		helper.assertTrue(tomb != null && tomb.contents().size() == 1 && tomb.contents().getFirst().is(Items.DIAMOND), "the bag stack is not buried");
 		helper.assertTrue(kept.get(0).isEmpty() && kept.get(1).is(Items.EMERALD) && kept.get(1).getCount() == 2, "the bag did not keep the rest");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void doubleCapacityAndLegacyLoad(final GameTestHelper helper) {
+		helper.assertTrue(Bag.ROWS == 6 && Bag.SIZE == 54, "expected 6x9 bag, got " + Bag.ROWS + "x9 (" + Bag.SIZE + ")");
+		var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+		List<ItemStack> legacy = new java.util.ArrayList<>(27);
+		for (int i = 0; i < 27; i++) {
+			legacy.add(i == 0 ? new ItemStack(Items.DIAMOND, 4) : (i == 26 ? new ItemStack(Items.EMERALD, 2) : ItemStack.EMPTY));
+		}
+		Tag encoded = ItemStack.OPTIONAL_CODEC.listOf().encodeStart(ops, legacy).getOrThrow();
+		Bag loaded = Bag.CODEC.parse(ops, encoded).getOrThrow();
+		boolean preserved = loaded.get(0).is(Items.DIAMOND) && loaded.get(0).getCount() == 4
+			&& loaded.get(26).is(Items.EMERALD) && loaded.get(26).getCount() == 2
+			&& loaded.get(27).isEmpty() && loaded.get(Bag.SIZE - 1).isEmpty();
+		RpgTestSupport.result("doubleCapacityAndLegacyLoad", "size=" + Bag.SIZE + " preserved=" + preserved);
+		helper.assertTrue(preserved, "legacy 27-slot bag did not load cleanly into 54-slot bag");
+		helper.succeed();
+	}
+
+	@GameTest
+	public void autoStackIntoBagFirst(final GameTestHelper helper) {
+		ServerPlayer player = RpgTestSupport.player(helper);
+		Bag.of(player).set(0, new ItemStack(Items.DIAMOND, 60));
+		ItemStack pickup = new ItemStack(Items.DIAMOND, 10);
+		boolean added = player.getInventory().add(pickup);
+		int inBag = Bag.of(player).get(0).getCount();
+		int inMain = player.getInventory().countItem(Items.DIAMOND);
+		RpgTestSupport.result("autoStackIntoBagFirst", "added=" + added + " inBag=" + inBag + " inMain=" + inMain + " left=" + pickup.getCount());
+		helper.assertTrue(added && pickup.isEmpty(), "pickup was not fully absorbed");
+		helper.assertTrue(inBag == 64 && inMain == 6, "expected 64 in bag and 6 overflow in main, got bag=" + inBag + " main=" + inMain);
 		helper.succeed();
 	}
 }

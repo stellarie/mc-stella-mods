@@ -24,12 +24,13 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Three extra rows of storage on the player. The vanilla inventory keeps its 36 item slots, because its equipment
+ * Six extra rows of storage on the player. The vanilla inventory keeps its 36 item slots, because its equipment
  * slots use the indices right after them, so the bag is a separate container. It persists and copies on death.
- * The Bag tab opens it as a vanilla three-row chest menu. A pickup that finds no room in the inventory goes here.
+ * The Bag tab opens it as a vanilla six-row chest menu. Matching stackable pickups stack here first; overflow
+ * from a full inventory also lands here.
  */
 public final class Bag {
-	public static final int ROWS = 3;
+	public static final int ROWS = 6;
 	public static final int SIZE = ROWS * 9;
 	/** The bag menu's title; the client finds the bag screen by this key. */
 	public static final String TITLE_KEY = "container.mod-stella-rpg.bag";
@@ -48,7 +49,7 @@ public final class Bag {
 		ServerPlayNetworking.registerGlobalReceiver(OpenBagPayload.TYPE, (payload, context) -> open(context.player()));
 	}
 
-	/** Opens the bag as a vanilla three-row chest menu over the player inventory. */
+	/** Opens the bag as a vanilla six-row chest menu over the player inventory. */
 	public static void open(final ServerPlayer player) {
 		player.openMenu(new SimpleMenuProvider(
 			(id, inventory, opener) -> menu(id, inventory, opener), Component.translatable(TITLE_KEY)
@@ -56,7 +57,7 @@ public final class Bag {
 	}
 
 	public static ChestMenu menu(final int id, final Inventory inventory, final Player owner) {
-		return new ChestMenu(MenuType.GENERIC_9x3, id, inventory, view(owner), ROWS);
+		return new ChestMenu(MenuType.GENERIC_9x6, id, inventory, view(owner), ROWS);
 	}
 
 	/** Asks the server to open the bag. */
@@ -99,9 +100,16 @@ public final class Bag {
 		this.stacks.set(index, stack);
 	}
 
-	/** Fills matching partial stacks first, then empty slots. The stack keeps what did not fit. */
-	public static void insert(final Player player, final ItemStack stack) {
+	/**
+	 * Stacks into matching partial stacks already in the bag without touching empty slots.
+	 * Returns true if at least one item moved into the bag.
+	 */
+	public static boolean stackIntoExisting(final Player player, final ItemStack stack) {
+		if (stack.isEmpty() || !stack.isStackable()) {
+			return false;
+		}
 		Bag bag = of(player);
+		int before = stack.getCount();
 		for (int i = 0; i < SIZE && !stack.isEmpty(); i++) {
 			ItemStack held = bag.get(i);
 			if (!held.isEmpty() && ItemStack.isSameItemSameComponents(held, stack) && held.getCount() < held.getMaxStackSize()) {
@@ -110,6 +118,13 @@ public final class Bag {
 				stack.shrink(moved);
 			}
 		}
+		return stack.getCount() < before;
+	}
+
+	/** Fills matching partial stacks first, then empty slots. The stack keeps what did not fit. */
+	public static void insert(final Player player, final ItemStack stack) {
+		stackIntoExisting(player, stack);
+		Bag bag = of(player);
 		for (int i = 0; i < SIZE && !stack.isEmpty(); i++) {
 			if (bag.get(i).isEmpty()) {
 				bag.set(i, stack.copyAndClear());

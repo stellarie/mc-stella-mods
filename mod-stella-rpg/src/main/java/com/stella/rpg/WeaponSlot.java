@@ -100,15 +100,24 @@ public final class WeaponSlot {
 	}
 
 	public static Result hotkey(final ServerPlayer player, final int index, final boolean down) {
+		return hotkey(player, index, down, false);
+	}
+
+	public static Result hotkey(final ServerPlayer player, final int index, final boolean down, final boolean holdCast) {
 		if (down) {
-			return press(player, index);
+			return press(player, index, holdCast);
 		}
 		release(player, index);
 		return Result.NO_EFFECT;
 	}
 
 	public static Result press(final ServerPlayer player, final int index) {
-		if (player.isSpectator() || !QuickbarMode.isOn(player)) {
+		return press(player, index, false);
+	}
+
+	public static Result press(final ServerPlayer player, final int index, final boolean holdCast) {
+		boolean quickbar = QuickbarMode.isOn(player);
+		if (player.isSpectator() || (!quickbar && !holdCast)) {
 			return Result.REFUSED;
 		}
 		Integer eating = EATING.get(player.getUUID());
@@ -117,6 +126,9 @@ public final class WeaponSlot {
 		}
 		endEating(player);
 		if (index == READY) {
+			if (!quickbar) {
+				return Result.REFUSED;
+			}
 			select(player, SLOT);
 			return Result.READIED;
 		}
@@ -128,7 +140,7 @@ public final class WeaponSlot {
 		if (stack.is(WeaponRolls.SPELLBOOKS)) {
 			return cast(player, index);
 		}
-		if (isEquipment(stack)) {
+		if (quickbar && isEquipment(stack)) {
 			// A two-slot swap never loses an item.
 			inventory.setItem(index, inventory.getItem(SLOT));
 			inventory.setItem(SLOT, stack);
@@ -177,21 +189,22 @@ public final class WeaponSlot {
 		if (player.isUsingItem()) {
 			return Result.REFUSED;
 		}
+		int previous = player.getInventory().getSelectedSlot();
 		select(player, index);
 		InteractionResult result = player.gameMode.useItem(player, player.level(), player.getInventory().getSelectedItem(), InteractionHand.MAIN_HAND);
 		if (!player.isUsingItem()) {
-			// Not hungry, or instant: weapon back now.
-			select(player, SLOT);
+			// Not hungry, or instant: restore previous slot now.
+			select(player, previous);
 			return result.consumesAction() ? Result.USED : Result.NO_EFFECT;
 		}
-		// Food and potions finish at once in quick bar mode.
+		// Food and potions finish at once in quick bar mode or hold-to-cast.
 		ItemStack used = player.getUseItem();
 		ItemStack left = used.finishUsingItem(player.level(), player);
 		if (left != used) {
 			player.setItemInHand(InteractionHand.MAIN_HAND, left);
 		}
 		player.stopUsingItem();
-		select(player, SLOT);
+		select(player, previous);
 		return Result.USED;
 	}
 

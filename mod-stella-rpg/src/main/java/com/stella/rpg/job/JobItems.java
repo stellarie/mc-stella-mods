@@ -114,12 +114,12 @@ public final class JobItems {
 
 	/** Gives the item of the job. It goes to the inventory, or to the ground at the player's feet when full. */
 	static boolean grant(final ServerPlayer player, final Job job) {
-		Item item = switch (job) {
+		Item item = switch (job.baseJob()) {
 			case ARCHER -> MECHANICAL_BOW;
 			case FIGHTER -> KNIGHT_SWORD;
 			case MAGE -> MAGE_STAFF;
 			case PRIEST -> PRIEST_GARBS;
-			case NONE -> null;
+			default -> null;
 		};
 		if (item == null) {
 			return false;
@@ -244,12 +244,13 @@ public final class JobItems {
 		return amount;
 	}
 
-	/** Applies the garbs cleanse and regeneration perks for an explicit caster-to-target heal. */
+	/** Applies the garbs cleanse and regeneration perks, plus Seraph Aegis Grace, for an explicit caster-to-target heal. */
 	public static void applyHealPerks(final LivingEntity caster, final LivingEntity target) {
 		if (!(caster instanceof ServerPlayer source) || target == null || !target.isAlive()
 			|| source.level() != target.level() || source.distanceToSqr(target) > HEALER_RANGE_SQR) {
 			return;
 		}
+		Tier2Passives.onSeraphHeal(source, target);
 		int refine = garbs(source);
 		if (refine < 0) {
 			return;
