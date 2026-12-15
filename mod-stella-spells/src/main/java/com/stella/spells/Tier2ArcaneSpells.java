@@ -123,14 +123,20 @@ public final class Tier2ArcaneSpells {
 			return false;
 		}
 		ServerLevel level = caster.level();
-		Vec3 from = caster.getEyePosition();
+		Vec3 eye = caster.getEyePosition();
 		double range = 16.0 * modifiers.radiusMultiplier();
-		Vec3 dir = target != null ? target.getEyePosition().subtract(from).normalize() : caster.getLookAngle().normalize();
-		Vec3 to = from.add(dir.scale(range));
-		double width = modifiers.awakened() ? 1.8 : 1.3;
+		Vec3 dir = target != null ? target.getEyePosition().subtract(eye).normalize() : caster.getLookAngle().normalize();
+		Vec3 from = eye.add(dir.scale(0.6)).add(0.0, -0.22, 0.0);
+		Vec3 to = eye.add(dir.scale(range));
+		double width = modifiers.awakened() ? 2.2 : 1.6;
 		float damage = matkDamage(caster, 12.0F, modifiers);
-		for (Mob foe : foesAlongSegment(level, from, to, width)) {
+		for (Mob foe : foesAlongSegment(level, eye, to, width)) {
 			MoreSpells.hurt(caster, foe, damage);
+		}
+		for (double d = 1.0; d <= range; d += 0.75) {
+			Vec3 p = from.add(dir.scale(d));
+			level.sendParticles(net.minecraft.core.particles.ParticleTypes.END_ROD, p.x, p.y, p.z, 1, 0.08, 0.08, 0.08, 0.01);
+			level.sendParticles(net.minecraft.core.particles.ParticleTypes.WITCH, p.x, p.y, p.z, 1, 0.12, 0.12, 0.12, 0.01);
 		}
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(
