@@ -462,6 +462,18 @@ public final class EmberTyrantCombat {
 	private static void resolveFireRing(final ServerLevel level, final Mob tyrant, final Vec3 center) {
 		emitRingParticles(level, center, (RING_INNER_RADIUS + RING_OUTER_RADIUS) * 0.5);
 		level.sendParticles(ParticleTypes.LAVA, center.x, center.y + 0.5, center.z, 16, RING_OUTER_RADIUS * 0.4, 0.25, RING_OUTER_RADIUS * 0.4, 0.06);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			center,
+			0.0F,
+			(float) RING_OUTER_RADIUS,
+			0.0F,
+			0xFF7B1A,
+			6,
+			10,
+			BossTelegraphPayload.NO_SOURCE
+		);
 		float damage = Math.max(MIN_ATTACK_DAMAGE, baseAttackDamage(tyrant) * RING_DAMAGE_SCALE);
 		AABB box = new AABB(
 			center.x - RING_OUTER_RADIUS, center.y - RING_HEIGHT, center.z - RING_OUTER_RADIUS,
@@ -482,6 +494,18 @@ public final class EmberTyrantCombat {
 		for (Vec3 pillar : pillars) {
 			level.sendParticles(ParticleTypes.FLAME, pillar.x, pillar.y + 1.0, pillar.z, 18, 0.4, 1.2, 0.4, 0.08);
 			level.sendParticles(ParticleTypes.LAVA, pillar.x, pillar.y + 0.6, pillar.z, 6, 0.3, 0.6, 0.3, 0.05);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_PILLAR,
+				pillar,
+				0.0F,
+				(float) PILLAR_RADIUS,
+				(float) (PILLAR_HEIGHT * 1.4),
+				0xFF7B1A,
+				4,
+				10,
+				BossTelegraphPayload.NO_SOURCE
+			);
 			for (LivingEntity victim : targetsInRadius(level, tyrant, pillar, PILLAR_RADIUS, PILLAR_HEIGHT)) {
 				if (alreadyHit.add(victim.getUUID())
 						&& victim.hurtServer(level, level.damageSources().mobAttack(tyrant), damage)) {
@@ -494,6 +518,18 @@ public final class EmberTyrantCombat {
 	private static void resolveSlam(final ServerLevel level, final Mob tyrant, final Vec3 center) {
 		level.sendParticles(ParticleTypes.EXPLOSION, center.x, center.y + 0.6, center.z, 6, 0.6, 0.2, 0.6, 0.05);
 		level.sendParticles(ParticleTypes.FLAME, center.x, center.y + 0.5, center.z, 20, SLAM_RADIUS * 0.4, 0.3, SLAM_RADIUS * 0.4, 0.08);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_BURST,
+			center,
+			0.0F,
+			(float) SLAM_RADIUS,
+			0.0F,
+			0xE0B040,
+			4,
+			8,
+			BossTelegraphPayload.NO_SOURCE
+		);
 		float damage = Math.max(MIN_ATTACK_DAMAGE, baseAttackDamage(tyrant) * SLAM_DAMAGE_SCALE);
 		for (LivingEntity victim : targetsInRadius(level, tyrant, center, SLAM_RADIUS, SLAM_HEIGHT)) {
 			if (victim.hurtServer(level, level.damageSources().mobAttack(tyrant), damage)) {

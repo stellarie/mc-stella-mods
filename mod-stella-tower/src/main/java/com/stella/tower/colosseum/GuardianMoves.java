@@ -146,6 +146,18 @@ final class GuardianMoves {
 				brain.face(target);
 				sound(level, this.spot, SoundEvents.ENDERMAN_TELEPORT, 1.6F, 0.8F);
 				level.sendParticles(ParticleTypes.PORTAL, this.spot.x, this.spot.y + 2.0, this.spot.z, 40, 1.0, 2.0, 1.0, 0.3);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_BURST,
+					this.spot,
+					0.0F,
+					1.8F,
+					0.0F,
+					0x9B4DFF,
+					4,
+					6,
+					BossTelegraphPayload.NO_SOURCE
+				);
 				return false;
 			}
 			if (t < BLINK_WINDUP + BLINK_STRIKE_DELAY) {
@@ -234,6 +246,18 @@ final class GuardianMoves {
 			}
 			if (t == CONE_WINDUP) {
 				sound(level, brain.rider().position(), SoundEvents.BLAZE_SHOOT, 2.0F, 0.6F);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_SLASH,
+					brain.mover().position(),
+					BossTelegraphPayload.yawFromDirection(this.forward),
+					(float) CONE_RANGE * 0.75F,
+					(float) (CONE_HALF_ANGLE * 2.0),
+					0xFF7B1A,
+					6,
+					CONE_ACTIVE,
+					BossTelegraphPayload.NO_SOURCE
+				);
 				burn(brain, level);
 			}
 			spray(brain, level);
@@ -336,9 +360,35 @@ final class GuardianMoves {
 
 		private void smash(final GuardianBrain brain, final ServerLevel level) {
 			sound(level, this.start, SoundEvents.DRAGON_FIREBALL_EXPLODE, 3.0F, 0.6F);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_SHOCKWAVE,
+				this.start,
+				0.0F,
+				(float) (SLAM_HALF_WIDTH * 2.5),
+				0.0F,
+				0xE0B040,
+				6,
+				8,
+				BossTelegraphPayload.NO_SOURCE
+			);
 			for (double along = 1.0; along <= SLAM_LENGTH; along += 2.0) {
 				Vec3 centre = this.start.add(this.forward.scale(along));
 				level.sendParticles(ParticleTypes.EXPLOSION, centre.x, centre.y + 0.5, centre.z, 1, 0.8, 0.2, 0.8, 0.0);
+				if (((int) along) % 4 == 1) {
+					BossTelegraphPayload.sendToNearby(
+						level,
+						BossTelegraphPayload.SHAPE_PILLAR,
+						centre,
+						0.0F,
+						1.25F,
+						5.0F,
+						0xE0B040,
+						4,
+						8,
+						BossTelegraphPayload.NO_SOURCE
+					);
+				}
 			}
 			Vec3 mid = this.start.add(this.forward.scale(SLAM_LENGTH / 2.0));
 			AABB box = new AABB(mid, mid).inflate(SLAM_LENGTH / 2.0 + 2.0, 4.0, SLAM_LENGTH / 2.0 + 2.0);
