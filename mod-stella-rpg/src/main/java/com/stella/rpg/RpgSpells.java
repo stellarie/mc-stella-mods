@@ -79,6 +79,9 @@ public final class RpgSpells {
 		if (entity instanceof ServerPlayer sp) {
 			result *= Jobs.of(sp).atkMatkGrowthMultiplier();
 		}
+		if (entity.getOffhandItem().is(com.stella.rpg.job.AscensionTrial.STARLIGHT_ASTROLABE)) {
+			result *= 1.12;
+		}
 		return result;
 	}
 

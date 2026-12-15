@@ -46,7 +46,8 @@ public final class RpgCommand {
 							Arrays.stream(Job.values()).filter(job -> job != Job.NONE).map(Job::key), builder))
 						.executes(RpgCommand::changeJob))))
 			.then(Commands.literal("ascension")
-				.then(Commands.literal("seal").executes(RpgCommand::claimAscensionSeal))));
+				.then(Commands.literal("seal").executes(RpgCommand::claimAscensionSeal))
+				.then(Commands.literal("echo").executes(RpgCommand::claimAscensionEcho))));
 	}
 
 	public static String statusLine(final ServerPlayer player, final Stat stat) {
@@ -196,6 +197,15 @@ public final class RpgCommand {
 			));
 			return 0;
 		}
+		return 1;
+	}
+
+	private static int claimAscensionEcho(final CommandContext<CommandSourceStack> command) {
+		ServerPlayer player = player(command);
+		if (player == null) {
+			return 0;
+		}
+		com.stella.rpg.job.AscensionTrial.claimEcho(player);
 		return 1;
 	}
 

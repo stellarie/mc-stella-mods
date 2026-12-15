@@ -2,12 +2,15 @@ package com.stella.rpg.client;
 
 import net.minecraft.client.Minecraft;
 import com.stella.rpg.DrawSpeed;
+import com.stella.rpg.StellaRpg;
+import com.stella.rpg.job.AscensionTrial;
 import com.stella.rpg.net.StatsSyncPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 
 @Environment(EnvType.CLIENT)
 public final class StellaRpgClient implements ClientModInitializer {
@@ -27,5 +30,9 @@ public final class StellaRpgClient implements ClientModInitializer {
 		SecondHotbarClient.register();
 		AutoPickupClient.register();
 		ArcaneWardRenderer.register();
+		EntityRendererRegistry.register(AscensionTrial.AURELIUS_WARDEN,
+			context -> new WardenRenderer(context, StellaRpg.id("textures/entity/aurelius_warden.png")));
+		EntityRendererRegistry.register(AscensionTrial.VESPERA_WARDEN,
+			context -> new WardenRenderer(context, StellaRpg.id("textures/entity/vespera_warden.png")));
 	}
 }
