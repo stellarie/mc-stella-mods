@@ -1,80 +1,146 @@
 package com.stella.spells;
 
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
-/** Custom sound events for spells and skills. */
+/** Layered Minecraft-native sound effects for all 86 spells and skills at gentle, balanced volumes. */
 public final class SpellSounds {
-	public static final SoundEvent FIRE_CAST = registerSound("fire_cast");
-	public static final SoundEvent DRAGONFALL = registerSound("dragonfall");
-	public static final SoundEvent FROST_LANCE = registerSound("frost_lance");
-	public static final SoundEvent FROST_NOVA = registerSound("frost_nova");
-	public static final SoundEvent LIGHTNING = registerSound("lightning");
-	public static final SoundEvent VOID_PULSE = registerSound("void_pulse");
-	public static final SoundEvent SOUL_VULCAN = registerSound("soul_vulcan");
-	public static final SoundEvent SOUL_SIPHON = registerSound("soul_siphon");
-	public static final SoundEvent PLAGUE_HEX = registerSound("plague_hex");
-	public static final SoundEvent SILENT_ZONE = registerSound("silent_zone");
-	public static final SoundEvent HOLY_CHIME = registerSound("holy_chime");
-	public static final SoundEvent HOLY_SMITE = registerSound("holy_smite");
-	public static final SoundEvent WARD_SHIELD = registerSound("ward_shield");
-	public static final SoundEvent BUFF_HYMN = registerSound("buff_hymn");
-	public static final SoundEvent RIFTWALK = registerSound("riftwalk");
-	public static final SoundEvent EARTHSPIKE = registerSound("earthspike");
-	public static final SoundEvent MARTIAL_SLASH = registerSound("martial_slash");
-	public static final SoundEvent DISARM_SHATTER = registerSound("disarm_shatter");
-	public static final SoundEvent WAR_CRY = registerSound("war_cry");
-	public static final SoundEvent ARCHER_VOLLEY = registerSound("archer_volley");
+	private record Layer(SoundEvent sound, float volume, float pitch) {
+	}
+
+	private static final Layer[] FIRE_CAST = {
+		new Layer(SoundEvents.BLAZE_SHOOT, 0.38F, 1.15F),
+		new Layer(SoundEvents.FIRECHARGE_USE, 0.25F, 0.90F)
+	};
+	private static final Layer[] DRAGONFALL = {
+		new Layer(SoundEvents.ENDER_DRAGON_SHOOT, 0.48F, 0.80F),
+		new Layer(SoundEvents.GENERIC_EXPLODE.value(), 0.32F, 0.75F),
+		new Layer(SoundEvents.FIRECHARGE_USE, 0.25F, 0.85F)
+	};
+	private static final Layer[] FROST_LANCE = {
+		new Layer(SoundEvents.AMETHYST_CLUSTER_BREAK, 0.35F, 1.35F),
+		new Layer(SoundEvents.GLASS_BREAK, 0.25F, 1.20F)
+	};
+	private static final Layer[] FROST_NOVA = {
+		new Layer(SoundEvents.SNOW_BREAK, 0.45F, 0.80F),
+		new Layer(SoundEvents.AMETHYST_CLUSTER_BREAK, 0.30F, 0.95F),
+		new Layer(SoundEvents.POWDER_SNOW_STEP, 0.30F, 0.75F)
+	};
+	private static final Layer[] LIGHTNING = {
+		new Layer(SoundEvents.LIGHTNING_BOLT_IMPACT, 0.32F, 1.25F),
+		new Layer(SoundEvents.TRIDENT_THUNDER.value(), 0.25F, 1.15F)
+	};
+	private static final Layer[] VOID_PULSE = {
+		new Layer(SoundEvents.SCULK_CATALYST_BLOOM, 0.40F, 0.70F),
+		new Layer(SoundEvents.ENDERMAN_TELEPORT, 0.25F, 0.65F)
+	};
+	private static final Layer[] SOUL_VULCAN = {
+		new Layer(SoundEvents.BLAZE_SHOOT, 0.32F, 0.85F),
+		new Layer(SoundEvents.SOUL_ESCAPE.value(), 0.30F, 1.20F)
+	};
+	private static final Layer[] SOUL_SIPHON = {
+		new Layer(SoundEvents.SOUL_ESCAPE.value(), 0.40F, 0.75F),
+		new Layer(SoundEvents.SCULK_BLOCK_BREAK, 0.25F, 0.80F)
+	};
+	private static final Layer[] PLAGUE_HEX = {
+		new Layer(SoundEvents.BREWING_STAND_BREW, 0.35F, 0.80F),
+		new Layer(SoundEvents.SLIME_SQUISH_SMALL, 0.25F, 0.75F)
+	};
+	private static final Layer[] SILENT_ZONE = {
+		new Layer(SoundEvents.BEACON_DEACTIVATE, 0.30F, 0.70F),
+		new Layer(SoundEvents.WOOL_PLACE, 0.25F, 0.65F)
+	};
+	private static final Layer[] HOLY_CHIME = {
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.45F, 1.20F),
+		new Layer(SoundEvents.BEACON_ACTIVATE, 0.25F, 1.15F)
+	};
+	private static final Layer[] HOLY_SMITE = {
+		new Layer(SoundEvents.TRIDENT_HIT_GROUND, 0.35F, 1.10F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.35F, 1.35F),
+		new Layer(SoundEvents.BEACON_ACTIVATE, 0.25F, 1.25F)
+	};
+	private static final Layer[] WARD_SHIELD = {
+		new Layer(SoundEvents.SHIELD_BLOCK.value(), 0.32F, 0.90F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_HIT, 0.30F, 1.15F)
+	};
+	private static final Layer[] BUFF_HYMN = {
+		new Layer(SoundEvents.ENCHANTMENT_TABLE_USE, 0.38F, 1.05F),
+		new Layer(SoundEvents.AMETHYST_BLOCK_CHIME, 0.30F, 0.95F)
+	};
+	private static final Layer[] RIFTWALK = {
+		new Layer(SoundEvents.ENDERMAN_TELEPORT, 0.35F, 1.25F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.25F, 1.15F)
+	};
+	private static final Layer[] EARTHSPIKE = {
+		new Layer(SoundEvents.STONE_BREAK, 0.45F, 0.75F),
+		new Layer(SoundEvents.GRAVEL_BREAK, 0.32F, 0.85F)
+	};
+	private static final Layer[] MARTIAL_SLASH = {
+		new Layer(SoundEvents.PLAYER_ATTACK_SWEEP, 0.35F, 1.20F),
+		new Layer(SoundEvents.PLAYER_ATTACK_STRONG, 0.25F, 1.05F)
+	};
+	private static final Layer[] DISARM_SHATTER = {
+		new Layer(SoundEvents.SHIELD_BREAK.value(), 0.35F, 1.10F),
+		new Layer(SoundEvents.ANVIL_LAND, 0.25F, 1.40F)
+	};
+	private static final Layer[] WAR_CRY = {
+		new Layer(SoundEvents.RAVAGER_ROAR, 0.35F, 1.30F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.30F, 0.75F)
+	};
+	private static final Layer[] ARCHER_VOLLEY = {
+		new Layer(SoundEvents.CROSSBOW_SHOOT, 0.38F, 1.15F),
+		new Layer(SoundEvents.WIND_CHARGE_BURST.value(), 0.25F, 1.30F)
+	};
 
 	private SpellSounds() {
 	}
 
-	/** Triggers class loading so every sound event registers at mod init. */
 	public static void register() {
-	}
-
-	private static SoundEvent registerSound(final String name) {
-		Identifier id = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "spell." + name);
-		return Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id));
+		// Uses layered vanilla Minecraft SoundEvents; no custom registry entries needed.
 	}
 
 	public static void playForSpell(final ServerLevel level, final Vec3 pos, final String spellId) {
-		SoundEvent sound = soundForSpell(spellId);
-		float pitch = 0.95F + level.getRandom().nextFloat() * 0.10F;
-		level.playSound(null, pos.x, pos.y, pos.z, sound, SoundSource.PLAYERS, 0.85F, pitch);
+		float variation = 0.97F + level.getRandom().nextFloat() * 0.06F;
+		for (Layer layer : layersForSpell(spellId)) {
+			level.playSound(
+				null, pos.x, pos.y, pos.z,
+				layer.sound(), SoundSource.PLAYERS,
+				layer.volume(), layer.pitch() * variation
+			);
+		}
 	}
 
-	private static SoundEvent soundForSpell(final String spellId) {
+	private static Layer[] layersForSpell(final String spellId) {
+		if (spellId == null) {
+			return BUFF_HYMN;
+		}
 		return switch (spellId) {
-			case "spark_shot", "phoenix_mantle", "ember_brand", "flame_ring", "explosive_arrow" -> FIRE_CAST;
+			case "spark_shot", "ember_brand", "flame_ring" -> FIRE_CAST;
 			case "dragonfall" -> DRAGONFALL;
-			case "frostbind", "ice_lance" -> FROST_LANCE;
-			case "tidal_push", "frost_nova" -> FROST_NOVA;
+			case "ice_lance", "frostbind" -> FROST_LANCE;
+			case "frost_nova" -> FROST_NOVA;
 			case "static_lash", "chainstorm" -> LIGHTNING;
-			case "void_well", "wardens_roar", "time_lock", "shadow_veil", "gravity" -> VOID_PULSE;
+			case "void_well", "gravity", "time_lock" -> VOID_PULSE;
 			case "soul_vulcan" -> SOUL_VULCAN;
-			case "soul_siphon", "summon_skeleton" -> SOUL_SIPHON;
-			case "briar_snare", "wither_seal", "venom_dart", "sapping_hex", "plague_cloud" -> PLAGUE_HEX;
+			case "soul_siphon" -> SOUL_SIPHON;
+			case "venom_dart", "plague_cloud", "wither_seal", "sapping_hex", "briar_snare" -> PLAGUE_HEX;
 			case "silent_zone" -> SILENT_ZONE;
-			case "mending_word", "life_bloom", "purify", "holy_light", "prayer_of_mending", "renew", "steadfast_prayer" -> HOLY_CHIME;
-			case "blinding_flash", "holy_arms", "smite", "consecrate" -> HOLY_SMITE;
-			case "stoneguard", "aegis_of_the_deep", "sanctuary", "shield_bash", "counter_stance", "iron_skin",
-				"divine_shield", "resurrection_ward", "guardian_angel", "unbroken_vow" -> WARD_SHIELD;
-			case "owls_gaze", "slimebound", "quicksilver", "tide_lungs", "haste_rune", "bulwark_hymn", "battle_hymn",
-				"memorize", "spell_writer", "arrow_crafting", "eagle_eye", "elemental_quiver", "vultures_eye",
-				"blessing_of_fortitude" -> BUFF_HYMN;
-			case "gale_step", "riftwalk", "tailwind", "disengage" -> RIFTWALK;
-			case "earthspike", "leap_slam", "earthsplitter", "ankle_snare", "snare_trap" -> EARTHSPIKE;
-			case "cleave", "whirlwind", "execute" -> MARTIAL_SLASH;
-			case "disarm" -> DISARM_SHATTER;
-			case "berserk", "charge", "war_cry", "summon_wolf" -> WAR_CRY;
-			case "multishot", "piercing_shot", "arrow_rain", "rapid_fire", "hunters_mark", "arrow_repel",
-				"aimed_bolt", "triangle_shot" -> ARCHER_VOLLEY;
+			case "holy_light", "prayer_of_mending", "renew", "sanctuary", "consecrate", "purify", "mending_word", "life_bloom" -> HOLY_CHIME;
+			case "smite", "blinding_flash" -> HOLY_SMITE;
+			case "divine_shield", "resurrection_ward", "guardian_angel", "aegis_of_the_deep",
+				"bulwark_hymn", "stoneguard", "iron_skin", "counter_stance" -> WARD_SHIELD;
+			case "riftwalk", "gale_step", "shadow_veil" -> RIFTWALK;
+			case "earthspike", "earthsplitter", "leap_slam", "wardens_roar" -> EARTHSPIKE;
+			case "cleave", "whirlwind", "execute", "charge" -> MARTIAL_SLASH;
+			case "disarm", "shield_bash" -> DISARM_SHATTER;
+			case "war_cry" -> WAR_CRY;
+			case "arrow_rain", "piercing_shot", "rapid_fire", "arrow_repel", "aimed_bolt", "explosive_arrow",
+				"multishot", "ankle_snare", "disengage", "hunters_mark", "snare_trap", "eagle_eye",
+				"elemental_quiver", "triangle_shot", "vultures_eye", "arrow_crafting", "summon_wolf",
+				"summon_skeleton", "tidal_push", "spell_writer" -> ARCHER_VOLLEY;
 			default -> BUFF_HYMN;
 		};
 	}
