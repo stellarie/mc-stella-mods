@@ -21,6 +21,9 @@ public final class SpellbookLoot {
 	public static final double SCROLL_CHEST_CHANCE = 0.25;
 	public static final int SCROLL_MAX_COUNT = 2;
 	private static final Set<Identifier> CONTAINER_TABLES = ConcurrentHashMap.newKeySet();
+	private static final List<SpellbookItem> LOOT_BOOKS = Spellbooks.CATALOG.stream()
+		.filter(book -> !TomeOfKnowledge.TIER_2_SPELLS.contains(book.definition().id().getPath()))
+		.toList();
 
 	private SpellbookLoot() {
 	}
@@ -120,8 +123,8 @@ public final class SpellbookLoot {
 
 	private static Roll roll(final double chance, final RandomSource random) {
 		double value = random.nextDouble();
-		ItemStack stack = value < chance
-			? Awakening.strip(new ItemStack(Spellbooks.CATALOG.get(random.nextInt(Spellbooks.CATALOG.size()))))
+		ItemStack stack = value < chance && !LOOT_BOOKS.isEmpty()
+			? Awakening.strip(new ItemStack(LOOT_BOOKS.get(random.nextInt(LOOT_BOOKS.size()))))
 			: ItemStack.EMPTY;
 		return new Roll(value, stack);
 	}

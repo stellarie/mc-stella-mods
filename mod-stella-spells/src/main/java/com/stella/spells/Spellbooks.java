@@ -108,7 +108,20 @@ public final class Spellbooks implements ModInitializer {
 		ManaCrystal.register();
 		TomeOfKnowledge.register();
 		registerPromotionHook();
+		net.fabricmc.loader.api.FabricLoader.getInstance()
+			.getObjectShare()
+			.put(
+				"mod-stella-spells:tier2_books",
+				(java.util.function.Supplier<List<Item>>) Spellbooks::tier2Books
+			);
 		LOGGER.info("{} initialized", MOD_ID);
+	}
+
+	public static List<Item> tier2Books() {
+		return CATALOG.stream()
+			.filter(book -> TomeOfKnowledge.TIER_2_SPELLS.contains(book.definition().id().getPath()))
+			.map(Item.class::cast)
+			.toList();
 	}
 
 	@SuppressWarnings("unchecked")
