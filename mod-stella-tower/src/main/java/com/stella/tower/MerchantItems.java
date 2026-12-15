@@ -122,7 +122,8 @@ public final class MerchantItems {
 
 	public static final Identifier ECLIPSE_RAILBOW_ID = StellaTower.id("eclipse_railbow");
 	public static final EclipseRailbowItem ECLIPSE_RAILBOW = Registry.register(BuiltInRegistries.ITEM, ECLIPSE_RAILBOW_ID, new EclipseRailbowItem(
-		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ECLIPSE_RAILBOW_ID)).durability(1200).rarity(Rarity.EPIC)
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ECLIPSE_RAILBOW_ID)).durability(ToolMaterial.NETHERITE.durability())
+			.repairable(Items.NETHERITE_INGOT).rarity(Rarity.EPIC)
 			.component(ItemDescription.TYPE, lore("eclipse_railbow"))));
 
 	public static final Identifier RUNIC_RESONANCE_ORB_ID = StellaTower.id("runic_resonance_orb");
