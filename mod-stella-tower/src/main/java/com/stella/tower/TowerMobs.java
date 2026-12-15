@@ -13,7 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentTarget;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -55,6 +58,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TowerMobs {
 	public static final String TAG = "mod-stella-tower.mob";
+	/** Optional ObjectShare bridge published by {@code mod-stella-rpg} for Ascension Warden appearances. */
+	public static final String ASCENSION_SHARE_KEY = "mod-stella-rpg:ascension";
 	/** Mobs from the mobs mod roll no elites of their own in the tower; the tower decides that. */
 	public static final String NO_SPAWN_ROLL_TAG = StellaMobs.NO_SPAWN_ROLL_TAG;
 	/** The first floor is a level 30 mob. */
@@ -537,6 +542,7 @@ public final class TowerMobs {
 		boolean wave2Unlocked;
 		boolean completed;
 		boolean hadCombatants;
+		boolean wardensRolled;
 
 		Encounter(final int cap, final int surviving) {
 			this.cap = Math.max(0, cap);
@@ -677,6 +683,10 @@ public final class TowerMobs {
 			int living = count(tower, floor);
 			final int initialLiving = living;
 			Encounter encounter = byFloor.computeIfAbsent(floor, f -> new Encounter(floorCap(tower, f), initialLiving));
+			if (floor % 10 == 5 && !encounter.wardensRolled) {
+				encounter.wardensRolled = true;
+				trySpawnAscensionWardens(tower, floor, plan, players, encounter);
+			}
 			TowerGhosts.haunt(tower, floor);
 			GhostSquads.haunt(tower, floor);
 			if (encounter.automaticDisabled || (!encounter.completed && living < encounter.cap)) {
@@ -737,6 +747,107 @@ public final class TowerMobs {
 				}
 			}
 		}
+	}
+
+	/**
+	 * On floors ending in 5 ({@code floor % 10 == 5}), optionally rolls a random appearance of Aurelius and/or Vespera
+	 * via the {@code mod-stella-rpg:ascension} ObjectShare bridge once the wardens have been defeated.
+	 */
+	private static void trySpawnAscensionWardens(final ServerLevel tower, final int floor, final TowerPlan plan,
+		final List<ServerPlayer> players, final Encounter encounter) {
+		Object rawShare = FabricLoader.getInstance().getObjectShare().get(ASCENSION_SHARE_KEY);
+		if (!(rawShare instanceof Map<?, ?> bridge)) {
+			return;
+		}
+		Object rawDefeated = bridge.get("wardensDefeated");
+		if (!(rawDefeated instanceof Function<?, ?> defeatedFn)) {
+			return;
+		}
+		Boolean defeated;
+		try {
+			@SuppressWarnings("unchecked")
+			Boolean result = ((Function<MinecraftServer, Boolean>) defeatedFn).apply(tower.getServer());
+			defeated = result;
+		} catch (RuntimeException | LinkageError failure) {
+			StellaTower.LOGGER.warn("[TOWER] ascension bridge wardensDefeated failed on floor {}: {}", floor, failure.toString());
+			return;
+		}
+		if (!Boolean.TRUE.equals(defeated)) {
+			return;
+		}
+		RandomSource random = tower.getRandom();
+		double roll = random.nextDouble();
+		if (roll < 0.35) {
+			spawnAscensionWarden(tower, floor, plan, players, bridge, "spawnAurelius", random, encounter);
+		} else if (roll < 0.70) {
+			spawnAscensionWarden(tower, floor, plan, players, bridge, "spawnVespera", random, encounter);
+		} else if (roll < 0.85) {
+			spawnAscensionWarden(tower, floor, plan, players, bridge, "spawnAurelius", random, encounter);
+			spawnAscensionWarden(tower, floor, plan, players, bridge, "spawnVespera", random, encounter);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void spawnAscensionWarden(final ServerLevel tower, final int floor, final TowerPlan plan,
+		final List<ServerPlayer> players, final Map<?, ?> bridge, final String key, final RandomSource random, final Encounter encounter) {
+		Object rawSpawner = bridge.get(key);
+		if (!(rawSpawner instanceof BiFunction<?, ?, ?> spawner)) {
+			return;
+		}
+		Vec3 spot = findCombatSpot(tower, floor, plan, players, random);
+		if (spot == null) {
+			return;
+		}
+		try {
+			Object made = ((BiFunction<ServerLevel, Vec3, Object>) spawner).apply(tower, spot);
+			if (made instanceof Mob mob) {
+				if (tower.getEntity(mob.getUUID()) == null) {
+					tower.addFreshEntity(mob);
+				}
+				adopt(mob, floor, TowerElement.values()[random.nextInt(TowerElement.values().length)], TowerRank.ELITE);
+				encounter.hadCombatants = true;
+			}
+		} catch (RuntimeException | LinkageError failure) {
+			StellaTower.LOGGER.warn("[TOWER] ascension bridge {} failed on floor {}: {}", key, floor, failure.toString());
+		}
+	}
+
+	/** Picks a clear combat-room spot away from the safe zone, forecourt, arrival, players, and merchants. */
+	private static @Nullable Vec3 findCombatSpot(final ServerLevel tower, final int floor, final TowerPlan plan,
+		final List<ServerPlayer> players, final RandomSource random) {
+		BlockPos origin = TowerLayout.origin(floor);
+		Vec3 arrival = plan.arrivalPos();
+		List<TowerStory> stories = plan.stories();
+		int minX = 1;
+		int maxX = Math.max(1, plan.width() - 2);
+		int minZ = 1;
+		int maxZ = Math.max(1, plan.depth() - 2);
+		int spanX = maxX - minX + 1;
+		int spanZ = maxZ - minZ + 1;
+		double clear = plan.isBiome() ? BIOME_ARRIVAL_CLEAR : MIN_PLAYER_DISTANCE;
+		for (int attempt = 0; attempt < SPAWN_TRIES; attempt++) {
+			int lx = minX + random.nextInt(spanX);
+			int lz = minZ + random.nextInt(spanZ);
+			int sy = plan.isBiome() ? plan.standY(lx, lz) : stories.get(random.nextInt(stories.size())).y();
+			if (sy < TowerWalk.LOW || plan.isBiome() && plan.biome().inDais(plan, lx, lz)) {
+				continue;
+			}
+			if (plan.inSafeZone(lx, sy, lz) || TowerSafety.inForecourt(plan, lx, sy, lz)) {
+				continue;
+			}
+			BlockPos feet = new BlockPos(origin.getX() + lx, TowerLayout.BASE_Y + sy, origin.getZ() + lz);
+			Vec3 spot = Vec3.atBottomCenterOf(feet);
+			if (!tower.isLoaded(feet) || spot.distanceTo(arrival) < clear || tooClose(players, spot)
+				|| TowerMerchants.forbids(tower, spot)) {
+				continue;
+			}
+			if (tower.getBlockState(feet.below()).isFaceSturdy(tower, feet.below(), net.minecraft.core.Direction.UP)
+				&& tower.getBlockState(feet).getCollisionShape(tower, feet).isEmpty()
+				&& tower.getBlockState(feet.above()).getCollisionShape(tower, feet.above()).isEmpty()) {
+				return spot;
+			}
+		}
+		return null;
 	}
 
 	/** A hit's damage once the tower has had its say: a tower mob's rank hits harder, and a big one takes less. */
