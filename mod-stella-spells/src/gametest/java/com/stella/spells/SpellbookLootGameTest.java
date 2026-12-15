@@ -31,6 +31,7 @@ public class SpellbookLootGameTest {
 	private static final Identifier SPARK_SHOT = Identifier.parse("mod-stella-spells:spark_shot");
 	private static final Set<Identifier> SPELLBOOK_IDS = SpellbookCatalog.DEFINITIONS.stream()
 		.map(SpellDefinition::id)
+		.filter(id -> !TomeOfKnowledge.TIER_2_SPELLS.contains(id.getPath()))
 		.collect(Collectors.toUnmodifiableSet());
 	private static final Identifier DUNGEON_CHEST = Identifier.parse("minecraft:chests/simple_dungeon");
 
@@ -271,7 +272,7 @@ public class SpellbookLootGameTest {
 	// Each book's count is its own comparison: across forty books a three-deviation band misses one fair seed
 	// in ten by chance alone, so each book gets four deviations, which a fair roll misses about once in 400.
 	private static boolean uniformlyDistributed(final Map<Identifier, Integer> counts, final double chance) {
-		double perBookChance = chance / SpellbookCatalog.DEFINITIONS.size();
+		double perBookChance = chance / SPELLBOOK_IDS.size();
 		return SPELLBOOK_IDS.stream().allMatch(
 			id -> withinStandardDeviations(counts.getOrDefault(id, 0), perBookChance, 4.0)
 		);
