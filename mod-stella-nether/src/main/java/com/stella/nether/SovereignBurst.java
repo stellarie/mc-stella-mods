@@ -174,6 +174,10 @@ public final class SovereignBurst extends Goal {
 				}
 				return;
 			}
+			if (this.blaze.level() instanceof ServerLevel level) {
+				BossTelegraphPayload.sendShockwaveToNearby(level, this.blaze.getX(), this.blaze.getY(), this.blaze.getZ(), 3.5F, 12, 0xFFAA33);
+				BossTelegraphPayload.sendPillarToNearby(level, this.blaze.getX(), this.blaze.getY(), this.blaze.getZ(), 1.6F, 6.0F, 14, 0xFFD266);
+			}
 			this.left = BURST_SIZE;
 			this.fire(target);
 			this.left--;

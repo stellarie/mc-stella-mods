@@ -513,6 +513,9 @@ public final class SovereignSpecials {
 			} else if (special == Special.CHARGED_WAVE) {
 				BossTelegraphPayload.sendCircleToNearby(
 					raid, cast.home.x, cast.home.y, cast.home.z, (float) WAVE_RADIUS, (int) (WAVE_RADIUS / WAVE_SPEED), 0xFFFFFF);
+				float yawDeg = (float) Math.toDegrees(Math.atan2(target.getX() - cast.home.x, target.getZ() - cast.home.z));
+				BossTelegraphPayload.sendSlashToNearby(
+					raid, cast.home.x, cast.home.y + 1.0, cast.home.z, (float) (WAVE_RADIUS * 0.65), 0.0F, yawDeg, (int) (WAVE_RADIUS / WAVE_SPEED), 0xFF9933);
 			}
 		}
 		BehaviorLog.info("[NETHER] sovereign special={} target={}", special, target.getScoreboardName());
@@ -672,6 +675,8 @@ public final class SovereignSpecials {
 		raid.sendParticles(ParticleTypes.FLAME, cast.centre.x, cast.centre.y + 0.3, cast.centre.z, 160, DIVE_HALF_WIDTH / 2, 0.3, DIVE_HALF_WIDTH / 2, 0.04);
 		raid.sendParticles(ParticleTypes.EXPLOSION_EMITTER, cast.centre.x, cast.centre.y + 1.0, cast.centre.z, 1, 0.0, 0.0, 0.0, 0.0);
 		raid.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, cast.centre.x, cast.centre.y + 0.5, cast.centre.z, 120, DIVE_HALF_WIDTH / 2, 0.5, DIVE_HALF_WIDTH / 2, 0.05);
+		BossTelegraphPayload.sendShockwaveToNearby(raid, cast.centre.x, cast.centre.y, cast.centre.z, (float) DIVE_HALF_WIDTH, 16, 0xFF7722);
+		BossTelegraphPayload.sendPillarToNearby(raid, cast.centre.x, cast.centre.y, cast.centre.z, 2.4F, 10.0F, 18, 0xFFCC55);
 		raid.playSound(null, BlockPos.containing(cast.centre), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 4.0F, 0.8F);
 		cast.lastActionAge = cast.age;
 		cast.done = true;
@@ -684,6 +689,8 @@ public final class SovereignSpecials {
 			raiseShield(raid, cast);
 			BossTelegraphPayload.sendCircleToNearby(
 				raid, cast.vortexCentre.x, blaze.getY(), cast.vortexCentre.z, (float) VORTEX_RADIUS, VORTEX_TICKS, 0x80D4FF);
+			BossTelegraphPayload.sendPillarToNearby(
+				raid, cast.vortexCentre.x, blaze.getY(), cast.vortexCentre.z, 2.6F, 12.0F, VORTEX_TICKS, 0x80D4FF);
 		}
 		holdStill(cast);
 		if (cast.staggeredAt >= 0) {

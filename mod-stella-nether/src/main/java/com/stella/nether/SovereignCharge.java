@@ -314,6 +314,9 @@ public final class SovereignCharge {
 		if (charge.markTicks >= MARK_TICKS) {
 			charge.stage = Stage.DASH;
 			charge.phase = Phase.CHARGE;
+			float yawDeg = (float) Math.toDegrees(Math.atan2(charge.direction.x, charge.direction.z));
+			BossTelegraphPayload.sendSlashToNearby(
+				raid, blaze.getX(), blaze.getY() + blaze.getBbHeight() * 0.5, blaze.getZ(), 3.2F, 0.0F, yawDeg, 12, 0xFF8822);
 			raid.playSound(null, blaze.blockPosition(), SoundEvents.BLAZE_AMBIENT, SoundSource.HOSTILE, 2.5F, 0.7F);
 		}
 	}
@@ -398,6 +401,9 @@ public final class SovereignCharge {
 		charge.volleyStartAge = charge.age + 1;
 		blaze.setDeltaMovement(Vec3.ZERO);
 		charge.target.hurtServer(raid, raid.damageSources().mobAttack(blaze), IMPACT_DAMAGE);
+		float yawDeg = (float) Math.toDegrees(Math.atan2(charge.direction.x, charge.direction.z));
+		BossTelegraphPayload.sendSlashToNearby(
+			raid, blaze.getX(), blaze.getY() + blaze.getBbHeight() * 0.5, blaze.getZ(), 3.8F, 12.0F, yawDeg, 14, 0xFFAA33);
 		raid.playSound(null, blaze.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 3.0F, 0.6F);
 	}
 
