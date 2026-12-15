@@ -140,7 +140,7 @@ public final class SpellCombos {
 			LivingEntity struck = land(caster, combo, target, point, modifiers);
 			recorder.landed(caster, combo, struck);
 			caster.sendSystemMessage(
-				Component.literal("✦ Elemental Combo! ")
+				Component.literal("[*] Elemental Combo! ")
 					.withStyle(ChatFormatting.GOLD)
 					.append(combo.displayName().copy().withStyle(ChatFormatting.LIGHT_PURPLE)),
 				true

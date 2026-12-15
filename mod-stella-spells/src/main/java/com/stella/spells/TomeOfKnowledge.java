@@ -74,7 +74,7 @@ public final class TomeOfKnowledge extends Item {
 				giveOrDrop(player, new ItemStack(Spellbooks.TOME_OF_KNOWLEDGE, 1));
 				player.inventoryMenu.broadcastChanges();
 				player.sendSystemMessage(
-					Component.literal("✦ Refunded 1 Tome of Knowledge!").withStyle(ChatFormatting.GOLD)
+					Component.literal("[*] Refunded 1 Tome of Knowledge!").withStyle(ChatFormatting.GOLD)
 				);
 			}
 			int level = player.experienceLevel;
@@ -171,7 +171,7 @@ public final class TomeOfKnowledge extends Item {
 				SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, SoundSource.PLAYERS, 1.0F, 1.0F
 			);
 			serverPlayer.sendSystemMessage(
-				Component.literal("✦ Astral Jackpot! The Tome revealed an Awakened ")
+				Component.literal("[*] Astral Jackpot! The Tome revealed an Awakened ")
 					.withStyle(ChatFormatting.GOLD)
 					.append(rewardName.copy().withStyle(ChatFormatting.LIGHT_PURPLE))
 					.append(Component.literal("!").withStyle(ChatFormatting.GOLD))
