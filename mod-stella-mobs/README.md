@@ -130,7 +130,7 @@ Ranged units shoot from up to 24 blocks away, and their shots lead a moving targ
   vanilla cycle of 45 to 64 ticks per bolt. The pillager's cadence goal skips it.
 - **Witch:** a witch throws from up to 24 blocks. A potion flies at 1.5 blocks per tick, and the throw solves the
   arc for the target's distance and height, so a potion lands within 2 blocks of a still target 24 blocks away.
-  A blink lands 6 to 12 blocks from the witch's threat.
+  A blink lands 6 to 12 blocks from the witch's threat. Blindness potions are restricted to boss witches only.
 - **Lead:** a stray, a bogged, an elite stray's sniper arrow, a blaze, a ghast, and a witch aim at where a moving
   target will be when the shot arrives. A player's movement is the movement the client reported.
   A skeleton's burst arrows do not lead yet.

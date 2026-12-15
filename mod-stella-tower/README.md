@@ -66,7 +66,7 @@ features, so none stands in it).
 - The crafting table, furnace and anvil stand on the row of the room farthest from the arrival (`TowerPlan.biomeStations`).
 - From floor 2 the way back down stands against the back wall, three blocks behind the arrival (`TowerBackPortals`).
 - A closed biome's rock roof is lifted to 7 over the hub, so the hub's own roof is never cut.
-- A great hall keeps its nave, its arrival and no safe zone.
+- Every 10th-floor Great Hall also includes a closed 8 x 8 x 6 entrance safe zone, and Floor 10 performs a one-time reset on first entry.
 
 ### Hills and cover
 
@@ -109,6 +109,9 @@ ground past the stair's foot.
   in the object share with a tag holding the final `level`, places the mob it gets and adopts it
   (`TowerMobs.adopt`) without touching its health. With no factory, or one that returns null or throws, the Ember
   Tyrant rises: a blaze three times the size whose hits set its target alight.
+- Boss floors no longer apply `MobBuff.THORNS`.
+- On Floor X5 (every 5th non-boss floor), Aurelius or Vespera may randomly appear with bonus drops: 48-80 Emeralds, 3-5 Runes, and a 35% chance for a Tier-2 book on Floor 25+.
+- From Floor 20+, chests and boss drops can roll Tier-2 books via `mod-stella-spells:tier2_books`.
 - `TowerWeather`: frost builds up to 140 ticks on a body in the open of the snowstorm (never in boots that vanilla's
   freezing spares); a 3-second gust every 15 seconds slows a body in the desert; both push by at most 0.05.
 - A biome raises its own kinds and the mobs mod's red, white and black slimes (`BiomePools`); a hall those of the biome below it.
@@ -928,7 +931,9 @@ it over. `MerchantGoods.ofItem` makes a good of another mod item by id. A price 
 | Ectoplasm Charm | 128 | `EctoplasmCharm`: cheats death once, 10 minutes to recover |
 | Tower Whetstone | 192 | `RefineWard`: a failed refine becomes a success, and the whetstone is spent |
 | Shield Generator | 192 | `mod-stella-mobs:shield_generator`, by id |
+| Calamity Bell | 6,000 | summons a random boss at Lv. `max(100, maxPlayerLevel + 20)` |
 - The equips mod's six merchant weapons (Soulreaver, Gravecleaver, Wraithstring, Hexbolt, Wraithpike, Archmage's Staff), 640 emeralds each, in stock only with that mod.
+- Four Tier-2 Tower Weapons, 3,000 emeralds each.
 
 - The best floor of a player (`TowerMerchants.bestFloor`) is the highest of the floors they have stood on in the tower
   (`BEST_FLOOR`, kept by the merchant watch), the floor they last stood on, any floor key they hold, and the floor they

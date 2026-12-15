@@ -136,7 +136,7 @@ they spend (see Crafted arrows and the quiver below).
 | Sharp Shooting | One arrow through every hostile on a 24 block line, with a 30 percent better critical chance |
 | Arrow Shower | Costs 4 arrows, from the quiver first and then the pack, and none under a Spectral Quiver or an imbued cast. Looses 64 real arrows over 4 seconds, one after another, 128 when awakened. Each leaves from 1 to 2 blocks behind you and 1 to 1.5 blocks to your left or right, in turn, and flies a low arc past you onto a 3 by 3 block area around the ground you look at, so it works under a low ceiling. A block in their way stops them. Each arrow deals your average ranged damage roll from `mod-stella-rpg` (the damage of a full-draw arrow of its kind without it), whatever its speed, and a hit applies Slowness VII for 5 ticks. It keeps its kind and its effects, such as a tipped arrow's potion, and your bow's enchantments, such as Flame. It cannot be picked up and never hurts you or an ally |
 | Vulture's Eye | 30 min, needs a bow: each arrow or archer skill hit you land gains 2 percent damage for every block of distance beyond 8, up to 40 percent (60 percent when awakened) |
-| Summon Wolf | Tames a wolf to you, no scroll. It guards you against hostiles within 6 blocks of you, follows you, and carries the tamed elite wolf aura (Speed and Strength for you and your allies, Slowness and Weakness for hostiles within 8 blocks). Right-click it with an empty hand to ride it: you steer, and it bites hostiles in front of you. It never attacks a sheep, cow, pig or chicken. Its health is 40 without the RPG mod, plus half a point per point of your six stats with it. Casting again calls it to your side |
+| Summon Wolf | Tames a translucent spectral wolf to you (1.25x scale when awakened), no scroll. Scales with dual ATK+MATK, lasts 5 minutes (30 s cooldown), aggros hostiles within 16 blocks, grants 25% XP pickup on kills, and dies silently. Carries the tamed elite wolf aura (Speed and Strength for you and allies, Slowness and Weakness for hostiles within 8 blocks). Right-click with an empty hand to ride it; casting again calls it to your side |
 | Blitz Beat | 30 min, no bow needed: each melee blow or arrow of yours has a 25 percent chance (35 percent with a bow or crossbow in either hand), plus 1 percent per 5 LUK, to call a spectral falcon (a larger brown parrot that circles above your head and never perches, swoops at the struck target on each strike, cannot be hurt, and flies off when the buff ends or you leave) that strikes the target 3 times (6 with a bow, doubled when awakened). When you have not struck a blow for 2 seconds, it also attacks the nearest hostile within 8 blocks on its own: 3 hits, then a rest of 1.5 seconds. A strike deals your floor ATK, the low end of the Atk range, and base damage without the RPG mod. It never crits, and every hit marks the target Glowing for 3 seconds. A foe killed by one of its own attacks drops no experience orbs and gives you 35 percent of its experience at once. Skill damage, imbued casts and falcon strikes never call it |
 | Ankle Snare | A trap on the ground you look at, kept 30 s; the first hostile that comes within 1.5 blocks is rooted for 3 s |
 | Arrow Repel | One heavy shot that knocks the hostile back several blocks |
@@ -510,23 +510,9 @@ spends the pair, so one opener never feeds two combos. Each combo book's tooltip
 
 A book of its own: no scroll copies it and no weapon takes it. Crafted from a book and four bone blocks.
 
-- Casting raises one skeleton with a bow, a leather cap, and 30 base health (more with `mod-stella-rpg`; see below). With Stella Mobs installed,
-  its health also follows the highest threat level ever reached on the server, across dimensions and restarts.
-  It never despawns, and iron golems leave it alone.
-- It fights the hostiles within 8 blocks of you and follows you, catching up by teleport when you are
-  more than 24 blocks away.
-- It gathers nearby items into its 18-slot pack. Its gear, pack, and name stay saved for resummoning after
-  death, and it follows you between worlds with them. It cannot enter portals on its own.
-- Combat and support spellbooks in its pack let it cast their mob forms without consuming the books.
-  Travel, movement, vision, breathing, mining, and Summon Skeleton books stay in its pack without casting.
-  A pack cast deals damage by your MATK, not the skeleton's own Intelligence. The skeleton stays the source of the hit,
-  so a foe turns on the skeleton and the kill counts for it. Without `mod-stella-rpg`, or with you offline, the cast
-  deals its flat damage.
-- Use it (not sneaking) to open its screen: the top row is its head, chest, legs, feet, main hand and
-  off hand, then two locked panes and a name slot. A named item left in the name slot renames it when
-  you close the screen, and comes back to you. The two rows below are its pack.
-- The book rests 300 seconds after a summon. Casting it again while your skeleton lives calls the
-  skeleton to your side, even while the book rests, and starts no new rest.
+- Casting raises one skeleton for 5 minutes (30 s cooldown) with dual ATK+MATK scaling, 16-block aggro range, 25% XP pickup on kills, silent death, and no skeleton inventory screen.
+- It follows you, catches up by teleport when you are more than 24 blocks away, never despawns early, and iron golems leave it alone.
+- Casting it again while your skeleton lives calls the skeleton to your side and starts no new cooldown.
 
 ## Mobs that cast
 
@@ -630,6 +616,15 @@ A staff with a `stella_staff` compound in its custom data (see `Staff MATK` in `
 In the main hand it gives every spell a chance to land twice, with no Doublecast enchantment needed. The chance is `base` percent plus
 `step` percent for each refine milestone (+7, +10, +12, +15). The Amethyst Staff has 10% and 5% (30% at +15). It adds to the 50% of a
 Doublecast helmet or book, up to 100%. A book-only spell never doublecasts. `StaffPower.doublecastChance` and `SpellCasting`.
+
+## Tier-2 books, Tome of Knowledge, and zone spells
+
+- **48 Tier-2 exclusive books:** 12 books per Tier-2 class (`WARLORD`, `ARCHMAGE`, `SERAPH`, `DEADEYE`), gated to Tier-2 jobs via `mod-stella-rpg:jobs`. Each book shows live scaled damage tooltips and uses Tier-1-framed icons with class backgrounds and a gold `II` badge.
+- **3D VFX and SFX:** adds 4 new 3D VFX primitives (`KIND_SHIELD_PLATES`, `KIND_VORTEX_RIBBONS`, `KIND_RAIN_STREAKS`, `KIND_HALO_RINGS`) and 17 layered vanilla SFX profiles.
+- **Tome of Knowledge:** grants a guaranteed job-matched, Tier-N-gated book. Nine books in a 3x3 crafting grid recycle into a Tome of Knowledge.
+- **Object share and loot gating:** `mod-stella-spells:tier2_books` exposes the Tier-2 book pool to sibling mods (such as `mod-stella-tower`), and Tier-2 books are excluded from early-game chests.
+- **Negative Field:** a zone spell with 3D hex-prism VFX that grants +25% outgoing spell damage and -25% incoming spell damage.
+- **Silent Zone:** a zone spell with a 3D Smoke Dome visual; mob casting is gated to Elite and Boss Witches with a 1.25 s interruptible windup.
 
 ## Build and test
 

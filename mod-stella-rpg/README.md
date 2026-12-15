@@ -112,8 +112,8 @@ With `mod-stella-spells`, spells cast under Nausea fizzle at the same rate.
 
 ## Bag
 
-The Bag tab, between Inventory and Stats, opens 27 extra slots as a vanilla three-row chest menu over your
-inventory.
+The Bag tab, between Inventory and Stats, opens 54 extra slots as a vanilla six-row chest menu over your
+inventory, with auto-stacking for incoming items.
 
 - A pickup goes into the bag only when the main inventory has no room.
 - Shift-click moves stacks between the bag and the inventory.
@@ -157,6 +157,7 @@ The server rule `WeaponSlot.hotkey` acts on the item in that hotkey slot, in thi
 - While eating, the food is the main hand. Other mods see it there for that window.
 - The weapon stays selected after every hotkey action.
 - The client sends one key down per press. Key repeats do not send again.
+- Quickslot QoL: holding `Alt + 1-9` enables Hold-to-Cast for quickslots, and tapping `` ` `` toggles the active quickslot row.
 - The Ready Weapon key (default `R`) selects the weapon slot again.
 - The scroll wheel does not change the selection in quick bar mode.
 - A swap exchanges two slots, so it never loses an item, even with a full inventory.
@@ -957,6 +958,18 @@ A player chooses one job from level 10. The job is permanent and survives death 
 | `grantTrial` | `BiFunction<ServerPlayer, Integer, Boolean>`. False for a repeat, a level that is no trial, or no job |
 | `trialsDone` | `Function<ServerPlayer, Set<Integer>>` |
 | `innate` | `Function<ServerPlayer, String>`. The key of the innate skill of the job: `none`, `falcon_guard`, `double_strike`, `arcane_ward`, or `sanctuary` |
+| `isAtLeast` | `BiFunction<ServerPlayer, String, Boolean>`. True when the player's current job is at or above the requested job tier |
+| `onPromotion` | `Consumer<BiConsumer<ServerPlayer, String>>`. Registers a callback fired when a player promotes to a Tier-2 job |
+
+### Tier-2 classes and Twin Wardens of Ascension
+
+At level 45, a Tier-1 job can ascend to its Tier-2 class by completing the Twin Wardens of Ascension double-boss trial:
+
+- **Tier-2 classes:** `WARLORD` (from Fighter), `ARCHMAGE` (from Mage), `SERAPH` (from Priest), and `DEADEYE` (from Archer).
+- **Twin Wardens of Ascension:** `Aurelius` and `Vespera`, a Sovereign-tier double-boss encounter with Sovereign-tier HP, damage caps, anti-summon protection, and custom VFX.
+- **Ascension items and commands:** `Seal of Ascension` initiates the trial; `Echo of Ascension` (`/rpg ascension echo`) lets players replay the encounter.
+- **Offhand relics:** `Ironheart Aegis` and `Starlight Astrolabe` are offhand relics tied to Ascension progression.
+- **Object share:** `mod-stella-rpg:ascension` exposes ascension state and hooks to sibling mods without a compile dependency.
 
 ### Job innate skills
 
