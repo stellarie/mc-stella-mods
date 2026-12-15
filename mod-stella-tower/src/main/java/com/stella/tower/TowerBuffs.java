@@ -1,6 +1,5 @@
 package com.stella.tower;
 
-import com.stella.mobs.StellaMobs;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,8 +41,6 @@ public final class TowerBuffs {
 	/** A boss floor's shield lasts this long at most, so one carried out under a stronger dose still ends. */
 	public static final int SHIELD_TICKS = 6000;
 	public static final double EXTRA_HEALTH_PER_LEVEL = 0.10;
-	public static final double THORNS_PER_LEVEL = 0.05;
-	public static final double THORNS_CAP = 0.50;
 	public static final int FLOORS_PER_EXTRA_LIFE = 500;
 	/** Uncapped buffs still stop at the highest amplifier the game keeps. */
 	public static final int NO_CAP = 127;
@@ -84,7 +81,6 @@ public final class TowerBuffs {
 		RESISTANCE(MobEffects.RESISTANCE, 2),
 		REGENERATION(MobEffects.REGENERATION, 4),
 		EXTRA_HEALTH(null, NO_CAP),
-		THORNS(null, NO_CAP),
 		EXTRA_LIFE(null, NO_CAP);
 
 		private final Holder<MobEffect> effect;
@@ -129,8 +125,6 @@ public final class TowerBuffs {
 	public static final AttachmentType<Integer> REVIVES = AttachmentRegistry.create(
 		StellaTower.id("revives"), builder -> builder.persistent(Codec.INT).copyOnDeath()
 	);
-	/** Set while thorns hit back, so the returned blow is not scaled by the reflecting mob's floor again. */
-	private static final ThreadLocal<Boolean> REFLECTING = ThreadLocal.withInitial(() -> false);
 
 	private TowerBuffs() {
 	}
@@ -141,29 +135,6 @@ public final class TowerBuffs {
 		net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> {
 			if (origin.dimension().equals(TowerTravel.TOWER)) {
 				dropCarried(player, origin.getSeed());
-			}
-		});
-		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, base, taken, blocked) -> {
-			if (blocked || taken <= 0.0F || REFLECTING.get() || !(entity.level() instanceof ServerLevel level)) {
-				return;
-			}
-			TowerMobs.State state = TowerMobs.stateOf(entity);
-			if (state == null || !mobBuffsOf(entity).contains(MobBuff.THORNS)) {
-				return;
-			}
-			if (source.getEntity() instanceof LivingEntity attacker && attacker != entity && attacker.isAlive()) {
-				float back = (float) (taken * Math.min(THORNS_CAP, THORNS_PER_LEVEL * level(state.floor())));
-				REFLECTING.set(true);
-				// Off while it hits back: the mobs mod would scale the returned blow by the level again.
-				boolean selfScaled = entity.removeTag(StellaMobs.SELF_SCALED_TAG);
-				try {
-					attacker.hurtServer(level, entity.damageSources().thorns(entity), back);
-				} finally {
-					if (selfScaled) {
-						entity.addTag(StellaMobs.SELF_SCALED_TAG);
-					}
-					REFLECTING.set(false);
-				}
 			}
 		});
 		ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, amount) -> {
@@ -179,10 +150,6 @@ public final class TowerBuffs {
 			entity.setHealth(entity.getMaxHealth());
 			return false;
 		});
-	}
-
-	public static boolean reflecting() {
-		return REFLECTING.get();
 	}
 
 	public static int level(final int floor) {
@@ -235,7 +202,7 @@ public final class TowerBuffs {
 	public static List<MobBuff> mobBuffsOf(final LivingEntity mob) {
 		TowerMobs.State state = TowerMobs.stateOf(mob);
 		// The buffs hold while in the tower; a mob of the floor loose in the world carries none.
-		// A ghost is on the players' side: a boss floor's buffs, thorns among them, are for its foes.
+		// A ghost is on the players' side: a boss floor's buffs are for its foes.
 		if (state == null || mob instanceof Ghostly || !isBossFloor(state.floor()) || !(mob.level() instanceof ServerLevel level)
 			|| !level.dimension().equals(TowerTravel.TOWER)) {
 			return List.of();

@@ -744,7 +744,7 @@ public final class TowerMobs {
 		// A weapon rune multiplies the blow as it is struck; armor runes turn a tower mob's blow as it lands.
 		// Stored heat is added after the tier, so a weapon rune does not multiply it.
 		float scaled = RuneEffects.soaked(victim, source, RuneGuards.kindle(victim, source, TowerRunes.weapon(victim, source, amount)));
-		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim && !TowerBuffs.reflecting()) {
+		if (source.getEntity() instanceof LivingEntity attacker && attacker != victim) {
 			State from = stateOf(attacker);
 			if (from != null) {
 				// The level part comes from the mobs mod; adding it here would scale the hit twice.

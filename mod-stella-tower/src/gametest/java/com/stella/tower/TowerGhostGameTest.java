@@ -243,7 +243,7 @@ public class TowerGhostGameTest {
 		});
 	}
 
-	/** A boss floor's buffs are for the players' foes: a ghost carries none, so no thorns strike the player back. */
+	/** A boss floor's buffs are for the players' foes: a ghost carries none. */
 	@GameTest
 	public void aGhostCarriesNoBossFloorBuff(final GameTestHelper helper) {
 		ServerLevel tower = TowerTestSupport.tower(helper);
@@ -254,7 +254,7 @@ public class TowerGhostGameTest {
 		helper.assertTrue(ghost != null, "no ghost could be raised");
 		List<TowerBuffs.MobBuff> buffs;
 		try {
-			TowerBuffs.pinMobBuffs(floor, List.of(TowerBuffs.MobBuff.THORNS, TowerBuffs.MobBuff.EXTRA_LIFE));
+			TowerBuffs.pinMobBuffs(floor, List.of(TowerBuffs.MobBuff.EXTRA_HEALTH, TowerBuffs.MobBuff.EXTRA_LIFE));
 			buffs = TowerBuffs.mobBuffsOf(ghost);
 		} finally {
 			TowerBuffs.pinMobBuffs(floor, null);
