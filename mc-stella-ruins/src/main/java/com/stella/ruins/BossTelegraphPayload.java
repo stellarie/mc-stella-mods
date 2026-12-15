@@ -25,6 +25,9 @@ public record BossTelegraphPayload(
 	public static final byte SHAPE_ASTROLABE = 0;
 	public static final byte SHAPE_CIRCLE = 1;
 	public static final byte SHAPE_CORRIDOR = 2;
+	public static final byte SHAPE_COMET = 3;
+	public static final byte SHAPE_PILLAR = 4;
+	public static final byte SHAPE_SHOCKWAVE = 5;
 	public static final int NO_SOURCE = -1;
 
 	private static final double RANGE_SQ = 48.0 * 48.0;

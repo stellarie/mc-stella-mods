@@ -165,6 +165,17 @@ public final class CraterMobs {
 					WARNING_TICKS,
 					mob.getId()
 				);
+				BossTelegraphPayload.sendToNearby(
+					level,
+					BossTelegraphPayload.SHAPE_COMET,
+					spot,
+					0.0F,
+					1.1F,
+					(float) METEOR_START_HEIGHT,
+					0x82EBFF,
+					WARNING_TICKS,
+					mob.getId()
+				);
 				StellaRuins.LOGGER.debug("[RUINS] star golem {} marks {}", mob.getUUID(), spot);
 				warn(mob, level, spot, 0.0);
 			}
@@ -215,6 +226,28 @@ public final class CraterMobs {
 		}
 
 		private static void land(final Mob mob, final ServerLevel level, final Vec3 spot) {
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_SHOCKWAVE,
+				spot,
+				0.0F,
+				(float) (STRIKE_RADIUS * 1.35),
+				0.0F,
+				0x82EBFF,
+				14,
+				BossTelegraphPayload.NO_SOURCE
+			);
+			BossTelegraphPayload.sendToNearby(
+				level,
+				BossTelegraphPayload.SHAPE_PILLAR,
+				spot,
+				0.0F,
+				0.85F,
+				9.0F,
+				0xFFD24C,
+				16,
+				BossTelegraphPayload.NO_SOURCE
+			);
 			level.sendParticles(ParticleTypes.EXPLOSION, spot.x, spot.y + 0.5, spot.z, 2, 0.4, 0.2, 0.4, 0.0);
 			level.sendParticles(ParticleTypes.FLAME, spot.x, spot.y + 0.3, spot.z, 24, 0.8, 0.2, 0.8, 0.05);
 			level.sendParticles(ParticleTypes.END_ROD, spot.x, spot.y + 0.5, spot.z, 14, 0.7, 0.4, 0.7, 0.08);

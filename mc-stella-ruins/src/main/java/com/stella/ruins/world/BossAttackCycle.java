@@ -306,6 +306,7 @@ public final class BossAttackCycle {
 					entry.state = State.ACTIVE;
 					entry.stateStartTick = now;
 					entry.phaseEndTick = now + entry.spec.activeTicks();
+					emitAttackExecutionVfx(level, mob, entry.anchor, entry.spec);
 					entry.resolver.resolve(mob, level, entry.anchor);
 					if (!isMobValid(mob)) {
 						entries.remove(id);
@@ -450,5 +451,39 @@ public final class BossAttackCycle {
 				mob.getId()
 			);
 		}
+	}
+
+	private static void emitAttackExecutionVfx(
+		final ServerLevel level,
+		final Mob mob,
+		final Vec3 anchor,
+		final AttackSpec spec
+	) {
+		double radius = spec.cue().radius();
+		if (radius <= 0.0) {
+			return;
+		}
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_PILLAR,
+			anchor,
+			0.0F,
+			(float) Math.max(0.75, radius * 0.45),
+			8.0F,
+			0xFFD24C,
+			16,
+			BossTelegraphPayload.NO_SOURCE
+		);
+		BossTelegraphPayload.sendToNearby(
+			level,
+			BossTelegraphPayload.SHAPE_SHOCKWAVE,
+			anchor,
+			0.0F,
+			(float) (radius * 1.25),
+			0.0F,
+			0x82EBFF,
+			14,
+			BossTelegraphPayload.NO_SOURCE
+		);
 	}
 }

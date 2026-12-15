@@ -35,6 +35,9 @@ public final class BossTelegraphRenderer {
 	private static final Identifier TEX_ASTROLABE = StellaRuins.id("textures/effect/telegraph/astrolabe.png");
 	private static final Identifier TEX_SEAL_CIRCLE = StellaRuins.id("textures/effect/telegraph/seal_circle.png");
 	private static final Identifier TEX_CORRIDOR = StellaRuins.id("textures/effect/telegraph/corridor.png");
+	private static final Identifier TEX_COMET = StellaRuins.id("textures/effect/telegraph/comet.png");
+	private static final Identifier TEX_PILLAR = StellaRuins.id("textures/effect/telegraph/pillar.png");
+	private static final Identifier TEX_SHOCKWAVE = StellaRuins.id("textures/effect/telegraph/shockwave.png");
 
 	private static final List<ActiveTelegraph> ACTIVE = new ArrayList<>();
 
@@ -134,6 +137,31 @@ public final class BossTelegraphRenderer {
 		final float ageSeconds
 	) {
 		float urgency = 0.72F + 0.28F * progress;
+		if (telegraph.shape == BossTelegraphPayload.SHAPE_COMET) {
+			float startHeight = telegraph.width > 1.0F ? telegraph.width : 12.0F;
+			float dropY = startHeight * (1.0F - progress);
+			float orbSize = telegraph.radiusOrLength * (0.85F + 0.30F * progress);
+			float spin = ageSeconds * 160.0F;
+			submitCometOrb(poseStack, collector, TEX_COMET, dropY, orbSize, spin, telegraph.color, 0.95F * fadeIn);
+			return;
+		}
+		if (telegraph.shape == BossTelegraphPayload.SHAPE_PILLAR) {
+			float height = telegraph.width > 1.0F ? telegraph.width : 8.0F;
+			float grow = Mth.clamp(progress * 4.0F, 0.2F, 1.0F);
+			float fadeOut = (1.0F - progress) * (1.0F - progress);
+			float halfWidth = telegraph.radiusOrLength * (0.85F + 0.35F * progress);
+			submitPillar(poseStack, collector, TEX_PILLAR, halfWidth, height * grow, ageSeconds * 55.0F, telegraph.color, 0.92F * fadeOut);
+			return;
+		}
+		if (telegraph.shape == BossTelegraphPayload.SHAPE_SHOCKWAVE) {
+			float easeOut = 1.0F - (1.0F - progress) * (1.0F - progress);
+			float fadeOut = 1.0F - progress;
+			float outerRadius = Mth.lerp(easeOut, telegraph.radiusOrLength * 0.22F, telegraph.radiusOrLength * 1.15F);
+			submitSquare(poseStack, collector, TEX_SHOCKWAVE, outerRadius, ageSeconds * 36.0F, telegraph.color, 0.92F * fadeOut, 0);
+			float innerRadius = Mth.lerp(easeOut, telegraph.radiusOrLength * 0.12F, telegraph.radiusOrLength * 0.78F);
+			submitSquare(poseStack, collector, TEX_SHOCKWAVE, innerRadius, -ageSeconds * 54.0F, IMPACT_FLASH_COLOR, 0.65F * fadeOut * fadeOut, 1);
+			return;
+		}
 		if (telegraph.shape == BossTelegraphPayload.SHAPE_CORRIDOR) {
 			float halfWidth = telegraph.width * 0.5F;
 			float length = telegraph.radiusOrLength;
@@ -172,6 +200,13 @@ public final class BossTelegraphRenderer {
 			return;
 		}
 		float scale = 1.0F + 0.12F * flashProgress;
+		if (telegraph.shape == BossTelegraphPayload.SHAPE_PILLAR || telegraph.shape == BossTelegraphPayload.SHAPE_SHOCKWAVE) {
+			return;
+		}
+		if (telegraph.shape == BossTelegraphPayload.SHAPE_COMET) {
+			submitSquare(poseStack, collector, TEX_COMET, telegraph.radiusOrLength * (1.0F + 0.65F * flashProgress), 0.0F, IMPACT_FLASH_COLOR, 0.95F * alpha, 2);
+			return;
+		}
 		if (telegraph.shape == BossTelegraphPayload.SHAPE_CORRIDOR) {
 			submitCorridor(
 				poseStack, collector, TEX_CORRIDOR, telegraph.yawDeg,
@@ -244,6 +279,106 @@ public final class BossTelegraphRenderer {
 			(pose, consumer) -> emitQuad(pose, consumer, -halfWidth, halfWidth, 0.0F, length, r, g, b, a)
 		);
 		poseStack.popPose();
+	}
+
+	private static void submitCometOrb(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final float yOffset,
+		final float halfSize,
+		final float spinDeg,
+		final int rgb,
+		final float alpha
+	) {
+		int a = Mth.clamp((int) (alpha * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+
+		poseStack.pushPose();
+		poseStack.translate(0.0, yOffset, 0.0);
+		poseStack.last().pose().rotateY((float) Math.toRadians(spinDeg));
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(texture),
+			(pose, consumer) -> {
+				emitVerticalQuad(pose, consumer, -halfSize, halfSize, -halfSize, halfSize, 0.0F, r, g, b, a);
+				emitVerticalQuadZ(pose, consumer, -halfSize, halfSize, -halfSize, halfSize, 0.0F, r, g, b, a);
+				emitQuad(pose, consumer, -halfSize, halfSize, -halfSize, halfSize, r, g, b, a);
+			}
+		);
+		poseStack.popPose();
+	}
+
+	private static void submitPillar(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final Identifier texture,
+		final float halfWidth,
+		final float height,
+		final float spinDeg,
+		final int rgb,
+		final float alpha
+	) {
+		int a = Mth.clamp((int) (alpha * 255.0F), 0, 255);
+		if (a <= 0) {
+			return;
+		}
+		int r = (rgb >> 16) & 0xFF;
+		int g = (rgb >> 8) & 0xFF;
+		int b = rgb & 0xFF;
+
+		poseStack.pushPose();
+		poseStack.last().pose().rotateY((float) Math.toRadians(spinDeg));
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(texture),
+			(pose, consumer) -> {
+				emitVerticalQuad(pose, consumer, -halfWidth, halfWidth, 0.0F, height, 0.0F, r, g, b, a);
+				emitVerticalQuadZ(pose, consumer, -halfWidth, halfWidth, 0.0F, height, 0.0F, r, g, b, a);
+			}
+		);
+		poseStack.popPose();
+	}
+
+	private static void emitVerticalQuad(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minX, final float maxX,
+		final float minY, final float maxY,
+		final float z,
+		final int r, final int g, final int b, final int a
+	) {
+		consumer.addVertex(pose, minX, minY, z).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, minX, maxY, z).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, maxX, maxY, z).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+		consumer.addVertex(pose, maxX, minY, z).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 0.0F, 1.0F);
+	}
+
+	private static void emitVerticalQuadZ(
+		final PoseStack.Pose pose,
+		final VertexConsumer consumer,
+		final float minZ, final float maxZ,
+		final float minY, final float maxY,
+		final float x,
+		final int r, final int g, final int b, final int a
+	) {
+		consumer.addVertex(pose, x, minY, minZ).setColor(r, g, b, a).setUv(0.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
+		consumer.addVertex(pose, x, maxY, minZ).setColor(r, g, b, a).setUv(0.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
+		consumer.addVertex(pose, x, maxY, maxZ).setColor(r, g, b, a).setUv(1.0F, 0.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
+		consumer.addVertex(pose, x, minY, maxZ).setColor(r, g, b, a).setUv(1.0F, 1.0F)
+			.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 1.0F, 0.0F, 0.0F);
 	}
 
 	private static void emitQuad(
