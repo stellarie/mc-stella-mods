@@ -68,11 +68,19 @@ public final class TowerElementalSkills {
 
 	private static final int FIRE_HAZARD_TICKS = 60;            // 3s
 	private static final double FIRE_HAZARD_RADIUS = 2.5;
+	private static final int FIRE_ARMOR_SHRED_TICKS = 120;      // 6s
+	private static final double FIRE_ARMOR_SHRED_AMOUNT = -0.20;
+	private static final int FIRE_ATK_BUFF_TICKS = 100;         // 5s
+	private static final double FIRE_ATK_BUFF_AMOUNT = 0.30;
 	private static final int CINDER_COUNTER_TICKS = 80;         // 4s
 	private static final float CINDER_COUNTER_REDUCTION = 0.30F;
 	private static final double CINDER_COUNTER_RANGE = 3.0;
 
 	private static final int CRYO_ROOT_TICKS = 30;              // 1.5s
+	private static final int CRYO_SLOWNESS_TICKS = 80;          // 4s
+	private static final int ICE_OFFENSIVE_BUFF_TICKS = 100;    // 5s
+	private static final double ICE_OFFENSIVE_SPEED_AMOUNT = 0.20;
+	private static final double ICE_OFFENSIVE_ARMOR_AMOUNT = 6.0;
 	private static final int GLACIAL_SHELL_MAX_TICKS = 200;     // 10s
 	private static final float GLACIAL_SHELL_RATIO = 0.25F;
 	private static final double GLACIAL_WAVE_RADIUS = 4.0;
@@ -80,17 +88,21 @@ public final class TowerElementalSkills {
 	private static final double VOLTAIC_CHAIN_RADIUS = 6.0;
 	private static final int VOLTAIC_CHAIN_MAX = 3;
 	private static final int VOLTAIC_COOLDOWN_ADD_TICKS = 30;   // 1.5s
+	private static final int LIGHTNING_SPEED_BUFF_TICKS = 100;  // 5s
+	private static final double LIGHTNING_SPEED_BUFF_AMOUNT = 0.35;
 	private static final double STORM_BLINK_DISTANCE = 6.0;
 	private static final int STATIC_HAZARD_TICKS = 80;          // 4s
 	private static final double STATIC_HAZARD_RADIUS = 2.5;
 
-	private static final int ARMOR_SHRED_TICKS = 100;           // 5s
-	private static final double ARMOR_SHRED_AMOUNT = -0.25;
+	private static final int EARTH_ARMOR_SHRED_TICKS = 100;     // 5s
+	private static final double EARTH_ARMOR_SHRED_AMOUNT = -0.25;
+	private static final int EARTH_KB_BUFF_TICKS = 80;          // 4s
 	private static final int MONOLITH_STANCE_TICKS = 80;        // 4s
 	private static final float MONOLITH_STANCE_REDUCTION = 0.50F;
 
-	private static final float VOID_SIPHON_RATIO = 0.06F;
-	private static final float VOID_SIPHON_HEAL_MULT = 3.0F;
+	private static final int ABYSSAL_HEX_TICKS = 100;           // 5s
+	private static final double ABYSSAL_HEX_DAMAGE_REDUCTION = -0.20;
+	private static final float ABYSSAL_HEX_HEAL_RATIO = 0.12F;
 	private static final int ECLIPSE_DODGE_CHARGES = 2;
 	private static final int ECLIPSE_PHASE_MAX_TICKS = 120;     // 6s
 
@@ -106,7 +118,12 @@ public final class TowerElementalSkills {
 	private static final double SHADOW_BUFF_DAMAGE = 0.30;
 	private static final float SHADOW_BUFF_LIFESTEAL = 0.25F;
 
-	private static final Identifier ARMOR_SHRED_ID = StellaTower.id("tectonic_armor_shred");
+	private static final Identifier ARMOR_SHRED_ID = StellaTower.id("elemental_armor_shred");
+	private static final Identifier ABYSSAL_HEX_ID = StellaTower.id("abyssal_hex_damage_down");
+	private static final Identifier OFFENSIVE_BUFF_DAMAGE_ID = StellaTower.id("elemental_offensive_buff_damage");
+	private static final Identifier OFFENSIVE_BUFF_SPEED_ID = StellaTower.id("elemental_offensive_buff_speed");
+	private static final Identifier OFFENSIVE_BUFF_ARMOR_ID = StellaTower.id("elemental_offensive_buff_armor");
+	private static final Identifier OFFENSIVE_BUFF_KB_ID = StellaTower.id("elemental_offensive_buff_knockback");
 	private static final Identifier MONOLITH_KB_ID = StellaTower.id("monolith_knockback_immunity");
 	private static final Identifier SELF_BUFF_DAMAGE_ID = StellaTower.id("elemental_self_buff_damage");
 	private static final Identifier SELF_BUFF_SPEED_ID = StellaTower.id("elemental_self_buff_speed");
@@ -138,6 +155,7 @@ public final class TowerElementalSkills {
 		int selfBuffCooldown;
 		int selfBuffTelegraphTicks;
 		int selfBuffTicks;
+		int offensiveBuffTicks;
 		int telegraphTicks;
 		@Nullable UUID telegraphTarget;
 		@Nullable Vec3 lockedPos;
@@ -180,6 +198,7 @@ public final class TowerElementalSkills {
 	private static final Map<ResourceKey<Level>, List<GroundHazard>> HAZARDS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> ROOTED_TARGETS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> ARMOR_SHREDS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> ABYSSAL_HEXES = new ConcurrentHashMap<>();
 	private static final Set<UUID> DAMAGE_REENTRY_GUARD = ConcurrentHashMap.newKeySet();
 
 	private static boolean registered;
@@ -200,6 +219,7 @@ public final class TowerElementalSkills {
 			}
 			ROOTED_TARGETS.remove(entity.getUUID());
 			removeArmorShred(entity);
+			removeAbyssalHex(entity);
 		});
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register(TowerElementalSkills::allowDamage);
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(TowerElementalSkills::afterDamage);
@@ -241,6 +261,7 @@ public final class TowerElementalSkills {
 		if (entity instanceof LivingEntity living) {
 			removeMonolithKnockback(living);
 			removeSelfBuffModifiers(living);
+			removeOffensiveBuffModifiers(living);
 		}
 	}
 
@@ -249,6 +270,7 @@ public final class TowerElementalSkills {
 		HAZARDS.clear();
 		ROOTED_TARGETS.clear();
 		ARMOR_SHREDS.clear();
+		ABYSSAL_HEXES.clear();
 		DAMAGE_REENTRY_GUARD.clear();
 	}
 
@@ -259,6 +281,7 @@ public final class TowerElementalSkills {
 		}
 		tickRootedTargets(server);
 		tickArmorShreds(server);
+		tickAbyssalHexes(server);
 	}
 
 	private static void tickLevelMobs(final ServerLevel level) {
@@ -330,6 +353,14 @@ public final class TowerElementalSkills {
 				removeSelfBuffModifiers(mob);
 			} else if (state.selfBuffTicks % 5 == 0) {
 				emitSelfBuffAura(level, mob, state.family);
+			}
+		}
+
+		// Tick active offensive skill self-buff
+		if (state.offensiveBuffTicks > 0) {
+			state.offensiveBuffTicks--;
+			if (state.offensiveBuffTicks == 0) {
+				removeOffensiveBuffModifiers(mob);
 			}
 		}
 
@@ -414,7 +445,7 @@ public final class TowerElementalSkills {
 			if (state.telegraphTicks == 0) {
 				LivingEntity resolvedTarget = resolveTarget(level, state.telegraphTarget, target);
 				Vec3 impactPos = state.lockedPos != null ? state.lockedPos : resolvedTarget.position();
-				executeOffensiveSkill(level, mob, resolvedTarget, impactPos, state.family);
+				executeOffensiveSkill(level, mob, resolvedTarget, impactPos, state);
 				state.telegraphTarget = null;
 				state.lockedPos = null;
 				state.offensiveCooldown = nextOffensiveCooldown(mob.getRandom());
@@ -541,59 +572,63 @@ public final class TowerElementalSkills {
 	}
 
 	private static void executeOffensiveSkill(final ServerLevel level, final Mob mob, final LivingEntity target,
-			final Vec3 impactPos, final SkillFamily family) {
-		switch (family) {
-			case FIRE -> executeMagmaEruption(level, mob, target, impactPos);
-			case ICE -> executeCryoShatter(level, mob, target);
-			case LIGHTNING -> executeVoltaicArc(level, mob, target);
-			case EARTH -> executeTectonicRupture(level, mob, target);
-			case SHADOW -> executeVoidSiphon(level, mob, target);
+			final Vec3 impactPos, final MobSkillState state) {
+		switch (state.family) {
+			case FIRE -> executeSearingBrand(level, mob, target, impactPos, state);
+			case ICE -> executePermafrostBind(level, mob, target, state);
+			case LIGHTNING -> executeStaticOverload(level, mob, target, state);
+			case EARTH -> executeTectonicStagger(level, mob, target, state);
+			case SHADOW -> executeAbyssalHex(level, mob, target);
 		}
 	}
 
-	/** Fire Offensive: Magma Eruption (8% target Max HP true scorch + 3s burning ground hazard). */
-	private static void executeMagmaEruption(final ServerLevel level, final Mob mob, final LivingEntity target, final Vec3 center) {
+	/** Fire Offensive: Searing Brand (-20% Armor Shred 6s + 3s ignite + +30% mob ATK 5s + 3s magma hazard). */
+	private static void executeSearingBrand(final ServerLevel level, final Mob mob, final LivingEntity target,
+			final Vec3 center, final MobSkillState state) {
 		level.playSound(null, BlockPos.containing(center), SoundEvents.FIRECHARGE_USE, SoundSource.HOSTILE, 1.0F, 0.85F);
 		level.sendParticles(ParticleTypes.LAVA, center.x, center.y + 0.4, center.z, 14, 0.8, 0.3, 0.8, 0.08);
 		level.sendParticles(ParticleTypes.FLAME, center.x, center.y + 0.3, center.z, 20, 1.0, 0.25, 1.0, 0.06);
 
 		if (target.distanceToSqr(center) <= (FIRE_HAZARD_RADIUS + 1.0) * (FIRE_HAZARD_RADIUS + 1.0)) {
-			float scorch = Math.max(2.0F, target.getMaxHealth() * 0.08F);
-			target.hurtServer(level, level.damageSources().onFire(), scorch);
+			applyArmorShred(target, FIRE_ARMOR_SHRED_AMOUNT, FIRE_ARMOR_SHRED_TICKS);
 			target.igniteForSeconds(3);
 		}
+		removeOffensiveBuffModifiers(mob);
+		addTransient(mob, Attributes.ATTACK_DAMAGE, OFFENSIVE_BUFF_DAMAGE_ID, FIRE_ATK_BUFF_AMOUNT, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+		state.offensiveBuffTicks = FIRE_ATK_BUFF_TICKS;
 		addHazard(level, new GroundHazard(mob.getUUID(), HazardKind.MAGMA, center, FIRE_HAZARD_RADIUS, FIRE_HAZARD_TICKS));
 	}
 
-	/** Ice Offensive: Cryo Shatter (1.5s true root via zeroing horizontal velocity + bonus shatter hit if already slowed/chilled). */
-	private static void executeCryoShatter(final ServerLevel level, final Mob mob, final LivingEntity target) {
-		boolean chilled = target.hasEffect(MobEffects.SLOWNESS) || target.isFreezing() || target.getTicksFrozen() > 0;
-		level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 0.9F, chilled ? 1.35F : 0.9F);
+	/** Ice Offensive: Permafrost Bind (1.5s true root + Slowness III 4s + brief frost speed/armor boost on mob). */
+	private static void executePermafrostBind(final ServerLevel level, final Mob mob, final LivingEntity target,
+			final MobSkillState state) {
+		level.playSound(null, target.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.HOSTILE, 0.9F, 1.15F);
 		level.sendParticles(ParticleTypes.SNOWFLAKE, target.getX(), target.getY() + 0.8, target.getZ(), 22, 0.6, 0.5, 0.6, 0.06);
 
 		ROOTED_TARGETS.put(target.getUUID(), CRYO_ROOT_TICKS);
 		Vec3 vel = target.getDeltaMovement();
 		target.setDeltaMovement(0.0, vel.y, 0.0);
 		target.needsSync = true;
+		target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, CRYO_SLOWNESS_TICKS, 2));
 
-		if (chilled) {
-			float shatterDamage = Math.max(4.0F, target.getMaxHealth() * 0.06F);
-			target.hurtServer(level, level.damageSources().freeze(), shatterDamage);
-			level.sendParticles(ParticleTypes.CRIT, target.getX(), target.getY() + 1.0, target.getZ(), 12, 0.4, 0.4, 0.4, 0.1);
-		} else {
-			target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 60, 0));
-		}
+		removeOffensiveBuffModifiers(mob);
+		addTransient(mob, Attributes.MOVEMENT_SPEED, OFFENSIVE_BUFF_SPEED_ID, ICE_OFFENSIVE_SPEED_AMOUNT, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+		addTransient(mob, Attributes.ARMOR, OFFENSIVE_BUFF_ARMOR_ID, ICE_OFFENSIVE_ARMOR_AMOUNT, AttributeModifier.Operation.ADD_VALUE);
+		state.offensiveBuffTicks = ICE_OFFENSIVE_BUFF_TICKS;
 	}
 
-	/** Lightning Offensive: Voltaic Arc (chain-lightning bouncing to nearby summons/allies + +1.5s to player item cooldowns). */
-	private static void executeVoltaicArc(final ServerLevel level, final Mob mob, final LivingEntity primary) {
+	/** Lightning Offensive: Static Overload (+1.5s item cooldowns + +35% mob Speed 5s + visual spark chain-arcs). */
+	private static void executeStaticOverload(final ServerLevel level, final Mob mob, final LivingEntity primary,
+			final MobSkillState state) {
 		level.playSound(null, primary.blockPosition(), SoundEvents.LIGHTNING_BOLT_IMPACT, SoundSource.HOSTILE, 0.6F, 1.5F);
-		float baseDamage = Math.max(3.0F, baseAttackDamage(mob) * 0.75F);
 		emitBeam(level, mob.getEyePosition(), primary.getEyePosition(), ParticleTypes.ELECTRIC_SPARK);
-		primary.hurtServer(level, level.damageSources().lightningBolt(), baseDamage);
 		if (primary instanceof ServerPlayer player) {
 			extendPlayerCooldowns(player, VOLTAIC_COOLDOWN_ADD_TICKS);
 		}
+
+		removeOffensiveBuffModifiers(mob);
+		addTransient(mob, Attributes.MOVEMENT_SPEED, OFFENSIVE_BUFF_SPEED_ID, LIGHTNING_SPEED_BUFF_AMOUNT, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
+		state.offensiveBuffTicks = LIGHTNING_SPEED_BUFF_TICKS;
 
 		AABB box = primary.getBoundingBox().inflate(VOLTAIC_CHAIN_RADIUS);
 		List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, box, entity ->
@@ -608,7 +643,6 @@ public final class TowerElementalSkills {
 				break;
 			}
 			emitBeam(level, from, bounceTarget.getEyePosition(), ParticleTypes.ELECTRIC_SPARK);
-			bounceTarget.hurtServer(level, level.damageSources().lightningBolt(), baseDamage * 0.75F);
 			if (bounceTarget instanceof ServerPlayer player) {
 				extendPlayerCooldowns(player, VOLTAIC_COOLDOWN_ADD_TICKS);
 			}
@@ -638,31 +672,34 @@ public final class TowerElementalSkills {
 		}
 	}
 
-	/** Earth Offensive: Tectonic Rupture (high knockup + -25% Armor Shred for 5s via transient attribute modifier). */
-	private static void executeTectonicRupture(final ServerLevel level, final Mob mob, final LivingEntity target) {
+	/** Earth Offensive: Tectonic Stagger (upward launch + -25% Armor Shred 5s + brief knockback immunity on mob). */
+	private static void executeTectonicStagger(final ServerLevel level, final Mob mob, final LivingEntity target,
+			final MobSkillState state) {
 		level.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 0.8F, 0.75F);
 		level.sendParticles(ParticleTypes.EXPLOSION, target.getX(), target.getY() + 0.3, target.getZ(), 3, 0.4, 0.1, 0.4, 0.04);
-
-		float damage = Math.max(3.0F, baseAttackDamage(mob) * 0.8F);
-		target.hurtServer(level, level.damageSources().mobAttack(mob), damage);
 
 		Vec3 vel = target.getDeltaMovement();
 		target.setDeltaMovement(vel.x * 0.4, 0.85, vel.z * 0.4);
 		target.needsSync = true;
 
-		applyArmorShred(target);
+		applyArmorShred(target, EARTH_ARMOR_SHRED_AMOUNT, EARTH_ARMOR_SHRED_TICKS);
+
+		removeOffensiveBuffModifiers(mob);
+		addTransient(mob, Attributes.KNOCKBACK_RESISTANCE, OFFENSIVE_BUFF_KB_ID, 1.0, AttributeModifier.Operation.ADD_VALUE);
+		state.offensiveBuffTicks = EARTH_KB_BUFF_TICKS;
 	}
 
-	/** Shadow Offensive: Void Siphon (drains 6% player Max HP & heals mob for 3x damage dealt). */
-	private static void executeVoidSiphon(final ServerLevel level, final Mob mob, final LivingEntity target) {
+	/** Shadow Offensive: Abyssal Hex (Weakness II / -20% outgoing damage 5s + heals mob for 12% Max HP). */
+	private static void executeAbyssalHex(final ServerLevel level, final Mob mob, final LivingEntity target) {
 		level.playSound(null, mob.blockPosition(), SoundEvents.WITHER_SHOOT, SoundSource.HOSTILE, 0.75F, 1.25F);
-		emitBeam(level, target.getEyePosition(), mob.getEyePosition(), ParticleTypes.PORTAL);
+		emitBeam(level, target.getEyePosition(), mob.getEyePosition(), ParticleTypes.REVERSE_PORTAL);
+		level.sendParticles(ParticleTypes.SCULK_SOUL, target.getX(), target.getY() + 0.9, target.getZ(), 10, 0.4, 0.4, 0.4, 0.04);
 
-		float drain = Math.max(2.0F, target.getMaxHealth() * VOID_SIPHON_RATIO);
-		float before = target.getHealth();
-		if (target.hurtServer(level, level.damageSources().magic(), drain)) {
-			float dealt = Math.max(0.0F, before - target.getHealth());
-			float healAmount = (dealt > 0.0F ? dealt : drain) * VOID_SIPHON_HEAL_MULT;
+		target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, ABYSSAL_HEX_TICKS, 1));
+		applyAbyssalHex(target);
+
+		float healAmount = mob.getMaxHealth() * ABYSSAL_HEX_HEAL_RATIO;
+		if (healAmount > 0.0F) {
 			mob.heal(healAmount);
 			level.sendParticles(ParticleTypes.HEART, mob.getX(), mob.getY() + mob.getBbHeight() + 0.2, mob.getZ(), 3, 0.3, 0.2, 0.3, 0.02);
 		}
@@ -756,13 +793,15 @@ public final class TowerElementalSkills {
 			return false;
 		}
 
-		// Fire: Cinder Counter (30% DR + melee flame burst back at attackers within 3b)
+		// Fire: Cinder Counter (30% DR + melee knockback and ignite at attackers within 3b)
 		if (state.cinderCounterTicks > 0) {
 			if (source.getEntity() instanceof LivingEntity attacker && attacker != mob
 					&& attacker.distanceToSqr(mob) <= CINDER_COUNTER_RANGE * CINDER_COUNTER_RANGE) {
-				float burst = Math.max(2.0F, mob.getMaxHealth() * 0.03F);
+				Vec3 push = attacker.position().subtract(mob.position());
+				Vec3 dir = push.horizontalDistanceSqr() > 1.0E-4 ? new Vec3(push.x, 0.0, push.z).normalize() : new Vec3(1.0, 0.0, 0.0);
+				attacker.setDeltaMovement(dir.x * 0.75, 0.28, dir.z * 0.75);
+				attacker.needsSync = true;
 				attacker.igniteForSeconds(2);
-				attacker.hurtServer(level, level.damageSources().onFire(), burst);
 				level.sendParticles(ParticleTypes.FLAME, attacker.getX(), attacker.getY() + 0.8, attacker.getZ(), 12, 0.4, 0.4, 0.4, 0.06);
 				level.playSound(null, mob.blockPosition(), SoundEvents.FIRECHARGE_USE, SoundSource.HOSTILE, 0.8F, 1.2F);
 			}
@@ -871,10 +910,11 @@ public final class TowerElementalSkills {
 			);
 			for (LivingEntity victim : victims) {
 				if (hazard.kind == HazardKind.MAGMA) {
-					victim.hurtServer(level, level.damageSources().onFire(), 2.5F);
 					victim.igniteForSeconds(2);
+					victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 30, 0));
 				} else {
-					victim.hurtServer(level, level.damageSources().lightningBolt(), 2.5F);
+					victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 30, 1));
+					level.sendParticles(ParticleTypes.ELECTRIC_SPARK, victim.getX(), victim.getY() + 0.8, victim.getZ(), 8, 0.3, 0.4, 0.3, 0.05);
 				}
 			}
 		}
@@ -907,14 +947,14 @@ public final class TowerElementalSkills {
 		}
 	}
 
-	private static void applyArmorShred(final LivingEntity target) {
+	private static void applyArmorShred(final LivingEntity target, final double amount, final int durationTicks) {
 		AttributeInstance armor = target.getAttribute(Attributes.ARMOR);
 		if (armor == null) {
 			return;
 		}
 		armor.removeModifier(ARMOR_SHRED_ID);
-		armor.addTransientModifier(new AttributeModifier(ARMOR_SHRED_ID, ARMOR_SHRED_AMOUNT, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
-		ARMOR_SHREDS.put(target.getUUID(), ARMOR_SHRED_TICKS);
+		armor.addTransientModifier(new AttributeModifier(ARMOR_SHRED_ID, amount, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+		ARMOR_SHREDS.put(target.getUUID(), durationTicks);
 	}
 
 	private static void removeArmorShred(final LivingEntity target) {
@@ -939,6 +979,47 @@ public final class TowerElementalSkills {
 					AttributeInstance armor = entity.getAttribute(Attributes.ARMOR);
 					if (armor != null) {
 						armor.removeModifier(ARMOR_SHRED_ID);
+					}
+				}
+				it.remove();
+			} else {
+				entry.setValue(left);
+			}
+		}
+	}
+
+	private static void applyAbyssalHex(final LivingEntity target) {
+		AttributeInstance atk = target.getAttribute(Attributes.ATTACK_DAMAGE);
+		if (atk == null) {
+			return;
+		}
+		atk.removeModifier(ABYSSAL_HEX_ID);
+		atk.addTransientModifier(new AttributeModifier(ABYSSAL_HEX_ID, ABYSSAL_HEX_DAMAGE_REDUCTION, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+		ABYSSAL_HEXES.put(target.getUUID(), ABYSSAL_HEX_TICKS);
+	}
+
+	private static void removeAbyssalHex(final LivingEntity target) {
+		ABYSSAL_HEXES.remove(target.getUUID());
+		AttributeInstance atk = target.getAttribute(Attributes.ATTACK_DAMAGE);
+		if (atk != null) {
+			atk.removeModifier(ABYSSAL_HEX_ID);
+		}
+	}
+
+	private static void tickAbyssalHexes(final MinecraftServer server) {
+		if (ABYSSAL_HEXES.isEmpty()) {
+			return;
+		}
+		Iterator<Map.Entry<UUID, Integer>> it = ABYSSAL_HEXES.entrySet().iterator();
+		while (it.hasNext()) {
+			Map.Entry<UUID, Integer> entry = it.next();
+			int left = entry.getValue() - 1;
+			if (left <= 0) {
+				LivingEntity entity = findLiving(server, entry.getKey());
+				if (entity != null) {
+					AttributeInstance atk = entity.getAttribute(Attributes.ATTACK_DAMAGE);
+					if (atk != null) {
+						atk.removeModifier(ABYSSAL_HEX_ID);
 					}
 				}
 				it.remove();
@@ -1034,6 +1115,13 @@ public final class TowerElementalSkills {
 		removeModifier(mob, Attributes.KNOCKBACK_RESISTANCE, SELF_BUFF_KB_ID);
 	}
 
+	private static void removeOffensiveBuffModifiers(final LivingEntity mob) {
+		removeModifier(mob, Attributes.ATTACK_DAMAGE, OFFENSIVE_BUFF_DAMAGE_ID);
+		removeModifier(mob, Attributes.MOVEMENT_SPEED, OFFENSIVE_BUFF_SPEED_ID);
+		removeModifier(mob, Attributes.ARMOR, OFFENSIVE_BUFF_ARMOR_ID);
+		removeModifier(mob, Attributes.KNOCKBACK_RESISTANCE, OFFENSIVE_BUFF_KB_ID);
+	}
+
 	private static void removeModifier(final LivingEntity mob, final net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attr,
 			final Identifier id) {
 		AttributeInstance instance = mob.getAttribute(attr);
@@ -1081,13 +1169,6 @@ public final class TowerElementalSkills {
 			}
 		}
 		return null;
-	}
-
-	private static float baseAttackDamage(final Mob mob) {
-		if (mob.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE)) {
-			return (float) mob.getAttributeValue(Attributes.ATTACK_DAMAGE);
-		}
-		return 4.0F;
 	}
 
 	private static ParticleOptions particleOf(final SkillFamily family) {
