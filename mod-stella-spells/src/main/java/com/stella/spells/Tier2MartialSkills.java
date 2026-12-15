@@ -139,8 +139,8 @@ public final class Tier2MartialSkills {
 		}
 		Vec3 pos = caster.position();
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "aegis_fortress",
-			pos, pos.add(0.0, 1.0, 0.0), (float) radius, WARLORD_GOLD, 16, caster.getId()
+			level, SpellEffectPayload.KIND_SHIELD_PLATES, "aegis_fortress",
+			pos, pos.add(0.0, 1.0, 0.0), (float) radius, WARLORD_GOLD, 22, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.CRIT, pos.x, pos.y + 1.0, pos.z, 24, 1.2, 0.6, 1.2, 0.15);
 		level.playSound(null, caster.blockPosition(), SoundEvents.ANVIL_LAND, SoundSource.PLAYERS, 1.0F, 0.8F);
@@ -297,8 +297,8 @@ public final class Tier2MartialSkills {
 			hitFighter(caster, foe, 13.5F, modifiers);
 		}
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "iron_tempest",
-			center, center.add(0.0, 1.0, 0.0), (float) radius, WARLORD_IRON, 16, caster.getId()
+			level, SpellEffectPayload.KIND_VORTEX_RIBBONS, "iron_tempest",
+			center, center.add(0.0, 1.0, 0.0), (float) radius, WARLORD_IRON, 18, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.SWEEP_ATTACK, center.x, center.y + 1.0, center.z, 12, 2.0, 0.4, 2.0, 0.0);
 		level.playSound(null, caster.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 1.3F, 0.65F);
@@ -384,8 +384,8 @@ public final class Tier2MartialSkills {
 			knockbackAway(center, foe, 0.85, 0.3);
 		}
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "colossus_guard",
-			center, center.add(0.0, 1.0, 0.0), (float) radius, WARLORD_IRON, 16, caster.getId()
+			level, SpellEffectPayload.KIND_SHIELD_PLATES, "colossus_guard",
+			center, center.add(0.0, 1.0, 0.0), (float) radius, WARLORD_IRON, 22, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.ENCHANTED_HIT, center.x, center.y + 1.0, center.z, 24, 1.5, 0.6, 1.5, 0.1);
 		level.playSound(null, caster.blockPosition(), SoundEvents.SHIELD_BLOCK.value(), SoundSource.PLAYERS, 1.2F, 0.75F);
@@ -464,8 +464,8 @@ public final class Tier2MartialSkills {
 			hitArcher(caster, foe, 13.0F, modifiers);
 		}
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "starfall_barrage",
-			center, center.add(0.0, 4.0, 0.0), (float) radius, DEADEYE_ASTRAL, 20, caster.getId()
+			level, SpellEffectPayload.KIND_RAIN_STREAKS, "starfall_barrage",
+			center, center.add(0.0, 4.0, 0.0), (float) radius, DEADEYE_ASTRAL, 22, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.END_ROD, center.x, center.y + 3.0, center.z, 36, 3.0, 1.5, 3.0, 0.08);
 		level.playSound(null, caster.blockPosition(), SoundEvents.ARROW_SHOOT, SoundSource.PLAYERS, 1.2F, 1.3F);
@@ -536,8 +536,8 @@ public final class Tier2MartialSkills {
 			foe.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, snareTicks, 3));
 		}
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "gale_dash",
-			origin, dest, (float) snareRadius, DEADEYE_GALE, 14, caster.getId()
+			level, SpellEffectPayload.KIND_VORTEX_RIBBONS, "gale_dash",
+			origin, dest, (float) snareRadius, DEADEYE_GALE, 16, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.GUST, origin.x, origin.y + 0.5, origin.z, 6, 1.0, 0.3, 1.0, 0.05);
 		level.playSound(null, caster.blockPosition(), SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.PLAYERS, 1.1F, 1.25F);
@@ -698,8 +698,8 @@ public final class Tier2MartialSkills {
 			knockbackAway(takeoff, foe, 0.9, 0.45);
 		}
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "skyward_vault",
-			takeoff, takeoff.add(0.0, 2.5, 0.0), (float) radius, DEADEYE_GALE, 14, caster.getId()
+			level, SpellEffectPayload.KIND_VORTEX_RIBBONS, "skyward_vault",
+			takeoff, takeoff.add(0.0, 2.5, 0.0), (float) radius, DEADEYE_GALE, 16, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.EXPLOSION, takeoff.x, takeoff.y + 0.4, takeoff.z, 6, 1.2, 0.3, 1.2, 0.05);
 		level.playSound(null, caster.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.0F, 1.2F);
@@ -724,8 +724,8 @@ public final class Tier2MartialSkills {
 			foe.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, ticks, 0));
 		}
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "venomous_rain",
-			center, center.add(0.0, 2.5, 0.0), (float) radius, DEADEYE_VENOM, 18, caster.getId()
+			level, SpellEffectPayload.KIND_RAIN_STREAKS, "venomous_rain",
+			center, center.add(0.0, 2.5, 0.0), (float) radius, DEADEYE_VENOM, 22, caster.getId()
 		);
 		level.sendParticles(ParticleTypes.SNEEZE, center.x, center.y + 1.5, center.z, 30, 2.2, 1.0, 2.2, 0.05);
 		level.playSound(null, caster.blockPosition(), SoundEvents.SPLASH_POTION_BREAK, SoundSource.PLAYERS, 1.1F, 0.9F);

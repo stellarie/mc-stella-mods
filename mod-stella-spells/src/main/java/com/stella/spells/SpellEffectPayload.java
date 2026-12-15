@@ -34,6 +34,10 @@ public record SpellEffectPayload(
 	public static final byte KIND_CRESCENT = 6;
 	public static final byte KIND_SILENT_DOME = 7;
 	public static final byte KIND_NEGATIVE_FIELD = 8;
+	public static final byte KIND_SHIELD_PLATES = 9;
+	public static final byte KIND_VORTEX_RIBBONS = 10;
+	public static final byte KIND_RAIN_STREAKS = 11;
+	public static final byte KIND_HALO_RINGS = 12;
 
 	private static final double RANGE_SQ = 32.0 * 32.0;
 

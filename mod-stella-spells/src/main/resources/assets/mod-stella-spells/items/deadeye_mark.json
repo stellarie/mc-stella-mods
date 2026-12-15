@@ -21,11 +21,11 @@
 			"component": "mod-stella-spells:awakened",
 			"on_true": {
 				"type": "minecraft:model",
-				"model": "mod-stella-spells:item/hunters_mark_awakened"
+				"model": "mod-stella-spells:item/deadeye_mark_awakened"
 			},
 			"on_false": {
 				"type": "minecraft:model",
-				"model": "mod-stella-spells:item/hunters_mark"
+				"model": "mod-stella-spells:item/deadeye_mark"
 			}
 		}
 	}

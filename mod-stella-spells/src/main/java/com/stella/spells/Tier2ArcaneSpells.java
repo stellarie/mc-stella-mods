@@ -104,8 +104,8 @@ public final class Tier2ArcaneSpells {
 			center, center, (float) radius, 0x5B2EFF, 24, seed
 		);
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "astral_singularity",
-			center, center, (float) radius, 0xB37CFF, 16, seed
+			level, SpellEffectPayload.KIND_VORTEX_RIBBONS, "astral_singularity",
+			center, center, (float) radius, 0xB37CFF, 20, seed
 		);
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_FLARE, "astral_singularity",
@@ -169,8 +169,8 @@ public final class Tier2ArcaneSpells {
 			center, center, (float) radius, 0xC89BFF, 30, seed
 		);
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "chrono_stasis",
-			center, center, (float) radius, 0x7CEBFF, 16, seed
+			level, SpellEffectPayload.KIND_VORTEX_RIBBONS, "chrono_stasis",
+			center, center, (float) radius, 0x7CEBFF, 20, seed
 		);
 		playSound(level, center, SoundEvents.CONDUIT_ACTIVATE, 1.0F, 1.25F);
 		return true;
@@ -402,8 +402,8 @@ public final class Tier2ArcaneSpells {
 			center, center, (float) radius, 0x74D7FF, 26, seed
 		);
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "frostbite_domain",
-			center, center, (float) radius, 0xC7F2FF, 16, seed
+			level, SpellEffectPayload.KIND_RAIN_STREAKS, "frostbite_domain",
+			center, center, (float) radius, 0xC7F2FF, 22, seed
 		);
 		playSound(level, center, SoundEvents.PLAYER_HURT_FREEZE, 1.1F, 0.85F);
 		return true;
@@ -459,8 +459,8 @@ public final class Tier2ArcaneSpells {
 		}
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "supernova_collapse",
-			center, center, (float) radius, 0xFFF099, 22, seed
+			level, SpellEffectPayload.KIND_RAIN_STREAKS, "supernova_collapse",
+			center, center, (float) radius, 0xFFF099, 24, seed
 		);
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_FLARE, "supernova_collapse",
@@ -560,8 +560,8 @@ public final class Tier2ArcaneSpells {
 		}
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "radiant_choir",
-			center, center, (float) radius, 0xFFF2A6, 20, seed
+			level, SpellEffectPayload.KIND_HALO_RINGS, "radiant_choir",
+			center, center, (float) radius, 0xFFF2A6, 22, seed
 		);
 		playSound(level, center, SoundEvents.AMETHYST_BLOCK_CHIME, 1.2F, 1.1F);
 		return true;
@@ -593,8 +593,8 @@ public final class Tier2ArcaneSpells {
 			center, center.add(0.0, 3.0, 0.0), 3.0F, 0xFFF9D9, 18, seed
 		);
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "seraphic_wings",
-			center, center, (float) radius, 0xFFE58F, 16, seed
+			level, SpellEffectPayload.KIND_HALO_RINGS, "seraphic_wings",
+			center, center, (float) radius, 0xFFE58F, 20, seed
 		);
 		playSound(level, center, SoundEvents.BEACON_POWER_SELECT, 1.0F, 1.4F);
 		return true;
@@ -649,8 +649,8 @@ public final class Tier2ArcaneSpells {
 		}
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SILENT_DOME, "sanctified_ward",
-			center, center, (float) radius, 0xFFE88C, 22, seed
+			level, SpellEffectPayload.KIND_SHIELD_PLATES, "sanctified_ward",
+			center, center, (float) radius, 0xFFE88C, 24, seed
 		);
 		playSound(level, center, SoundEvents.ENCHANTMENT_TABLE_USE, 1.0F, 1.2F);
 		return true;
@@ -739,8 +739,8 @@ public final class Tier2ArcaneSpells {
 		}
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "celestial_bell",
-			center, center, (float) radius, 0xFFE699, 20, seed
+			level, SpellEffectPayload.KIND_HALO_RINGS, "celestial_bell",
+			center, center, (float) radius, 0xFFE699, 22, seed
 		);
 		playSound(level, center, SoundEvents.BELL_BLOCK, 1.2F, 0.9F);
 		return true;
@@ -803,8 +803,8 @@ public final class Tier2ArcaneSpells {
 			center, center.add(0.0, 4.0, 0.0), (float) radius, 0xFFD24C, 20, seed
 		);
 		SpellEffectPayload.sendToNearby(
-			level, SpellEffectPayload.KIND_SHOCKWAVE, "dawnbreaker",
-			center, center, (float) radius, 0xFFF5B8, 18, seed
+			level, SpellEffectPayload.KIND_HALO_RINGS, "dawnbreaker",
+			center, center, (float) radius, 0xFFF5B8, 22, seed
 		);
 		playSound(level, center, SoundEvents.BEACON_ACTIVATE, 1.1F, 1.1F);
 		return true;
@@ -833,6 +833,10 @@ public final class Tier2ArcaneSpells {
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_FLARE, "apotheosis",
 			center, center.add(0.0, 3.0, 0.0), 4.0F, 0xFFF9D6, 22, seed
+		);
+		SpellEffectPayload.sendToNearby(
+			level, SpellEffectPayload.KIND_HALO_RINGS, "apotheosis",
+			center, center, 4.5F, 0xFFE87C, 24, seed
 		);
 		playSound(level, center, SoundEvents.TOTEM_USE, 1.0F, 1.0F);
 		return true;

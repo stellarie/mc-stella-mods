@@ -21,11 +21,11 @@
 			"component": "mod-stella-spells:awakened",
 			"on_true": {
 				"type": "minecraft:model",
-				"model": "mod-stella-spells:item/gale_step_awakened"
+				"model": "mod-stella-spells:item/gale_dash_awakened"
 			},
 			"on_false": {
 				"type": "minecraft:model",
-				"model": "mod-stella-spells:item/gale_step"
+				"model": "mod-stella-spells:item/gale_dash"
 			}
 		}
 	}

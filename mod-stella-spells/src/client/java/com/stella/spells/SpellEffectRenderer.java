@@ -78,8 +78,16 @@ final class SpellEffectRenderer {
 					renderCrescent(poseStack, collector, camera, effect, progress);
 				case SpellEffectPayload.KIND_SILENT_DOME ->
 					renderSilentDome(poseStack, collector, camera, effect, ageSeconds, partial);
-				case 8 -> // SpellEffectPayload.KIND_NEGATIVE_FIELD
+				case SpellEffectPayload.KIND_NEGATIVE_FIELD ->
 					renderNegativeField(poseStack, collector, camera, effect, ageSeconds, partial);
+				case SpellEffectPayload.KIND_SHIELD_PLATES ->
+					renderShieldPlates(poseStack, collector, camera, effect, progress, ageSeconds);
+				case SpellEffectPayload.KIND_VORTEX_RIBBONS ->
+					renderVortexRibbons(poseStack, collector, camera, effect, progress, ageSeconds);
+				case SpellEffectPayload.KIND_RAIN_STREAKS ->
+					renderRainStreaks(poseStack, collector, camera, effect, progress);
+				case SpellEffectPayload.KIND_HALO_RINGS ->
+					renderHaloRings(poseStack, collector, camera, effect, progress);
 				default -> {
 				}
 			}
@@ -766,6 +774,348 @@ final class SpellEffectRenderer {
 				}
 			);
 		}
+
+		poseStack.popPose();
+	}
+
+	private static void renderShieldPlates(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress,
+		final float ageSeconds
+	) {
+		float rise = Mth.clamp(progress / 0.18F, 0.0F, 1.0F);
+		float fadeOut = progress > 0.72F ? Mth.clamp((1.0F - progress) / 0.28F, 0.0F, 1.0F) : 1.0F;
+		float fade = rise * fadeOut;
+		int plateAlpha = Mth.clamp((int) (fade * 205.0F), 0, 255);
+		int rimAlpha = Mth.clamp((int) (fade * 235.0F), 0, 255);
+		if (plateAlpha <= 0) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+		int cr = (CORE_IVORY >> 16) & 0xFF;
+		int cg = (CORE_IVORY >> 8) & 0xFF;
+		int cb = CORE_IVORY & 0xFF;
+
+		float ringRadius = Mth.clamp(effect.radius * 0.65F, 1.35F, 4.5F);
+		float plateHeight = 1.9F * rise;
+		float baseY = 0.18F + 0.22F * Mth.sin(progress * (float) Math.PI);
+		int plateCount = 6;
+		float twoPi = (float) (Math.PI * 2.0);
+		float orbitOffset = ageSeconds * 1.15F + (effect.seed & 0xFF) * 0.025F;
+		float plateHalfArc = twoPi / (plateCount * 3.0F);
+
+		Vec3 rel = effect.start.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_RUNE_PILLAR),
+			(pose, consumer) -> {
+				for (int i = 0; i < plateCount; i++) {
+					float centerAngle = orbitOffset + twoPi * i / plateCount;
+					float a0 = centerAngle - plateHalfArc;
+					float a1 = centerAngle + plateHalfArc;
+					float x0 = Mth.cos(a0) * ringRadius;
+					float z0 = Mth.sin(a0) * ringRadius;
+					float x1 = Mth.cos(a1) * ringRadius;
+					float z1 = Mth.sin(a1) * ringRadius;
+					float y0 = baseY;
+					float y1 = baseY + plateHeight;
+
+					// Outer face
+					consumer.addVertex(pose, x0, y0, z0).setColor(r, g, b, plateAlpha).setUv(0.0F, 1.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					consumer.addVertex(pose, x0, y1, z0).setColor(r, g, b, plateAlpha).setUv(0.0F, 0.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					consumer.addVertex(pose, x1, y1, z1).setColor(r, g, b, plateAlpha).setUv(1.0F, 0.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					consumer.addVertex(pose, x1, y0, z1).setColor(r, g, b, plateAlpha).setUv(1.0F, 1.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+					// Inner face (double-sided)
+					consumer.addVertex(pose, x1, y0, z1).setColor(r, g, b, plateAlpha).setUv(1.0F, 1.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					consumer.addVertex(pose, x1, y1, z1).setColor(r, g, b, plateAlpha).setUv(1.0F, 0.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					consumer.addVertex(pose, x0, y1, z0).setColor(r, g, b, plateAlpha).setUv(0.0F, 0.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					consumer.addVertex(pose, x0, y0, z0).setColor(r, g, b, plateAlpha).setUv(0.0F, 1.0F)
+						.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+				}
+			}
+		);
+
+		// Luminous top trim on each shield plate
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+			(pose, consumer) -> {
+				Vec3 upSide = new Vec3(0.0, 1.0, 0.0);
+				float yTop = baseY + plateHeight;
+				for (int i = 0; i < plateCount; i++) {
+					float centerAngle = orbitOffset + twoPi * i / plateCount;
+					float a0 = centerAngle - plateHalfArc;
+					float a1 = centerAngle + plateHalfArc;
+					Vec3 p0 = new Vec3(Mth.cos(a0) * ringRadius, yTop, Mth.sin(a0) * ringRadius);
+					Vec3 p1 = new Vec3(Mth.cos(a1) * ringRadius, yTop, Mth.sin(a1) * ringRadius);
+					emitDoubleSidedRibbon(pose, consumer, p0, p1, upSide, 0.06F, cr, cg, cb, rimAlpha, 0.0F, 1.0F);
+				}
+			}
+		);
+
+		poseStack.popPose();
+	}
+
+	private static void renderVortexRibbons(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress,
+		final float ageSeconds
+	) {
+		float fadeIn = Mth.clamp(progress / 0.15F, 0.0F, 1.0F);
+		float fadeOut = progress > 0.65F ? Mth.clamp((1.0F - progress) / 0.35F, 0.0F, 1.0F) : 1.0F;
+		float fade = fadeIn * fadeOut;
+		int bodyAlpha = Mth.clamp((int) (fade * 215.0F), 0, 255);
+		int coreAlpha = Mth.clamp((int) (fade * 235.0F), 0, 255);
+		if (bodyAlpha <= 0) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+		int cr = (CORE_IVORY >> 16) & 0xFF;
+		int cg = (CORE_IVORY >> 8) & 0xFF;
+		int cb = CORE_IVORY & 0xFF;
+
+		float maxRadius = Math.max(1.2F, effect.radius);
+		float maxHeight = Math.min(3.2F, 1.4F + maxRadius * 0.25F);
+		int arms = 5;
+		int segments = 8;
+		float twoPi = (float) (Math.PI * 2.0);
+		float spin = ageSeconds * 4.5F + (effect.seed & 0xFF) * 0.025F;
+		Vec3 upSide = new Vec3(0.0, 1.0, 0.0);
+
+		Vec3 rel = effect.start.subtract(camera.pos);
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_BEAM_BODY),
+			(pose, consumer) -> {
+				for (int arm = 0; arm < arms; arm++) {
+					float armAngle = spin + twoPi * arm / arms;
+					for (int s = 0; s < segments; s++) {
+						float u0 = (float) s / segments;
+						float u1 = (float) (s + 1) / segments;
+						float r0 = maxRadius * (1.0F - 0.72F * u0) * (1.05F - 0.25F * progress);
+						float r1 = maxRadius * (1.0F - 0.72F * u1) * (1.05F - 0.25F * progress);
+						float a0 = armAngle + u0 * 2.4F;
+						float a1 = armAngle + u1 * 2.4F;
+						float y0 = 0.15F + u0 * maxHeight;
+						float y1 = 0.15F + u1 * maxHeight;
+						Vec3 p0 = new Vec3(Mth.cos(a0) * r0, y0, Mth.sin(a0) * r0);
+						Vec3 p1 = new Vec3(Mth.cos(a1) * r1, y1, Mth.sin(a1) * r1);
+						float halfW = 0.16F * (1.0F - 0.35F * u0);
+						emitDoubleSidedRibbon(pose, consumer, p0, p1, upSide, halfW, r, g, b, bodyAlpha, u0, u1);
+					}
+				}
+			}
+		);
+
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+			(pose, consumer) -> {
+				for (int arm = 0; arm < arms; arm++) {
+					float armAngle = spin + twoPi * arm / arms;
+					for (int s = 0; s < segments; s++) {
+						float u0 = (float) s / segments;
+						float u1 = (float) (s + 1) / segments;
+						float r0 = maxRadius * (1.0F - 0.72F * u0) * (1.05F - 0.25F * progress);
+						float r1 = maxRadius * (1.0F - 0.72F * u1) * (1.05F - 0.25F * progress);
+						float a0 = armAngle + u0 * 2.4F;
+						float a1 = armAngle + u1 * 2.4F;
+						float y0 = 0.15F + u0 * maxHeight;
+						float y1 = 0.15F + u1 * maxHeight;
+						Vec3 p0 = new Vec3(Mth.cos(a0) * r0, y0, Mth.sin(a0) * r0);
+						Vec3 p1 = new Vec3(Mth.cos(a1) * r1, y1, Mth.sin(a1) * r1);
+						float halfW = 0.055F * (1.0F - 0.35F * u0);
+						emitDoubleSidedRibbon(pose, consumer, p0, p1, upSide, halfW, cr, cg, cb, coreAlpha, u0, u1);
+					}
+				}
+			}
+		);
+
+		poseStack.popPose();
+	}
+
+	private static void renderRainStreaks(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		float fadeOut = progress > 0.75F ? Mth.clamp((1.0F - progress) / 0.25F, 0.0F, 1.0F) : 1.0F;
+		int haloAlpha = Mth.clamp((int) (fadeOut * 195.0F), 0, 255);
+		int coreAlpha = Mth.clamp((int) (fadeOut * 240.0F), 0, 255);
+		if (haloAlpha <= 0) {
+			return;
+		}
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+		int cr = (CORE_IVORY >> 16) & 0xFF;
+		int cg = (CORE_IVORY >> 8) & 0xFF;
+		int cb = CORE_IVORY & 0xFF;
+
+		float radius = Math.max(1.5F, effect.radius);
+		int streakCount = 18;
+		float dropHeight = 7.5F;
+		float streakLen = 2.1F;
+		Vec3 slantDir = new Vec3(0.22, -1.0, 0.12).normalize();
+		Vec3 rel = effect.start.subtract(camera.pos);
+
+		Random rng = new Random(effect.seed * 31L + 7L);
+		Vec3[] starts = new Vec3[streakCount];
+		Vec3[] ends = new Vec3[streakCount];
+		int activeCount = 0;
+		for (int i = 0; i < streakCount; i++) {
+			double angle = rng.nextDouble() * Math.PI * 2.0;
+			double dist = Math.sqrt(rng.nextDouble()) * radius;
+			float phase = rng.nextFloat() * 0.45F;
+			float localP = (progress - phase) / (1.0F - phase);
+			if (localP <= 0.0F || localP >= 1.0F) {
+				continue;
+			}
+			double tx = Math.cos(angle) * dist;
+			double tz = Math.sin(angle) * dist;
+			double headY = Mth.lerp(localP, dropHeight, 0.1);
+			Vec3 head = rel.add(tx + (dropHeight - headY) * 0.22, headY, tz + (dropHeight - headY) * 0.12);
+			Vec3 tail = head.subtract(slantDir.scale(streakLen));
+			starts[activeCount] = tail;
+			ends[activeCount] = head;
+			activeCount++;
+		}
+		if (activeCount == 0) {
+			return;
+		}
+
+		final int count = activeCount;
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_BEAM_HALO),
+			(pose, consumer) -> {
+				for (int i = 0; i < count; i++) {
+					Vec3 p0 = starts[i];
+					Vec3 p1 = ends[i];
+					Vec3 side = cameraSide(slantDir, p0.lerp(p1, 0.5));
+					emitDoubleSidedRibbon(pose, consumer, p0, p1, side, 0.13F, r, g, b, haloAlpha, 0.0F, 1.0F);
+				}
+			}
+		);
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+			(pose, consumer) -> {
+				for (int i = 0; i < count; i++) {
+					Vec3 p0 = starts[i];
+					Vec3 p1 = ends[i];
+					Vec3 side = cameraSide(slantDir, p0.lerp(p1, 0.5));
+					emitDoubleSidedRibbon(pose, consumer, p0, p1, side, 0.045F, cr, cg, cb, coreAlpha, 0.0F, 1.0F);
+				}
+			}
+		);
+	}
+
+	private static void renderHaloRings(
+		final PoseStack poseStack,
+		final SubmitNodeCollector collector,
+		final CameraRenderState camera,
+		final SpellEffectManager.ActiveEffect effect,
+		final float progress
+	) {
+		int r = (effect.color >> 16) & 0xFF;
+		int g = (effect.color >> 8) & 0xFF;
+		int b = effect.color & 0xFF;
+		int cr = (CORE_IVORY >> 16) & 0xFF;
+		int cg = (CORE_IVORY >> 8) & 0xFF;
+		int cb = CORE_IVORY & 0xFF;
+
+		float maxRadius = Mth.clamp(effect.radius, 1.8F, 9.0F);
+		int ringCount = 3;
+		int segments = 24;
+		float twoPi = (float) (Math.PI * 2.0);
+		Vec3 rel = effect.start.subtract(camera.pos);
+
+		poseStack.pushPose();
+		poseStack.translate(rel.x, rel.y, rel.z);
+
+		collector.submitCustomGeometry(
+			poseStack,
+			RenderTypes.entityTranslucent(TEX_BEAM_CORE),
+			(pose, consumer) -> {
+				for (int ring = 0; ring < ringCount; ring++) {
+					float rp = Mth.clamp(progress * 1.4F - ring * 0.2F, 0.0F, 1.0F);
+					if (rp <= 0.01F || rp >= 0.99F) {
+						continue;
+					}
+					float ringFade = Mth.sin(rp * (float) Math.PI);
+					int alpha = Mth.clamp((int) (ringFade * 225.0F), 0, 255);
+					if (alpha <= 0) {
+						continue;
+					}
+					float rad = maxRadius * (0.35F + 0.65F * rp);
+					float halfBand = 0.14F;
+					float innerR = Math.max(0.1F, rad - halfBand);
+					float outerR = rad + halfBand;
+					float y = 0.25F + rp * 3.0F + ring * 0.25F;
+					int rr = ring == 1 ? cr : r;
+					int gg = ring == 1 ? cg : g;
+					int bb = ring == 1 ? cb : b;
+
+					for (int seg = 0; seg < segments; seg++) {
+						float a0 = twoPi * seg / segments;
+						float a1 = twoPi * (seg + 1) / segments;
+						float c0 = Mth.cos(a0), s0 = Mth.sin(a0);
+						float c1 = Mth.cos(a1), s1 = Mth.sin(a1);
+						float ix0 = c0 * innerR, iz0 = s0 * innerR;
+						float ox0 = c0 * outerR, oz0 = s0 * outerR;
+						float ix1 = c1 * innerR, iz1 = s1 * innerR;
+						float ox1 = c1 * outerR, oz1 = s1 * outerR;
+
+						// Top face
+						consumer.addVertex(pose, ix0, y, iz0).setColor(rr, gg, bb, alpha).setUv(0.0F, 0.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox0, y, oz0).setColor(rr, gg, bb, alpha).setUv(1.0F, 0.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox1, y, oz1).setColor(rr, gg, bb, alpha).setUv(1.0F, 1.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ix1, y, iz1).setColor(rr, gg, bb, alpha).setUv(0.0F, 1.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+
+						// Bottom face (double-sided)
+						consumer.addVertex(pose, ix1, y, iz1).setColor(rr, gg, bb, alpha).setUv(0.0F, 1.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox1, y, oz1).setColor(rr, gg, bb, alpha).setUv(1.0F, 1.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ox0, y, oz0).setColor(rr, gg, bb, alpha).setUv(1.0F, 0.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+						consumer.addVertex(pose, ix0, y, iz0).setColor(rr, gg, bb, alpha).setUv(0.0F, 0.0F)
+							.setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(pose, 0.0F, 1.0F, 0.0F);
+					}
+				}
+			}
+		);
 
 		poseStack.popPose();
 	}
