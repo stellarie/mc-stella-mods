@@ -804,6 +804,7 @@ public final class TowerMobs {
 				if (tower.getEntity(mob.getUUID()) == null) {
 					tower.addFreshEntity(mob);
 				}
+				mob.addTag(TowerMerchantEffects.TOWER_WARDEN_TAG);
 				adopt(mob, floor, TowerElement.values()[random.nextInt(TowerElement.values().length)], TowerRank.ELITE);
 				encounter.hadCombatants = true;
 			}

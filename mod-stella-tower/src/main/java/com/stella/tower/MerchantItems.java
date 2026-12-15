@@ -100,6 +100,31 @@ public final class MerchantItems {
 		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, MERCHANTS_LUCKY_COIN_ID)).rarity(Rarity.RARE).stacksTo(1)
 			.component(ItemDescription.TYPE, lore("merchants_lucky_coin"))));
 
+	public static final Identifier CALAMITY_BELL_ID = StellaTower.id("calamity_bell");
+	public static final CalamityBellItem CALAMITY_BELL = Registry.register(BuiltInRegistries.ITEM, CALAMITY_BELL_ID, new CalamityBellItem(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, CALAMITY_BELL_ID)).rarity(Rarity.EPIC).stacksTo(1)
+			.component(ItemDescription.TYPE, lore("calamity_bell"))));
+
+	public static final Identifier SOVEREIGNS_WORLDBREAKER_ID = StellaTower.id("sovereigns_worldbreaker");
+	public static final Item SOVEREIGNS_WORLDBREAKER = Registry.register(BuiltInRegistries.ITEM, SOVEREIGNS_WORLDBREAKER_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, SOVEREIGNS_WORLDBREAKER_ID)).sword(ToolMaterial.NETHERITE, 7.0F, -2.8F)
+			.rarity(Rarity.EPIC).component(ItemDescription.TYPE, lore("sovereigns_worldbreaker"))));
+
+	public static final Identifier ASTRAL_SINGULARITY_STAFF_ID = StellaTower.id("astral_singularity_staff");
+	public static final AstralSingularityStaffItem ASTRAL_SINGULARITY_STAFF = Registry.register(BuiltInRegistries.ITEM, ASTRAL_SINGULARITY_STAFF_ID,
+		new AstralSingularityStaffItem(new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ASTRAL_SINGULARITY_STAFF_ID))
+			.sword(ToolMaterial.NETHERITE, 3.0F, -2.0F).rarity(Rarity.EPIC).component(ItemDescription.TYPE, lore("astral_singularity_staff"))));
+
+	public static final Identifier SERAPHIMS_DAWNBLADE_ID = StellaTower.id("seraphims_dawnblade");
+	public static final Item SERAPHIMS_DAWNBLADE = Registry.register(BuiltInRegistries.ITEM, SERAPHIMS_DAWNBLADE_ID, new Item(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, SERAPHIMS_DAWNBLADE_ID)).sword(ToolMaterial.NETHERITE, 5.0F, -2.2F)
+			.rarity(Rarity.EPIC).component(ItemDescription.TYPE, lore("seraphims_dawnblade"))));
+
+	public static final Identifier ECLIPSE_RAILBOW_ID = StellaTower.id("eclipse_railbow");
+	public static final EclipseRailbowItem ECLIPSE_RAILBOW = Registry.register(BuiltInRegistries.ITEM, ECLIPSE_RAILBOW_ID, new EclipseRailbowItem(
+		new Item.Properties().setId(ResourceKey.create(Registries.ITEM, ECLIPSE_RAILBOW_ID)).durability(1200).rarity(Rarity.EPIC)
+			.component(ItemDescription.TYPE, lore("eclipse_railbow"))));
+
 	private MerchantItems() {
 	}
 
