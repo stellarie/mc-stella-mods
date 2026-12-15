@@ -41,7 +41,7 @@ public class TowerGreatHallGameTest {
 		TowerTestSupport.result("hallPlans", "halls=" + halls + " wrong=" + wrong + " stuck=" + stuck + " zones=" + zones + " stations=" + stations + " shortest=" + shortest);
 		helper.assertTrue(wrong == 0, wrong + " boss plans are not great halls of eight steps under a vault");
 		helper.assertTrue(stuck == 0, stuck + " halls have no walk from the arrival to the portal");
-		helper.assertTrue(zones == 0 && stations == 0, "a boss floor holds " + zones + " safe zones and " + stations + " stations");
+		helper.assertTrue(zones == halls && stations == halls * 3, "a boss floor holds " + zones + " safe zones and " + stations + " stations");
 		helper.assertTrue(shortest >= 40, "the shortest walk down the nave is " + shortest);
 		helper.succeed();
 	}
@@ -71,7 +71,7 @@ public class TowerGreatHallGameTest {
 			boolean anvil = blocks.values().stream().anyMatch(state -> state.is(Blocks.ANVIL));
 			helper.assertTrue(table && furnace && anvil, "floor 1 of seed " + seed + " lacks one of the three blocks");
 			helper.assertTrue(BiomeGen.plan(seed, 2).stations().size() == 3 && BiomeGen.plan(seed, 7).stations().size() == 3, "a hub above the first holds no stations");
-			helper.assertTrue(BiomeGen.plan(seed, 10).stations().isEmpty(), "a great hall holds stations");
+			helper.assertTrue(BiomeGen.plan(seed, 10).stations().size() == 3, "a great hall lacks its safe-room stations");
 		}
 		TowerTestSupport.result("floorOneStations", "rows=" + rows + "/12 inZone=" + inZone + " solid=" + solid + " onTheArrival=" + strays);
 		helper.assertTrue(rows == 12 && inZone == 36 && solid == 36 && strays == 0, "rows=" + rows + " inZone=" + inZone + " solid=" + solid + " onTheArrival=" + strays);

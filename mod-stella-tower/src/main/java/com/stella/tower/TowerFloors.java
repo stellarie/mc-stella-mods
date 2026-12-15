@@ -1,5 +1,7 @@
 package com.stella.tower;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -20,6 +22,8 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -29,6 +33,8 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,6 +69,41 @@ public final class TowerFloors {
 	/** Step times for tests. */
 	private static final List<Long> STEP_TIMES = new ArrayList<>();
 	private static final int STEP_TIMES_KEPT = 4096;
+	private static boolean floor10MigrationChecked;
+
+	/** Persistent one-time floor migration flags, stored on the tower dimension. */
+	public static final class Data extends SavedData {
+		public static final Codec<Data> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+			Codec.BOOL.optionalFieldOf("floor10_safe_zone_migrated", false).forGetter(Data::floor10SafeZoneMigrated)
+		).apply(instance, Data::new));
+		public static final SavedDataType<Data> TYPE = new SavedDataType<>(
+			StellaTower.id("floor_migrations"), Data::new, CODEC, DataFixTypes.LEVEL
+		);
+
+		private boolean floor10SafeZoneMigrated;
+
+		public Data() {
+		}
+
+		private Data(final boolean floor10SafeZoneMigrated) {
+			this.floor10SafeZoneMigrated = floor10SafeZoneMigrated;
+		}
+
+		public boolean floor10SafeZoneMigrated() {
+			return this.floor10SafeZoneMigrated;
+		}
+
+		public void markFloor10SafeZoneMigrated() {
+			if (!this.floor10SafeZoneMigrated) {
+				this.floor10SafeZoneMigrated = true;
+				setDirty();
+			}
+		}
+
+		public static Data get(final ServerLevel tower) {
+			return tower.getDataStorage().computeIfAbsent(TYPE);
+		}
+	}
 
 	private TowerFloors() {
 	}
@@ -90,6 +131,7 @@ public final class TowerFloors {
 		TowerBackPortals.clearCaches();
 		longestImmediateBuildNanos = 0L;
 		longestSynchronousPlanNanos = 0L;
+		floor10MigrationChecked = false;
 	}
 
 	/** Queues a floor, then checks its built marker after its chunks load. */
@@ -178,6 +220,13 @@ public final class TowerFloors {
 	}
 
 	private static void tick(final MinecraftServer server) {
+		if (!floor10MigrationChecked) {
+			ServerLevel tower = server.getLevel(TowerTravel.TOWER);
+			if (tower != null) {
+				floor10MigrationChecked = true;
+				migrateFloor10SafeZone(tower);
+			}
+		}
 		long deadline = System.nanoTime() + TICK_BUDGET_NANOS;
 		synchronized (QUEUE) {
 			Iterator<Build> jobs = QUEUE.values().iterator();
@@ -229,6 +278,33 @@ public final class TowerFloors {
 			});
 		}
 		return stations;
+	}
+
+	/** One-time migration: resets an already-built Floor 10 so it regenerates with the closed entrance safe zone. */
+	private static void migrateFloor10SafeZone(final ServerLevel tower) {
+		Data data = Data.get(tower);
+		if (data.floor10SafeZoneMigrated()) {
+			return;
+		}
+		data.markFloor10SafeZoneMigrated();
+		int floor = TowerElites.BOSS_EVERY;
+		if (!isBuilt(tower, floor)) {
+			return;
+		}
+		synchronized (QUEUE) {
+			Build queued = QUEUE.remove(floor);
+			if (queued != null) {
+				queued.cancel();
+			}
+		}
+		tower.setBlock(marker(floor), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+		tower.setBlock(settledMarker(floor), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+		int removed = 0;
+		for (Mob mob : tower.getEntitiesOfClass(Mob.class, TowerMobs.room(floor))) {
+			mob.discard();
+			removed++;
+		}
+		StellaTower.LOGGER.info("[TOWER] floor={} RESET for closed entrance safe-zone migration (removed {} mobs)", floor, removed);
 	}
 
 	/** The block that proves a floor was built. */

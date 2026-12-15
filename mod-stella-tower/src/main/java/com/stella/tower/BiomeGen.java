@@ -320,7 +320,7 @@ final class BiomeGen {
 			this.over = new byte[this.sx * OSPAN * this.sz];
 			this.daisBlock = new boolean[this.sx][this.sz];
 			this.steps = biome == FloorBiome.GREAT_HALL ? HALL_STEPS : floor % TowerElites.ELITE_EVERY == 0 ? GUARDED_STEPS : STEPS;
-			this.hubbed = biome != FloorBiome.GREAT_HALL;
+			this.hubbed = true;
 		}
 
 		// ---- cells
@@ -453,7 +453,7 @@ final class BiomeGen {
 			// The arrival stands three blocks from the hub's back wall, on the line of its door.
 			this.ax = this.toward == 1 ? this.hubX + 3 : this.hubX + 4;
 			this.az = this.hubZ + HUB / 2;
-			this.forecourt = this.hubbed ? forecourt(this.hubX, this.hubZ, this.toward, this.sx, this.sz) : null;
+			this.forecourt = this.hubbed && this.biome != FloorBiome.GREAT_HALL ? forecourt(this.hubX, this.hubZ, this.toward, this.sx, this.sz) : null;
 			this.foot = this.px + this.facing * (2 + this.steps);
 			int a = this.px - this.facing * 3;
 			// The guard's yard: level ground past the stair's foot, where an elite or a boss stands.
@@ -2244,10 +2244,14 @@ final class BiomeGen {
 		/** The ends of a hall: the arrival at one end of the nave, the portal's stair at the other, on the nave's middle line. */
 		void hallEnds() {
 			this.facing = this.random.nextBoolean() ? -1 : 1;
-			this.ax = this.facing == -1 ? 6 : 57;
+			this.toward = -this.facing;
 			this.px = this.facing == -1 ? 53 : 10;
 			this.pz = 31;
-			this.az = 31;
+			this.hubX = this.facing == -1 ? 4 : this.sx - 4 - HUB;
+			this.hubZ = this.pz - HUB / 2;
+			this.ax = this.toward == 1 ? this.hubX + 3 : this.hubX + 4;
+			this.az = this.hubZ + HUB / 2;
+			this.forecourt = null;
 			this.foot = this.px + this.facing * (2 + this.steps);
 			int a = this.px - this.facing * 3;
 			int b = this.px + this.facing * (2 + this.steps + TowerElites.GUARD_DISTANCE_BIOME + 3);
@@ -2257,10 +2261,11 @@ final class BiomeGen {
 			this.boxZ1 = this.pz + 5 + this.steps;
 		}
 
-		/** The spine of a hall runs straight down the nave. */
+		/** The spine of a hall runs straight down the nave, starting past the entrance hub door. */
 		private List<int[]> nave() {
 			List<int[]> line = new ArrayList<>();
-			for (int x = this.ax; x != this.foot; x += Integer.signum(this.foot - this.ax)) {
+			int startX = this.hubbed ? doorX() + this.toward * 2 : this.ax;
+			for (int x = startX; x != this.foot; x += Integer.signum(this.foot - startX)) {
 				line.add(new int[] {x, this.pz});
 			}
 			line.add(new int[] {this.foot, this.pz});
