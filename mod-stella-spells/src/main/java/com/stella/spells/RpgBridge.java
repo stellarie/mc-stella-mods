@@ -6,10 +6,13 @@ import java.lang.invoke.MethodType;
 import java.util.function.IntUnaryOperator;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -33,12 +36,18 @@ public final class RpgBridge {
 	public static final String HEALTH_SCALE_SHARE = "mod-stella-rpg:health-scale";
 	/** The RPG mod's own player curve, an {@code IntUnaryOperator} from a level to what the next one needs. */
 	public static final String XP_CURVE_SHARE = "mod-stella-rpg:xp-curve";
+	/** Starlight Astrolabe item id, used for offhand MATK fallback when the RPG bridge is absent. */
+	private static final Identifier STARLIGHT_ASTROLABE_ID = Identifier.fromNamespaceAndPath("mod-stella-rpg", "starlight_astrolabe");
+	private static final double STARLIGHT_ASTROLABE_MATK_MULTIPLIER = 1.12;
 	/** What vanilla charges a player for one level, the fallback when the RPG mod publishes no curve. */
 	public static final int VANILLA_LEVEL_XP = 100;
 	static final String RPG_SPELLS_CLASS = "com.stella.rpg.RpgSpells";
 	static final String RPG_SKILLS_CLASS = "com.stella.rpg.RpgSkills";
 	static final String ATTACK_PREVIEW_CLASS = "com.stella.rpg.AttackPreview";
 	static final String RPG_JOBS_CLASS = "com.stella.rpg.job.Jobs";
+	static final String RPG_CLIENT_STATS_CLASS = "com.stella.rpg.client.ClientStats";
+	/** Power multiplier when a player's RPG job branch matches the spellbook's school. */
+	public static final double CLASS_AFFINITY_MULTIPLIER = 1.25;
 	/** The six stat keys the RPG mod knows, summed for a creature that scales with the whole character. */
 	private static final String[] STAT_KEYS = {"str", "agi", "vit", "dex", "int", "luk"};
 
@@ -663,11 +672,61 @@ public final class RpgBridge {
 		return StaffPower.grow(caster, spellId, growStats(caster, spellId, base, school));
 	}
 
+	/**
+	 * Returns {@link #CLASS_AFFINITY_MULTIPLIER} (1.25x) when the player's current RPG job branch matches the
+	 * given spell school (e.g. Mage/Archmage with MAGE, Fighter/Warlord with FIGHTER, Priest/Seraph with PRIEST,
+	 * Archer/Deadeye with ARCHER), and 1.0 otherwise (including cross-class casts, NONE job, or RPG mod absent).
+	 * Works on both server (via {@code Jobs.of(ServerPlayer)}) and client (via {@code ClientStats.get().job()}).
+	 */
+	public static double classAffinityMultiplier(final @Nullable Player player, final @Nullable School school) {
+		if (player == null || school == null) {
+			return 1.0;
+		}
+		String baseKey = jobBaseKey(player);
+		if (baseKey == null || baseKey.isEmpty() || "none".equals(baseKey)) {
+			return 1.0;
+		}
+		String schoolKey = school.name().toLowerCase(java.util.Locale.ROOT);
+		return baseKey.equals(schoolKey) ? CLASS_AFFINITY_MULTIPLIER : 1.0;
+	}
+
+	private static @Nullable String jobBaseKey(final Player player) {
+		Object job = null;
+		try {
+			if (player instanceof ServerPlayer serverPlayer) {
+				Class<?> jobsClass = Class.forName(RPG_JOBS_CLASS, true, RpgBridge.class.getClassLoader());
+				job = jobsClass.getMethod("of", ServerPlayer.class).invoke(null, serverPlayer);
+			} else {
+				Class<?> clientStats = Class.forName(RPG_CLIENT_STATS_CLASS, true, RpgBridge.class.getClassLoader());
+				Object payload = clientStats.getMethod("get").invoke(null);
+				if (payload != null) {
+					job = payload.getClass().getMethod("job").invoke(payload);
+				}
+			}
+			if (job == null) {
+				return null;
+			}
+			Object baseJob;
+			try {
+				baseJob = job.getClass().getMethod("baseJob").invoke(job);
+			} catch (NoSuchMethodException e) {
+				baseJob = job;
+			}
+			if (baseJob == null) {
+				return null;
+			}
+			Object key = baseJob.getClass().getMethod("key").invoke(baseJob);
+			return key instanceof String s ? s : null;
+		} catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+			return null;
+		}
+	}
+
 	private static SpellModifiers.CastModifiers growStats(
 		final Player caster, final String spellId, final SpellModifiers.CastModifiers base, final School school
 	) {
 		Stats rpg = stats();
-		double power = rpg.power(caster);
+		double power = rpg.power(caster) * classAffinityMultiplier(caster, school);
 		// Fixed-cooldown spells keep their base cooldown.
 		double cooldown = SpellbookCatalog.FIXED_COOLDOWN.contains(spellId) ? 1.0 : rpg.cooldown(caster);
 		double duration = durationMultiplier(caster, rpg, school);
@@ -871,6 +930,47 @@ public final class RpgBridge {
 	static boolean isSkillSource(final DamageSource source) {
 		java.lang.ref.WeakReference<DamageSource> last = LAST_SKILL_SOURCE.get();
 		return last != null && last.get() == source;
+	}
+
+	/**
+	 * Combined offhand {@code ATTACK_DAMAGE} multiplier from the caster's offhand item's attribute modifiers
+	 * (such as Ironheart Aegis's +12% ATK). Returns 1.0 when the offhand item carries no attack damage multiplier.
+	 */
+	static double offhandAttackMultiplier(final LivingEntity caster) {
+		ItemStack offhand = caster.getOffhandItem();
+		if (offhand.isEmpty()) {
+			return 1.0;
+		}
+		ItemAttributeModifiers modifiers = offhand.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+		double addBase = 0.0;
+		double multTotal = 1.0;
+		for (ItemAttributeModifiers.Entry entry : modifiers.modifiers()) {
+			if (!entry.attribute().is(Attributes.ATTACK_DAMAGE) || !entry.slot().test(EquipmentSlot.OFFHAND)) {
+				continue;
+			}
+			AttributeModifier mod = entry.modifier();
+			if (mod.operation() == AttributeModifier.Operation.ADD_MULTIPLIED_BASE) {
+				addBase += mod.amount();
+			} else if (mod.operation() == AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL) {
+				multTotal *= (1.0 + mod.amount());
+			}
+		}
+		double result = (1.0 + addBase) * multTotal;
+		return positive(result) ? result : 1.0;
+	}
+
+	/**
+	 * Offhand MATK multiplier for Starlight Astrolabe (+12% MATK) when the RPG bridge is unavailable.
+	 * When {@code RpgSpells.matkHit} succeeds, {@code RpgSpells.matk} already includes this bonus.
+	 */
+	static double offhandMatkMultiplier(final LivingEntity caster) {
+		ItemStack offhand = caster.getOffhandItem();
+		if (offhand.isEmpty()) {
+			return 1.0;
+		}
+		return STARLIGHT_ASTROLABE_ID.equals(BuiltInRegistries.ITEM.getKey(offhand.getItem()))
+			? STARLIGHT_ASTROLABE_MATK_MULTIPLIER
+			: 1.0;
 	}
 
 	private static double usable(final double fromRpg, final double flat) {

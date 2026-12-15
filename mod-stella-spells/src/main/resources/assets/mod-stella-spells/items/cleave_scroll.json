@@ -1,12 +1,6 @@
 {
-  "model": {
-    "type": "minecraft:model",
-    "model": "mod-stella-spells:item/cleave_scroll",
-    "tints": [
-      {
-        "type": "minecraft:constant",
-        "value": 11653955
-      }
-    ]
-  }
+	"model": {
+		"type": "minecraft:model",
+		"model": "mod-stella-spells:item/cleave_scroll"
+	}
 }

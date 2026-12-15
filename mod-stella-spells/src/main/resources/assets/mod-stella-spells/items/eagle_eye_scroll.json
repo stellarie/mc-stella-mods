@@ -1,12 +1,6 @@
 {
 	"model": {
 		"type": "minecraft:model",
-		"model": "mod-stella-spells:item/eagle_eye_scroll",
-		"tints": [
-			{
-				"type": "minecraft:constant",
-				"value": 13964170
-			}
-		]
+		"model": "mod-stella-spells:item/eagle_eye_scroll"
 	}
 }

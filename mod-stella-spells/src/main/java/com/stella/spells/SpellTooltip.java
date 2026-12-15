@@ -230,7 +230,7 @@ public final class SpellTooltip {
 		if ("arrow_rain".equals(path)) {
 			double arrow = RpgBridge.averageAtk(viewer, true);
 			if (Double.isFinite(arrow) && arrow >= 0.0) {
-				return number(arrow);
+				return number(arrow * RpgBridge.offhandAttackMultiplier(viewer));
 			}
 		}
 		if (school == School.PRIEST) {
@@ -238,7 +238,8 @@ public final class SpellTooltip {
 		}
 		if (school != School.MAGE) {
 			double[] rolls = RpgBridge.skillDamageRange(viewer, school, flat, power);
-			double factor = school == School.ARCHER ? ArcherSkills.eagleEyeFactor(viewer) * ArcherSkills.quiverDamageFactor(viewer) : 1.0;
+			double factor = (school == School.ARCHER ? ArcherSkills.eagleEyeFactor(viewer) * ArcherSkills.quiverDamageFactor(viewer) : 1.0)
+				* RpgBridge.offhandAttackMultiplier(viewer);
 			String lowest = number(rolls[0] * scale * factor);
 			String highest = number(rolls[1] * scale * factor);
 			return lowest.equals(highest) ? lowest : lowest + "-" + highest;
@@ -246,7 +247,7 @@ public final class SpellTooltip {
 		double percent = flat * RpgBridge.SKILL_PERCENT_PER_FLAT;
 		double hit = RpgBridge.matkHit(viewer, percent);
 		if (!(hit > 0.0) || !Double.isFinite(hit)) {
-			return number(flat * power * scale);
+			return number(flat * power * scale * RpgBridge.offhandMatkMultiplier(viewer));
 		}
 		return number(hit * power);
 	}
