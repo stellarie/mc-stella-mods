@@ -85,7 +85,7 @@ public final class ShrineWaves implements Objective {
 
 	private static void notifyWaveCleared(final SiteRun run) {
 		run.level().playSound(null, run.core(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.2F, 1.0F);
-		Component notice = Component.literal("✦ Wave cleared! Next wave incoming in 3s...");
+		Component notice = Component.literal("[*] Wave cleared! Next wave incoming in 3s...");
 		for (ServerPlayer player : run.playersNear()) {
 			player.sendSystemMessage(notice);
 		}

@@ -173,7 +173,7 @@ final class RuinRuns {
 			if (!player.getInventory().add(emeralds)) {
 				player.spawnAtLocation(level, emeralds);
 			}
-			player.sendSystemMessage(Component.literal("✦ Ruin Conquered!").withStyle(ChatFormatting.GOLD), true);
+			player.sendSystemMessage(Component.literal("[*] Ruin Conquered!").withStyle(ChatFormatting.GOLD), true);
 		}
 	}
 
