@@ -338,8 +338,8 @@ final class SpellEffectRenderer {
 						}
 						float frac = (float) (i + 1) / segments;
 						Vec3 side = cameraSide(segDelta.scale(1.0 / segLen), seg0.add(segDelta.scale(0.5)));
-						float halfW = 0.42F * effect.radius * frac;
-						int a = Mth.clamp((int) (0.48F * frac * orbFade * 255.0F), 0, 255);
+						float halfW = 0.16F * effect.radius * frac;
+						int a = Mth.clamp((int) (0.22F * frac * orbFade * 255.0F), 0, 255);
 						if (a > 0) {
 							emitDoubleSidedRibbon(pose, consumer, seg0, seg1, side, halfW, haloR, haloG, haloB, a, 0.0F, 1.0F);
 						}
@@ -360,8 +360,8 @@ final class SpellEffectRenderer {
 						}
 						float frac = (float) (i + 1) / segments;
 						Vec3 side = cameraSide(segDelta.scale(1.0 / segLen), seg0.add(segDelta.scale(0.5)));
-						float halfW = 0.18F * effect.radius * frac;
-						int a = Mth.clamp((int) (0.88F * frac * orbFade * 255.0F), 0, 255);
+						float halfW = 0.07F * effect.radius * frac;
+						int a = Mth.clamp((int) (0.55F * frac * orbFade * 255.0F), 0, 255);
 						if (a > 0) {
 							emitDoubleSidedRibbon(pose, consumer, seg0, seg1, side, halfW, coreR, coreG, coreB, a, 0.0F, 1.0F);
 						}
@@ -380,10 +380,10 @@ final class SpellEffectRenderer {
 			Vec3 dRight = right.scale(diag).add(up.scale(diag));
 			Vec3 dUp = up.scale(diag).subtract(right.scale(diag));
 
-			float coreRadius = 0.85F * effect.radius * (0.6F + 0.4F * popIn);
-			float shellRadius = 1.35F * effect.radius * (0.6F + 0.4F * popIn);
-			int coreAlpha = Mth.clamp((int) (0.98F * orbFade * 255.0F), 0, 255);
-			int shellAlpha = Mth.clamp((int) (0.72F * orbFade * 255.0F), 0, 255);
+			float coreRadius = 0.34F * effect.radius * (0.6F + 0.4F * popIn);
+			float shellRadius = 0.62F * effect.radius * (0.6F + 0.4F * popIn);
+			int coreAlpha = Mth.clamp((int) (0.78F * orbFade * 255.0F), 0, 255);
+			int shellAlpha = Mth.clamp((int) (0.28F * orbFade * 255.0F), 0, 255);
 
 			int cr = (ORB_CORE_IVORY >> 16) & 0xFF;
 			int cg = (ORB_CORE_IVORY >> 8) & 0xFF;
