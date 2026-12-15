@@ -1,5 +1,6 @@
 package com.stella.mobs.behavior;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,12 +30,14 @@ public final class WitchPotions {
 	// Vanilla names Speed potions after Swiftness, so its lang key uses that word.
 	private static final Map<String, String> VANILLA_WORD = Map.of("speed", "swiftness");
 
+	/** Boss-only blindness splash potion. Normal and elite witches do not carry or throw blindness. */
+	public static final Carried BOSS_BLINDNESS = new Carried("blindness", true, 0, MobEffects.BLINDNESS, 300);
+
 	public static final List<Carried> CARRIED = List.of(
 		new Carried("invisibility", false, 0, MobEffects.INVISIBILITY, 400),
 		new Carried("harming", true, 0, MobEffects.INSTANT_DAMAGE, 1),
 		new Carried("poison", true, 0, MobEffects.POISON, 900),
 		new Carried("slowness", true, 0, MobEffects.SLOWNESS, 1800),
-		new Carried("blindness", true, 0, MobEffects.BLINDNESS, 300),
 		new Carried("levitation", true, 0, MobEffects.LEVITATION, Levitation.MAX_TICKS),
 		// W11: the two strong potions, at the vanilla strong-potion level and duration.
 		new Carried("speed", false, 1, MobEffects.SPEED, 1800),
@@ -49,9 +52,16 @@ public final class WitchPotions {
 		return CARRIED.stream().filter(Carried::offensive).toList();
 	}
 
-	/** An elite or boss witch's throws: the offensive list without Blindness. */
+	/** An elite witch's throws: the offensive list (no Blindness). */
 	public static List<Carried> eliteOffensive() {
-		return offensive().stream().filter(carried -> !carried.effect().equals(MobEffects.BLINDNESS)).toList();
+		return offensive();
+	}
+
+	/** A boss witch's throws: the offensive list plus Blindness. */
+	public static List<Carried> bossOffensive() {
+		List<Carried> list = new ArrayList<>(offensive());
+		list.add(BOSS_BLINDNESS);
+		return List.copyOf(list);
 	}
 
 	/** W11: the ally buffs, in the order the support goal cycles them. Invisibility was removed by request. */

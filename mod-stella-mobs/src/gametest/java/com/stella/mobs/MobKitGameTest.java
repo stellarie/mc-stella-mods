@@ -75,11 +75,17 @@ public class MobKitGameTest {
 
 	@GameTest
 	public void anEliteWitchCarriesNoBlindnessAndShortLevitation(final GameTestHelper helper) {
-		boolean blinds = WitchPotions.eliteOffensive().stream().anyMatch(carried -> carried.effect().equals(MobEffects.BLINDNESS));
+		boolean plainBlinds = WitchPotions.offensive().stream().anyMatch(carried -> carried.effect().equals(MobEffects.BLINDNESS));
+		boolean eliteBlinds = WitchPotions.eliteOffensive().stream().anyMatch(carried -> carried.effect().equals(MobEffects.BLINDNESS));
+		boolean bossBlinds = WitchPotions.bossOffensive().stream().anyMatch(carried -> carried.effect().equals(MobEffects.BLINDNESS));
 		int levitation = WitchPotions.offensive().stream().filter(carried -> carried.effect().equals(MobEffects.LEVITATION))
 			.mapToInt(WitchPotions.Carried::durationTicks).findFirst().orElse(-1);
-		result("eliteWitchKit", "blinds=" + blinds + " levitation=" + levitation + " plain=" + WitchPotions.offensive().size() + " elite=" + WitchPotions.eliteOffensive().size());
-		helper.assertTrue(!blinds && WitchPotions.eliteOffensive().size() == WitchPotions.offensive().size() - 1, "the elite witch's throws still blind");
+		result("eliteWitchKit", "plainBlinds=" + plainBlinds + " eliteBlinds=" + eliteBlinds + " bossBlinds=" + bossBlinds
+			+ " levitation=" + levitation + " plain=" + WitchPotions.offensive().size() + " elite=" + WitchPotions.eliteOffensive().size()
+			+ " boss=" + WitchPotions.bossOffensive().size());
+		helper.assertTrue(!plainBlinds && !eliteBlinds && bossBlinds
+			&& WitchPotions.eliteOffensive().size() == WitchPotions.offensive().size()
+			&& WitchPotions.bossOffensive().size() == WitchPotions.offensive().size() + 1, "only boss witches should carry blindness");
 		helper.assertTrue(levitation == Levitation.MAX_TICKS, "the witch's levitation lasts " + levitation);
 		helper.succeed();
 	}
