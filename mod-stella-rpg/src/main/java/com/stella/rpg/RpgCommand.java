@@ -44,7 +44,9 @@ public final class RpgCommand {
 					.then(Commands.argument("job", StringArgumentType.word())
 						.suggests((command, builder) -> SharedSuggestionProvider.suggest(
 							Arrays.stream(Job.values()).filter(job -> job != Job.NONE).map(Job::key), builder))
-						.executes(RpgCommand::changeJob)))));
+						.executes(RpgCommand::changeJob))))
+			.then(Commands.literal("ascension")
+				.then(Commands.literal("seal").executes(RpgCommand::claimAscensionSeal))));
 	}
 
 	public static String statusLine(final ServerPlayer player, final Stat stat) {
@@ -59,7 +61,7 @@ public final class RpgCommand {
 		for (Stat stat : Stat.values()) {
 			lines.add(statusLine(player, stat));
 		}
-		lines.add("Unspent: " + StatPoints.unspent(player.experienceLevel, StatPoints.sheet(player)));
+		lines.add("Unspent: " + StatPoints.unspent(player));
 		return lines;
 	}
 
@@ -180,6 +182,20 @@ public final class RpgCommand {
 		RpgNet.sync(player);
 		command.getSource().sendSuccess(
 			() -> Component.literal("Changed job from " + current.key() + " to " + target.key() + "."), false);
+		return 1;
+	}
+
+	private static int claimAscensionSeal(final CommandContext<CommandSourceStack> command) {
+		ServerPlayer player = player(command);
+		if (player == null) {
+			return 0;
+		}
+		if (!com.stella.rpg.job.AscensionTrial.claimSeal(player)) {
+			command.getSource().sendFailure(Component.literal(
+				"Requires RPG Level " + Jobs.PROMOTION_MIN_LEVEL + "+ and a Tier-1 Job (without an existing Seal)."
+			));
+			return 0;
+		}
 		return 1;
 	}
 

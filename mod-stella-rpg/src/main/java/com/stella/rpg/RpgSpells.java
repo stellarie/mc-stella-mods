@@ -1,8 +1,11 @@
 package com.stella.rpg;
 
 import com.stella.rpg.job.JobItems;
+import com.stella.rpg.job.Jobs;
+import com.stella.rpg.job.Tier2Passives;
 import com.stella.rpg.roll.Affix;
 import com.stella.rpg.roll.Affixes;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -69,10 +72,14 @@ public final class RpgSpells {
 		return Affixes.matkFlat(entity) + StaffMatk.withEnchants(entity.getMainHandItem());
 	}
 
-	/** Total MATK in K units: (INT part + flat gear) x (1 + percent bonus). */
+	/** Total MATK in K units: (INT part + flat gear) x (1 + percent bonus) x Tier-2 multiplier. */
 	public static double matk(final LivingEntity entity) {
 		double flat = matkFromInt(StatBonuses.effective(entity, Stat.INT)) + matkFlat(entity);
-		return flat * (1.0 + matkPercent(entity));
+		double result = flat * (1.0 + matkPercent(entity));
+		if (entity instanceof ServerPlayer sp) {
+			result *= Jobs.of(sp).atkMatkGrowthMultiplier();
+		}
+		return result;
 	}
 
 	/** Magic resistance as a fraction. A player uses INT and VIT; a mob keeps the INT curve. */
@@ -120,6 +127,9 @@ public final class RpgSpells {
 	/** A hit that can crit with the LUK chance and the multiplier of a weapon hit, in vanilla units. */
 	public static double spellDamage(final LivingEntity caster, final double skillPercent) {
 		double hit = spellHit(caster, skillPercent);
+		if (caster instanceof ServerPlayer sp) {
+			hit *= Tier2Passives.onArchmageSpellCast(sp);
+		}
 		boolean crit = RpgCombat.rollCrit(caster);
 		RpgCombat.markSpellCrit(caster, crit);
 		return crit ? hit * CritBonuses.critMultiplier(caster) : hit;

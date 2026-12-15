@@ -49,6 +49,10 @@ public final class RpgLevelUp {
 			player.sendSystemMessage(Component.literal("[*] Level 10 reached! Visit a Village Trainer to choose your Job (Mage, Fighter, Archer, or Priest) and open your Tome of Knowledge!")
 				.withStyle(ChatFormatting.GOLD));
 		}
+		if (previousLevel < 45 && newLevel >= 45) {
+			player.sendSystemMessage(Component.literal("[*] Level 45 reached! Claim your Seal of Ascension in the Stats screen (or /rpg ascension seal) to challenge the Twin Wardens and ascend to Tier-2!")
+				.withStyle(ChatFormatting.GOLD));
+		}
 		if (newLevel >= 40) {
 			int latestTrialLevel = 40 + ((newLevel - 40) / 30) * 30;
 			if (latestTrialLevel > previousLevel) {

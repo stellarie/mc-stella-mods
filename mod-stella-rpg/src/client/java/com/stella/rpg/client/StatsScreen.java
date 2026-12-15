@@ -19,6 +19,7 @@ import com.stella.rpg.job.Innate;
 import com.stella.rpg.job.Job;
 import com.stella.rpg.job.Jobs;
 import com.stella.rpg.net.AllocateBatchPayload;
+import com.stella.rpg.net.ClaimSealPayload;
 import com.stella.rpg.net.RespecPayload;
 import com.stella.rpg.net.StatsSyncPayload;
 import com.stella.rpg.roll.Affix;
@@ -89,6 +90,7 @@ public final class StatsScreen extends Screen {
 	private final PendingStats pending = new PendingStats();
 	private Button add;
 	private Button reset;
+	private Button claimSeal;
 	private int leftPos;
 	private int topPos;
 	private boolean compact;
@@ -131,6 +133,12 @@ public final class StatsScreen extends Screen {
 		this.reset = this.addRenderableWidget(Button.builder(this.resetLabel(), button -> this.resetClicked())
 			.bounds(actionX, this.topPos + resetY, ACTION_WIDTH, actionHeight)
 			.build());
+		int progressionY = this.compact ? COMPACT_PROGRESSION_Y : PROGRESSION_Y;
+		this.claimSeal = this.addRenderableWidget(Button.builder(
+			Component.translatable("screen.mod-stella-rpg.claim_seal"),
+			button -> ClientPlayNetworking.send(new ClaimSealPayload())
+		).bounds(actionX, this.topPos + progressionY, ACTION_WIDTH, actionHeight).build());
+		this.claimSeal.visible = false;
 	}
 
 	@Override
@@ -253,6 +261,11 @@ public final class StatsScreen extends Screen {
 			this.confirmCost = -1;
 		}
 		this.reset.setMessage(this.resetLabel(data));
+		if (this.claimSeal != null) {
+			boolean canAscend = data.job().tier() == 1 && data.level() >= Jobs.PROMOTION_MIN_LEVEL;
+			this.claimSeal.visible = canAscend;
+			this.claimSeal.active = canAscend;
+		}
 	}
 
 	private void spend(final Stat stat) {

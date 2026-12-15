@@ -6,17 +6,25 @@ import com.stella.rpg.RpgAttributes;
 import com.stella.rpg.SpellsBridge;
 import com.stella.rpg.Stat;
 import com.stella.rpg.StatBonuses;
+import com.stella.rpg.StatPoints;
 import com.stella.rpg.StellaRpg;
+import com.stella.rpg.net.RpgNet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -33,12 +41,15 @@ public final class Jobs implements StatBonuses.Provider {
 	public static final String SHARE_KEY = "mod-stella-rpg:jobs";
 	public static final int MIN_LEVEL = 10;
 	public static final int CHANGE_MIN_LEVEL = 100;
+	public static final int PROMOTION_MIN_LEVEL = 45;
+	public static final int PROMOTION_BONUS_STAT_POINTS = 20;
 	public static final int FIRST_TRIAL_LEVEL = 40;
 	public static final int TRIAL_STEP = 30;
 	public static final int TRIAL_MAIN_BONUS = 5;
 	public static final int TRIAL_OTHER_BONUS = 1;
 	/** Added once per job, to each of the three stats in {@link Job#bonusStats()}, at the first change to that job. */
 	public static final int CHANGE_BONUS = 3;
+	private static final List<BiConsumer<ServerPlayer, Job>> PROMOTION_LISTENERS = new CopyOnWriteArrayList<>();
 
 	/** The job is saved by key, so a renamed constant cannot break a save. */
 	public record State(Job job, List<Integer> trials, List<String> bonusJobs) {
@@ -71,6 +82,73 @@ public final class Jobs implements StatBonuses.Provider {
 
 	public static Job of(final ServerPlayer player) {
 		return state(player).job();
+	}
+
+	/**
+	 * True if {@code playerJob} belongs to the same class branch as {@code requiredJob} and has at least its tier.
+	 * Tier-2 classes satisfy both Tier-1 and Tier-2 requirements of their branch; Tier-1 classes cannot satisfy Tier-2.
+	 */
+	public static boolean isAtLeast(final Job playerJob, final Job requiredJob) {
+		if (requiredJob == null || requiredJob == Job.NONE) {
+			return true;
+		}
+		if (playerJob == null || playerJob == Job.NONE) {
+			return false;
+		}
+		return playerJob.baseJob() == requiredJob.baseJob() && playerJob.tier() >= requiredJob.tier();
+	}
+
+	public static boolean isAtLeast(final ServerPlayer player, final Job requiredJob) {
+		return isAtLeast(of(player), requiredJob);
+	}
+
+	public static boolean isAtLeast(final ServerPlayer player, final String requiredJobKey) {
+		if (requiredJobKey == null || requiredJobKey.isBlank()) {
+			return true;
+		}
+		return Job.byKey(requiredJobKey).map(req -> isAtLeast(of(player), req)).orElse(false);
+	}
+
+	/** Registers a callback invoked whenever a player promotes to a Tier-2 class. */
+	public static void onPromotion(final BiConsumer<ServerPlayer, Job> listener) {
+		if (listener != null) {
+			PROMOTION_LISTENERS.add(listener);
+		}
+	}
+
+	/** Promotes a Lv. 45+ Tier-1 player to their Tier-2 class, grants +20 stat points, and fires promotion hooks. */
+	public static boolean promote(final ServerPlayer player) {
+		State before = state(player);
+		Job target = before.job().promotionTarget();
+		if (target == null || player.experienceLevel < PROMOTION_MIN_LEVEL) {
+			return false;
+		}
+		Set<String> bonusJobs = new LinkedHashSet<>(before.bonusJobs());
+		bonusJobs.add(target.key());
+		player.setAttached(ATTACHMENT, new State(target, before.trials(), List.copyOf(bonusJobs)));
+		StatPoints.addBonusPoints(player, PROMOTION_BONUS_STAT_POINTS);
+		RpgAttributes.refresh(player);
+		RpgNet.sync(player);
+		StellaRpg.LOGGER.info("{} promoted from {} to {}", player.getGameProfile().name(), before.job().key(), target.key());
+		for (BiConsumer<ServerPlayer, Job> listener : PROMOTION_LISTENERS) {
+			try {
+				listener.accept(player, target);
+			} catch (Exception e) {
+				StellaRpg.LOGGER.error("Promotion listener failed for {} -> {}", player.getGameProfile().name(), target.key(), e);
+			}
+		}
+		Component announcement = Component.literal(
+			"[ASCENSION] " + player.getGameProfile().name()
+				+ " has defeated the Twin Wardens of Ascension and ascended to "
+				+ target.name() + "! (+" + PROMOTION_BONUS_STAT_POINTS + " Stat Points)"
+		).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD);
+		MinecraftServer server = player.level().getServer();
+		if (server != null) {
+			server.getPlayerList().broadcastSystemMessage(announcement, false);
+		} else {
+			player.sendSystemMessage(announcement);
+		}
+		return true;
 	}
 
 	public static Set<Integer> trialsDone(final ServerPlayer player) {
@@ -138,8 +216,9 @@ public final class Jobs implements StatBonuses.Provider {
 		}
 		boolean kit = JobItems.grant(player, job);
 		// An archer and a mage also get their starter books.
-		boolean starter = job == Job.ARCHER && SpellsBridge.grantArcherStarter(player)
-			|| job == Job.MAGE && SpellsBridge.grantMageStarter(player);
+		Job base = job.baseJob();
+		boolean starter = base == Job.ARCHER && SpellsBridge.grantArcherStarter(player)
+			|| base == Job.MAGE && SpellsBridge.grantMageStarter(player);
 		return kit || starter;
 	}
 
@@ -184,9 +263,16 @@ public final class Jobs implements StatBonuses.Provider {
 		Function<ServerPlayer, Set<Integer>> trialsDone = Jobs::trialsDone;
 		Function<ServerPlayer, String> innate = player -> of(player).innate().key();
 		Function<ServerPlayer, Double> innateMultiplier = JobInnates::effectivenessMultiplier;
+		BiFunction<ServerPlayer, String, Boolean> isAtLeast = Jobs::isAtLeast;
+		Consumer<BiConsumer<ServerPlayer, String>> onPromotion = listener -> {
+			if (listener != null) {
+				onPromotion((player, job) -> listener.accept(player, job.key()));
+			}
+		};
 		return Map.of(
 			"get", get, "choose", choose, "grantItems", grantItems, "grantTrial", grantTrial, "trialsDone", trialsDone,
-			"innate", innate, "innateMultiplier", innateMultiplier
+			"innate", innate, "innateMultiplier", innateMultiplier,
+			"isAtLeast", isAtLeast, "onPromotion", onPromotion
 		);
 	}
 }

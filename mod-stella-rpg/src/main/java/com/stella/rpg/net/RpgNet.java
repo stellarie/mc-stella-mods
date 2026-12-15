@@ -24,6 +24,7 @@ public final class RpgNet {
 		PayloadTypeRegistry.serverboundPlay().register(AllocateBatchPayload.TYPE, AllocateBatchPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(RespecPayload.TYPE, RespecPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(WeaponHotkeyPayload.TYPE, WeaponHotkeyPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ClaimSealPayload.TYPE, ClaimSealPayload.CODEC);
 		ServerPlayNetworking.registerGlobalReceiver(
 			AllocatePayload.TYPE, (payload, context) -> allocate(context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(
@@ -31,7 +32,9 @@ public final class RpgNet {
 		ServerPlayNetworking.registerGlobalReceiver(
 			RespecPayload.TYPE, (payload, context) -> respec(context.player()));
 		ServerPlayNetworking.registerGlobalReceiver(
-			WeaponHotkeyPayload.TYPE, (payload, context) -> WeaponSlot.hotkey(context.player(), payload.index(), payload.down()));
+			WeaponHotkeyPayload.TYPE, (payload, context) -> WeaponSlot.hotkey(context.player(), payload.index(), payload.down(), payload.holdCast()));
+		ServerPlayNetworking.registerGlobalReceiver(
+			ClaimSealPayload.TYPE, (payload, context) -> com.stella.rpg.job.AscensionTrial.claimSeal(context.player()));
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> sync(handler.getPlayer()));
 		ServerPlayConnectionEvents.DISCONNECT.register(
 			(handler, server) -> LAST_SENT.remove(handler.getPlayer().getUUID()));

@@ -1,7 +1,11 @@
 package com.stella.rpg;
 
+import com.mojang.serialization.Codec;
+import com.stella.rpg.job.Jobs;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
+import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -9,11 +13,18 @@ import net.minecraft.world.item.Items;
 
 public final class StatPoints {
 	public static final int STARTING_POINTS = 12;
+	public static final int TIER2_START_LEVEL = 45;
+	public static final int TIER2_EXTRA_POINTS_PER_LEVEL = 2;
 	public static final int RESPEC_MIN_EMERALDS = 20;
 	public static final int RESPEC_EMERALDS_PER_LEVEL = 4;
 	public static final int RESPEC_EMERALDS = 320;
 	public static final String COUNT_SHARE = "mod-stella-equips-enchants:emerald-count";
 	public static final String SPEND_SHARE = "mod-stella-equips-enchants:emerald-spend";
+
+	public static final AttachmentType<Integer> BONUS_POINTS = AttachmentRegistry.create(
+		StellaRpg.id("bonus_stat_points"),
+		builder -> builder.persistent(Codec.INT).copyOnDeath()
+	);
 
 	public enum Result {
 		OK, NOT_ENOUGH_POINTS, ABOVE_CEILING, NOT_ENOUGH_EMERALDS, NOTHING_TO_RESET, INVALID_AMOUNT, INVALID_STAT
@@ -22,19 +33,50 @@ public final class StatPoints {
 	private StatPoints() {
 	}
 
+	public static int bonusPoints(final ServerPlayer player) {
+		return Math.max(0, player.getAttachedOrElse(BONUS_POINTS, 0));
+	}
+
+	public static void addBonusPoints(final ServerPlayer player, final int amount) {
+		if (amount <= 0) {
+			return;
+		}
+		player.setAttached(BONUS_POINTS, bonusPoints(player) + amount);
+	}
+
 	public static int total(final int experienceLevel) {
 		return STARTING_POINTS + Math.max(0, experienceLevel);
+	}
+
+	public static int total(final int experienceLevel, final boolean tier2, final int bonusPoints) {
+		int base = total(experienceLevel);
+		int tier2Extra = tier2 && experienceLevel >= TIER2_START_LEVEL
+			? (experienceLevel - TIER2_START_LEVEL + 1) * TIER2_EXTRA_POINTS_PER_LEVEL
+			: 0;
+		return base + tier2Extra + Math.max(0, bonusPoints);
+	}
+
+	public static int total(final ServerPlayer player) {
+		return total(player.experienceLevel, Jobs.of(player).isTier2(), bonusPoints(player));
 	}
 
 	public static int unspent(final int experienceLevel, final StatSheet sheet) {
 		return Math.max(0, total(experienceLevel) - sheet.allocated());
 	}
 
+	public static int unspent(final ServerPlayer player) {
+		return Math.max(0, total(player) - sheet(player).allocated());
+	}
+
 	public static Result check(final int experienceLevel, final StatSheet sheet, final Stat stat, final int amount) {
+		return checkWithUnspent(unspent(experienceLevel, sheet), sheet, stat, amount);
+	}
+
+	private static Result checkWithUnspent(final int available, final StatSheet sheet, final Stat stat, final int amount) {
 		if (amount < 1) {
 			return Result.INVALID_AMOUNT;
 		}
-		if ((long) amount > unspent(experienceLevel, sheet)) {
+		if ((long) amount > available) {
 			return Result.NOT_ENOUGH_POINTS;
 		}
 		if ((long) sheet.get(stat) + amount > StatSheet.CEILING) {
@@ -44,6 +86,10 @@ public final class StatPoints {
 	}
 
 	public static Result checkAll(final int experienceLevel, final StatSheet sheet, final int[] amounts) {
+		return checkAllWithUnspent(unspent(experienceLevel, sheet), sheet, amounts);
+	}
+
+	private static Result checkAllWithUnspent(final int available, final StatSheet sheet, final int[] amounts) {
 		if (amounts == null || amounts.length != Stat.values().length) {
 			return Result.INVALID_AMOUNT;
 		}
@@ -57,7 +103,7 @@ public final class StatPoints {
 		if (sum < 1) {
 			return Result.INVALID_AMOUNT;
 		}
-		if (sum > unspent(experienceLevel, sheet)) {
+		if (sum > available) {
 			return Result.NOT_ENOUGH_POINTS;
 		}
 		for (Stat stat : Stat.values()) {
@@ -79,7 +125,7 @@ public final class StatPoints {
 
 	public static Result allocate(final ServerPlayer player, final Stat stat, final int amount) {
 		StatSheet sheet = sheet(player);
-		Result result = check(player.experienceLevel, sheet, stat, amount);
+		Result result = checkWithUnspent(unspent(player), sheet, stat, amount);
 		if (result == Result.OK) {
 			setSheet(player, sheet.with(stat, sheet.get(stat) + amount));
 		}
@@ -88,7 +134,7 @@ public final class StatPoints {
 
 	public static Result allocateAll(final ServerPlayer player, final int[] amounts) {
 		StatSheet sheet = sheet(player);
-		Result result = checkAll(player.experienceLevel, sheet, amounts);
+		Result result = checkAllWithUnspent(unspent(player), sheet, amounts);
 		if (result == Result.OK) {
 			StatSheet updated = sheet;
 			for (Stat stat : Stat.values()) {

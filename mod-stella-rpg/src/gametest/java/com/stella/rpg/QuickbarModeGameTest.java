@@ -129,6 +129,24 @@ public final class QuickbarModeGameTest {
 		helper.succeed();
 	}
 
+	@GameTest
+	public void holdCastInVanillaModeKeepsSelectedSlot(final GameTestHelper helper) {
+		ServerPlayer player = hungry(helper);
+		QuickbarMode.set(player, false);
+		player.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+		player.getInventory().setSelectedSlot(0);
+		int beforeFood = player.getFoodData().getFoodLevel();
+
+		WeaponSlot.Result result = WeaponSlot.hotkey(player, 2, true, true);
+		int selected = player.getInventory().getSelectedSlot();
+		int apples = player.getInventory().getItem(2).getCount();
+		RpgTestSupport.result("holdCastInVanillaModeKeepsSelectedSlot", "result=" + result + " selected=" + selected + " apples=" + apples);
+		helper.assertTrue(result == WeaponSlot.Result.USED && apples == 1, "expected USED and 1 apple left, got " + result + " / " + apples);
+		helper.assertTrue(player.getFoodData().getFoodLevel() > beforeFood, "food level did not rise");
+		helper.assertTrue(selected == 0 && player.getMainHandItem().is(Items.IRON_SWORD), "vanilla hotbar slot changed to " + selected);
+		helper.succeed();
+	}
+
 	private static ServerPlayer armed(final GameTestHelper helper) {
 		ServerPlayer player = RpgTestSupport.realPlayer(helper);
 		player.getInventory().clearContent();
