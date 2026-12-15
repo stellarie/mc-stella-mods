@@ -182,12 +182,10 @@ public final class VeteranMobSkills {
 			return;
 		}
 
-		Iterator<Map.Entry<UUID, SkillState>> it = states.entrySet().iterator();
-		while (it.hasNext()) {
-			SkillState state = it.next().getValue();
+		for (SkillState state : java.util.List.copyOf(states.values())) {
 			Mob mob = state.mob;
 			if (mob.isRemoved() || !mob.isAlive() || mob.level() != level) {
-				it.remove();
+				states.remove(mob.getUUID());
 				continue;
 			}
 			tickMob(level, state, states);
