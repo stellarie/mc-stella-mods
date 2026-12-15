@@ -458,7 +458,7 @@ public final class MoreSpells {
 		return true;
 	}
 
-	// Lingering 12s (240t) field at point that negates non-physical damage from enemies inside.
+	// Lingering 12s (240t) field at point: +25% outgoing and -25% incoming non-physical damage for its caster inside.
 	static boolean applyNegativeField(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
 		if (point == null) {
 			return false;
