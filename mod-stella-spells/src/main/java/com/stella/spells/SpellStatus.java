@@ -89,6 +89,7 @@ public final class SpellStatus {
 	public static final Holder<MobEffect> STEADFAST_PRAYER = register("steadfast_prayer", new Status(MobEffectCategory.BENEFICIAL, 0xF0E6B8));
 	public static final Holder<MobEffect> SILENCED = register("silenced", new Status(MobEffectCategory.HARMFUL, 0x7A8BFF));
 	public static final Holder<MobEffect> DISARMED = register("disarmed", new Status(MobEffectCategory.HARMFUL, 0xE04F5F));
+	public static final Holder<MobEffect> MEMORIZE = register("memorize", new Status(MobEffectCategory.BENEFICIAL, 0x9B7FE0));
 
 	/** Who made a mob bleed, so the damage can credit them. Weak, and gone with the effect or the mob. */
 	private static final Map<LivingEntity, UUID> BLEED_SOURCES = Collections.synchronizedMap(new WeakHashMap<>());
