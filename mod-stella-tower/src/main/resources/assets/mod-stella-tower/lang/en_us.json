@@ -246,5 +246,13 @@
   "item.mod-stella-tower.trirealm_worldcleaver": "Tri-Realm Worldcleaver",
   "item.mod-stella-tower.trirealm_convergence_staff": "Tri-Realm Convergence Staff",
   "item.mod-stella-tower.trirealm_eclipse_bow": "Tri-Realm Eclipse Bow",
-  "item.mod-stella-tower.trirealm_crown": "Tri-Realm Crown"
+  "item.mod-stella-tower.trirealm_crown": "Tri-Realm Crown",
+  "item.mod-stella-tower.runecraft_pickaxe": "Runecraft Pickaxe",
+  "item.mod-stella-tower.runecraft_axe": "Runecraft Axe",
+  "item.mod-stella-tower.runecraft_shovel": "Runecraft Shovel",
+  "item.mod-stella-tower.runecraft_hoe": "Runecraft Hoe",
+  "item.mod-stella-tower.rune_dust": "Rune Dust",
+  "item.mod-stella-tower.aetherial_catalyst": "Aetherial Catalyst",
+  "item.mod-stella-tower.deepstone_catalyst": "Deepstone Catalyst",
+  "item.mod-stella-tower.starforge_catalyst": "Starforge Catalyst"
 }

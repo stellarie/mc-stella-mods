@@ -26,8 +26,8 @@ public final class RunesmithScreen extends AbstractContainerScreen<RunesmithMenu
 	);
 	private static final int BOOK_WIDTH = 136;
 	private static final int BOOK_GAP = 4;
-	private static final int ENTRY_HEIGHT = 15;
-	private static final int MAX_VISIBLE_ENTRIES = 8;
+	private static final int ENTRY_HEIGHT = 13;
+	private static final int MAX_VISIBLE_ENTRIES = 10;
 
 	private enum Tab {
 		ALL("All"),
@@ -50,9 +50,14 @@ public final class RunesmithScreen extends AbstractContainerScreen<RunesmithMenu
 		new RecipeEntry("Runecraft Bow", "1 String + 1 Stick + 2+ Runes", Tab.GEAR),
 		new RecipeEntry("Runecraft Staff", "1 Blaze Rod/Amethyst + 1 Stick + 2+ Runes", Tab.GEAR),
 		new RecipeEntry("Runecraft Armor", "1+ Ingot + 1-4 Leather (Boots/Helm/Legs/Chest) + 2+ Runes", Tab.GEAR),
-		new RecipeEntry("Gear Upgrade", "Center: Diamond/Netherite Gear + 2+ Runes (keeps enchants)", Tab.SPECIAL),
+		new RecipeEntry("Runeforged Shovel", "1 Ingot + 2 Sticks + 2+ Runes (or upgrade Shovel)", Tab.GEAR),
+		new RecipeEntry("Runeforged Hoe", "2 Ingots + 2 Sticks + 2+ Runes (or upgrade Hoe)", Tab.GEAR),
+		new RecipeEntry("Runeforged Pickaxe", "3 Ingots + 2 Sticks + 2+ Runes (or upgrade Pickaxe)", Tab.GEAR),
+		new RecipeEntry("Runeforged Axe", "4 Ingots + 2 Sticks + 2+ Runes (or upgrade Axe)", Tab.GEAR),
+		new RecipeEntry("Gear Upgrade", "Center: Diamond/Netherite Gear/Tool + 2+ Runes (+Aetherial Catalyst)", Tab.SPECIAL),
 		new RecipeEntry("Tri-Realm Forge", "Overworld + Nether + End mats + Core + 2+ Runes", Tab.SPECIAL),
-		new RecipeEntry("Tri-Realm Converge", "Center: Tri-Realm Gear + Realm mats + Floor 50+/90+ Rune", Tab.SPECIAL)
+		new RecipeEntry("Tri-Realm Converge", "Center: Tri-Realm Gear + Realm mats + Floor 50+/90+ Rune", Tab.SPECIAL),
+		new RecipeEntry("Ascension +11..+20", "+10..+19 Gear + Rune Dust (+Whetstone/Deepstone/Starforge)", Tab.SPECIAL)
 	);
 
 	private boolean bookOpen = true;
@@ -167,22 +172,31 @@ public final class RunesmithScreen extends AbstractContainerScreen<RunesmithMenu
 			256
 		);
 
-		// Live Predicted Equipment Grade banner right below the 3x3 grid
+		// Live Predicted Equipment Grade or Ascension Refinement banner right below the 3x3 grid
 		int bannerLeft = this.leftPos + 7;
 		int bannerTop = this.topPos + 72;
 		int bannerRight = this.leftPos + this.imageWidth - 7;
 		int bannerBottom = bannerTop + 11;
 		graphics.fill(bannerLeft, bannerTop, bannerRight, bannerBottom, 0xFF202028);
 
-		RunecraftGrade predicted = this.menu.predictedGrade();
 		Component bannerText;
 		int textColor;
-		if (predicted != null) {
-			bannerText = Component.literal("Predicted Grade: " + predicted.label());
-			textColor = predicted.argb();
+		if (this.menu.isAscensionMode()) {
+			int cur = this.menu.ascensionCurrentLevel();
+			int next = cur + 1;
+			int pct = this.menu.ascensionChancePercent();
+			int dust = this.menu.ascensionDustCost();
+			bannerText = Component.literal("Ascend +" + cur + "->+" + next + " | " + pct + "% | " + dust + " Dust");
+			textColor = next == 20 ? 0xFFFFAA00 : 0xFFFF55FF;
 		} else {
-			bannerText = Component.literal("Predicted Grade: Place Runes");
-			textColor = 0xFFAAAAAA;
+			RunecraftGrade predicted = this.menu.predictedGrade();
+			if (predicted != null) {
+				bannerText = Component.literal("Predicted Grade: " + predicted.label());
+				textColor = predicted.argb();
+			} else {
+				bannerText = Component.literal("Predicted Grade: Place Runes");
+				textColor = 0xFFAAAAAA;
+			}
 		}
 		graphics.text(this.font, bannerText, bannerLeft + 4, bannerTop + 2, textColor, false);
 
