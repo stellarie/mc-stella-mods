@@ -32,6 +32,7 @@ final class CastleDecor {
 			candles(site, plan);
 			if (floor <= 5) {
 				rooms(site, plan, site.random(100 + floor));
+				EndRoomDecorator.decorateFloor(site, plan, site.random(200 + floor));
 			}
 		}
 		railings(site);
