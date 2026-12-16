@@ -45,6 +45,8 @@ import net.minecraft.world.phys.EntityHitResult;
 public final class SpellImbue {
 	/** The first imbue's price, and the base each held spell multiplies; with the equips mod's anvil it reads as emeralds. */
 	public static final int IMBUE_XP_COST = 5;
+	/** XP level cost to extract an imbued spell back into a spellbook using a plain book. */
+	public static final int EXTRACT_XP_COST = 5;
 	/** Keeps the price inside an int however many spells a Compendium holds. */
 	private static final int MAX_COST = 1_000_000_000;
 	public static final double IMBUE_POWER = 0.5;
@@ -358,6 +360,70 @@ public final class SpellImbue {
 			result.set(DataComponents.USE_COOLDOWN, new UseCooldown(COOLDOWN_GROUP_SECONDS, java.util.Optional.of(cooldownGroup(spells.get(0)))));
 		}
 		return result;
+	}
+
+	/** Returns the spellbook item stack for the given spell id, or empty if none is registered. */
+	public static ItemStack bookFor(final Identifier spellId) {
+		if (spellId == null) {
+			return ItemStack.EMPTY;
+		}
+		Item item = BuiltInRegistries.ITEM.getValue(spellId);
+		return item instanceof SpellbookItem ? new ItemStack(item) : ItemStack.EMPTY;
+	}
+
+	/** True when the left slot holds an extractable imbued piece and the right slot holds a plain book. */
+	public static boolean canExtract(final ItemStack gear, final ItemStack right) {
+		if (gear.isEmpty() || gear.getCount() != 1 || gear.is(ItemTags.ARROWS) || !right.is(net.minecraft.world.item.Items.BOOK)) {
+			return false;
+		}
+		List<Identifier> spells = spellsOf(gear);
+		if (spells.isEmpty()) {
+			return false;
+		}
+		return !bookFor(spells.get(spells.size() - 1)).isEmpty();
+	}
+
+	/** Returns a copy of the gear with its most recently imbued spell removed. */
+	public static ItemStack extractGear(final ItemStack gear) {
+		List<Identifier> current = spellsOf(gear);
+		if (current.isEmpty()) {
+			return ItemStack.EMPTY;
+		}
+		Identifier removed = current.get(current.size() - 1);
+		ItemStack result = gear.copy();
+		if (current.size() == 1) {
+			result.remove(IMBUED);
+			if (showsCooldown(result)) {
+				result.remove(DataComponents.USE_COOLDOWN);
+			}
+		} else {
+			List<Identifier> remaining = new java.util.ArrayList<>(current.subList(0, current.size() - 1));
+			result.set(IMBUED, new ImbuedSpell(remaining));
+			if (showsCooldown(result)) {
+				result.set(DataComponents.USE_COOLDOWN, new UseCooldown(COOLDOWN_GROUP_SECONDS, java.util.Optional.of(cooldownGroup(remaining.get(0)))));
+			}
+		}
+		if (removed.equals(result.get(Awakening.AWAKENED_IMBUE))) {
+			result.remove(Awakening.AWAKENED_IMBUE);
+		}
+		return result;
+	}
+
+	/** Returns the extracted spellbook for the gear's most recently imbued spell, preserving awakening if present. */
+	public static ItemStack extractBook(final ItemStack gear) {
+		List<Identifier> current = spellsOf(gear);
+		if (current.isEmpty()) {
+			return ItemStack.EMPTY;
+		}
+		Identifier removed = current.get(current.size() - 1);
+		ItemStack book = bookFor(removed);
+		if (book.isEmpty()) {
+			return ItemStack.EMPTY;
+		}
+		if (removed.equals(gear.get(Awakening.AWAKENED_IMBUE))) {
+			book.set(Awakening.AWAKENED, net.minecraft.util.Unit.INSTANCE);
+		}
+		return book;
 	}
 
 	// Swords, axes and maces: a trident or a spear is thrown or charged with its use, which a cooldown would block.
