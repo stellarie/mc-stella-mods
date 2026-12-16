@@ -232,5 +232,19 @@
   "item.mod-stella-tower.astral_crown.desc": "+25% all outgoing ATK & MATK damage, +15% movement speed, and passive Regeneration I.",
   "item.mod-stella-tower.omniscience_grimoire": "Omniscience Grimoire",
   "item.mod-stella-tower.omniscience_grimoire.requires": "right-click (reusable)",
-  "item.mod-stella-tower.omniscience_grimoire.desc": "Unleashes a 12-block astral shockwave and grants 20s +30% damage and Absorption IV. 120s cooldown."
+  "item.mod-stella-tower.omniscience_grimoire.desc": "Unleashes a 12-block astral shockwave and grants 20s +30% damage and Absorption IV. 120s cooldown.",
+  "block.mod-stella-tower.runesmith_table": "Runesmith's Table",
+  "screen.mod-stella-tower.runesmith_recipes": "Runesmith Recipes",
+  "item.mod-stella-tower.runecraft_sword": "Runecraft Sword",
+  "item.mod-stella-tower.runecraft_greatsword": "Runecraft Greatsword",
+  "item.mod-stella-tower.runecraft_bow": "Runecraft Bow",
+  "item.mod-stella-tower.runecraft_staff": "Runecraft Staff",
+  "item.mod-stella-tower.runecraft_helmet": "Runecraft Helmet",
+  "item.mod-stella-tower.runecraft_chestplate": "Runecraft Chestplate",
+  "item.mod-stella-tower.runecraft_leggings": "Runecraft Leggings",
+  "item.mod-stella-tower.runecraft_boots": "Runecraft Boots",
+  "item.mod-stella-tower.trirealm_worldcleaver": "Tri-Realm Worldcleaver",
+  "item.mod-stella-tower.trirealm_convergence_staff": "Tri-Realm Convergence Staff",
+  "item.mod-stella-tower.trirealm_eclipse_bow": "Tri-Realm Eclipse Bow",
+  "item.mod-stella-tower.trirealm_crown": "Tri-Realm Crown"
 }
