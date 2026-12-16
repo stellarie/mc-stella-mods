@@ -75,7 +75,7 @@ public final class BehaviorInstaller {
 	private static final List<Holder<MobEffect>> GUARDIAN_AURA_EFFECTS =
 		List.of(MobEffects.BLINDNESS, MobEffects.SLOWNESS);
 	private static final List<Holder<MobEffect>> ELDER_AURA_EFFECTS =
-		List.of(MobEffects.BLINDNESS, MobEffects.WEAKNESS);
+		List.of(MobEffects.WEAKNESS);
 
 	private BehaviorInstaller() {
 	}
