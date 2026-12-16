@@ -80,6 +80,16 @@ public final class TowerMobs {
 	public static final int FIRST_FLOOR_CAP = 24;
 	public static final int CAP_PER_FLOOR = 2;
 	public static final int SPAWN_INTERVAL_TICKS = 20;
+	/** Faster reinforcement cadence (~1.5x) on Gladiator Arena boss floors. */
+	public static final int GLADIATOR_SPAWN_INTERVAL_TICKS = 13;
+	/** Deterministic spawn zone count bounds and placement radius per floor. */
+	public static final int SPAWN_ZONE_MIN = 4;
+	public static final int SPAWN_ZONE_MAX = 6;
+	public static final int SPAWN_ZONE_RADIUS = 4;
+	public static final int SPAWN_ZONE_MIN_SPACING = 12;
+	private static final int SPAWN_ZONE_TRIES = 12;
+	private static final int SIDE_GATE_RADIUS = 3;
+	private static final long SPAWN_ZONE_SALT = 0x5350574EL;
 	/** Each occupied visit spawns at most this many waves of ordinary mobs. */
 	public static final int WAVES_PER_VISIT = 2;
 	/** Complete unsuccessful placement passes across all sectors before impossible allocations are retired. */
@@ -343,6 +353,110 @@ public final class TowerMobs {
 		return placeInRoom(tower, floor, TowerPlan.at(tower, floor), playersOn(tower, floor), mob, random, -1);
 	}
 
+	/** Whether this floor is a Gladiator Arena boss floor (every third boss floor: 30, 60, 90, ...). */
+	public static boolean isGladiatorArena(final int floor) {
+		return floor > 0 && floor % 10 == 0 && ((floor / 10 - 1) % 3) == 2;
+	}
+
+	/**
+	 * Four cardinal side-gate positions around the perimeter of a Gladiator Arena floor,
+	 * keeping reinforcements entering from the edges while the Boss holds the center.
+	 */
+	public static List<BlockPos> gladiatorSideGates(final TowerPlan plan) {
+		BlockPos origin = plan.origin();
+		int width = plan.width();
+		int depth = plan.depth();
+		int midX = width / 2;
+		int midZ = depth / 2;
+		int[][] coords = {
+			{midX, Math.min(2, depth - 2)},
+			{midX, Math.max(1, depth - 3)},
+			{Math.min(2, width - 2), midZ},
+			{Math.max(1, width - 3), midZ}
+		};
+		List<BlockPos> gates = new ArrayList<>(4);
+		for (int[] c : coords) {
+			int lx = c[0];
+			int lz = c[1];
+			int sy = plan.isBiome() ? plan.standY(lx, lz) : 0;
+			if (sy < TowerWalk.LOW) {
+				sy = 0;
+			}
+			gates.add(new BlockPos(origin.getX() + lx, TowerLayout.BASE_Y + sy, origin.getZ() + lz));
+		}
+		return List.copyOf(gates);
+	}
+
+	/**
+	 * Derives 4-6 deterministic spawn zone centers for a floor from {@code (seed, floor)} that never
+	 * overlap the safe zone or forecourt, leaving predictable ad-hoc safe pockets between them.
+	 */
+	public static List<BlockPos> spawnZonesFor(final long seed, final int floor, final TowerPlan plan) {
+		java.util.Random rng = new java.util.Random(TowerPlan.mix(seed ^ SPAWN_ZONE_SALT ^ (floor * 0x9E3779B97F4A7C15L)));
+		int target = SPAWN_ZONE_MIN + rng.nextInt(SPAWN_ZONE_MAX - SPAWN_ZONE_MIN + 1);
+		BlockPos origin = plan.origin();
+		List<TowerStory> stories = plan.stories();
+		int margin = Math.min(SPAWN_ZONE_RADIUS + 1, Math.max(1, Math.min(plan.width(), plan.depth()) / 4));
+		int minX = Math.max(1, margin);
+		int maxX = Math.max(minX, plan.width() - 1 - margin);
+		int minZ = Math.max(1, margin);
+		int maxZ = Math.max(minZ, plan.depth() - 1 - margin);
+		int spanX = maxX - minX + 1;
+		int spanZ = maxZ - minZ + 1;
+		int arrivalClearSq = (SPAWN_ZONE_RADIUS + 4) * (SPAWN_ZONE_RADIUS + 4);
+		List<BlockPos> zones = new ArrayList<>(target);
+		for (int pass = 0; pass < 2 && zones.size() < target; pass++) {
+			int minSpacingSq = pass == 0 ? SPAWN_ZONE_MIN_SPACING * SPAWN_ZONE_MIN_SPACING : (SPAWN_ZONE_RADIUS * 2) * (SPAWN_ZONE_RADIUS * 2);
+			for (int attempt = 0; attempt < 96 && zones.size() < target; attempt++) {
+				int lx = minX + rng.nextInt(spanX);
+				int lz = minZ + rng.nextInt(spanZ);
+				int sy = plan.isBiome() ? plan.standY(lx, lz) : stories.get(rng.nextInt(stories.size())).y();
+				if (sy < TowerWalk.LOW || (plan.isBiome() && plan.biome().inDais(plan, lx, lz))) {
+					continue;
+				}
+				int adx = lx - plan.arrivalX();
+				int adz = lz - plan.arrivalZ();
+				if (adx * adx + adz * adz < arrivalClearSq) {
+					continue;
+				}
+				if (zoneOverlapsProtected(plan, lx, sy, lz, SPAWN_ZONE_RADIUS)) {
+					continue;
+				}
+				BlockPos candidate = new BlockPos(origin.getX() + lx, TowerLayout.BASE_Y + sy, origin.getZ() + lz);
+				boolean tooCloseToOther = false;
+				for (BlockPos existing : zones) {
+					int dx = candidate.getX() - existing.getX();
+					int dz = candidate.getZ() - existing.getZ();
+					if (dx * dx + dz * dz < minSpacingSq) {
+						tooCloseToOther = true;
+						break;
+					}
+				}
+				if (!tooCloseToOther) {
+					zones.add(candidate);
+				}
+			}
+		}
+		return List.copyOf(zones);
+	}
+
+	private static boolean zoneOverlapsProtected(final TowerPlan plan, final int cx, final int sy, final int cz, final int radius) {
+		int rSq = radius * radius;
+		for (int dx = -radius; dx <= radius; dx++) {
+			for (int dz = -radius; dz <= radius; dz++) {
+				if (dx * dx + dz * dz > rSq) {
+					continue;
+				}
+				int x = cx + dx;
+				int z = cz + dz;
+				if (plan.inSafeZone(x, sy, z) || TowerSafety.inForecourt(plan, x, sy, z)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	private static boolean placeInRoom(final ServerLevel tower, final int floor, final TowerPlan plan, final List<ServerPlayer> players,
 		final Mob mob, final RandomSource random, final int sector) {
 		BlockPos origin = TowerLayout.origin(floor);
@@ -358,10 +472,59 @@ public final class TowerMobs {
 		if (eyes.isEmpty()) {
 			eyes.add(arrivalEye);
 		}
+		int roomMaxX = Math.max(1, plan.width() - 2);
+		int roomMaxZ = Math.max(1, plan.depth() - 2);
+
+		// On Gladiator Arena boss floors, prefer spawning reinforcements from the 4 cardinal side-gates.
+		if (isGladiatorArena(floor)) {
+			List<BlockPos> gates = gladiatorSideGates(plan);
+			for (int attempt = 0; attempt < SPAWN_ZONE_TRIES; attempt++) {
+				BlockPos gate = gates.get(random.nextInt(gates.size()));
+				int lx = Math.max(1, Math.min(roomMaxX, gate.getX() - origin.getX() + random.nextInt(SIDE_GATE_RADIUS * 2 + 1) - SIDE_GATE_RADIUS));
+				int lz = Math.max(1, Math.min(roomMaxZ, gate.getZ() - origin.getZ() + random.nextInt(SIDE_GATE_RADIUS * 2 + 1) - SIDE_GATE_RADIUS));
+				int sy = plan.isBiome() ? plan.standY(lx, lz) : gate.getY() - TowerLayout.BASE_Y;
+				if (tryPlaceAt(tower, plan, origin, players, mob, random, arrival, arrivalEye, arrivalProtected, eyes, lx, lz, sy, attempt)) {
+					return true;
+				}
+			}
+		}
+
+		// Preferentially spawn within SPAWN_ZONE_RADIUS blocks of the floor's deterministic spawn zones.
+		List<BlockPos> zones = spawnZonesFor(plan.seed(), floor, plan);
+		if (!zones.isEmpty()) {
+			List<BlockPos> preferred = zones;
+			if (sector >= 0 && sector < SECTORS) {
+				List<BlockPos> inSector = new ArrayList<>();
+				for (BlockPos zone : zones) {
+					if (sectorOf(plan, zone) == sector) {
+						inSector.add(zone);
+					}
+				}
+				if (!inSector.isEmpty()) {
+					preferred = inSector;
+				}
+			}
+			for (int attempt = 0; attempt < SPAWN_ZONE_TRIES; attempt++) {
+				BlockPos zone = preferred.get(random.nextInt(preferred.size()));
+				int dx = random.nextInt(SPAWN_ZONE_RADIUS * 2 + 1) - SPAWN_ZONE_RADIUS;
+				int dz = random.nextInt(SPAWN_ZONE_RADIUS * 2 + 1) - SPAWN_ZONE_RADIUS;
+				if (dx * dx + dz * dz > SPAWN_ZONE_RADIUS * SPAWN_ZONE_RADIUS) {
+					continue;
+				}
+				int lx = Math.max(1, Math.min(roomMaxX, zone.getX() - origin.getX() + dx));
+				int lz = Math.max(1, Math.min(roomMaxZ, zone.getZ() - origin.getZ() + dz));
+				int sy = plan.isBiome() ? plan.standY(lx, lz) : zone.getY() - TowerLayout.BASE_Y;
+				if (tryPlaceAt(tower, plan, origin, players, mob, random, arrival, arrivalEye, arrivalProtected, eyes, lx, lz, sy, attempt)) {
+					return true;
+				}
+			}
+		}
+
+		// Clean fallback to existing sector-wide valid spot search if zones are obstructed.
 		int minX = 1;
-		int maxX = Math.max(1, plan.width() - 2);
+		int maxX = roomMaxX;
 		int minZ = 1;
-		int maxZ = Math.max(1, plan.depth() - 2);
+		int maxZ = roomMaxZ;
 		if (sector >= 0 && sector < SECTORS) {
 			int midX = 1 + Math.max(1, (plan.width() - 2) / 2);
 			int midZ = 1 + Math.max(1, (plan.depth() - 2) / 2);
@@ -381,32 +544,39 @@ public final class TowerMobs {
 		for (int attempt = 0; attempt < SPAWN_TRIES; attempt++) {
 			int lx = minX + random.nextInt(spanX);
 			int lz = minZ + random.nextInt(spanZ);
-			int x = origin.getX() + lx;
-			int z = origin.getZ() + lz;
 			int sy = plan.isBiome() ? plan.standY(lx, lz) : stories.get(random.nextInt(stories.size())).y();
-			if (sy < TowerWalk.LOW || plan.isBiome() && plan.biome().inDais(plan, lx, lz)) {
-				continue;
-			}
-			BlockPos feet = new BlockPos(x, TowerLayout.BASE_Y + sy, z);
-			Vec3 spot = spotFor(mob, feet);
-			double clear = plan.isBiome() ? BIOME_ARRIVAL_CLEAR : MIN_PLAYER_DISTANCE;
-			if (!tower.isLoaded(feet) || spot.distanceTo(arrival) < clear || tooClose(players, spot)
-				|| inSafeZone(plan, mob, spot) || TowerMerchants.forbids(tower, spot)) {
-				continue;
-			}
-			mob.snapTo(spot.x, spot.y, spot.z, random.nextFloat() * 360.0F, 0.0F);
-			if (TowerSafety.touchesForecourt(plan, mob.getBoundingBox())) {
-				continue;
-			}
-			if (standsFree(tower, mob, feet)) {
-				if (arrivalProtected && hasLineOfSight(tower, mob, arrivalEye)) {
-					continue;
-				}
-				if (plan.isBiome() && attempt < HIDDEN_TRIES && seenFrom(tower, mob, eyes)) {
-					continue;
-				}
+			if (tryPlaceAt(tower, plan, origin, players, mob, random, arrival, arrivalEye, arrivalProtected, eyes, lx, lz, sy, attempt)) {
 				return true;
 			}
+		}
+		return false;
+	}
+
+	private static boolean tryPlaceAt(final ServerLevel tower, final TowerPlan plan, final BlockPos origin, final List<ServerPlayer> players,
+		final Mob mob, final RandomSource random, final Vec3 arrival, final Vec3 arrivalEye, final boolean arrivalProtected,
+		final List<Vec3> eyes, final int lx, final int lz, final int sy, final int attempt) {
+		if (sy < TowerWalk.LOW || (plan.isBiome() && plan.biome().inDais(plan, lx, lz))) {
+			return false;
+		}
+		BlockPos feet = new BlockPos(origin.getX() + lx, TowerLayout.BASE_Y + sy, origin.getZ() + lz);
+		Vec3 spot = spotFor(mob, feet);
+		double clear = plan.isBiome() ? BIOME_ARRIVAL_CLEAR : MIN_PLAYER_DISTANCE;
+		if (!tower.isLoaded(feet) || spot.distanceTo(arrival) < clear || tooClose(players, spot)
+			|| inSafeZone(plan, mob, spot) || TowerMerchants.forbids(tower, spot)) {
+			return false;
+		}
+		mob.snapTo(spot.x, spot.y, spot.z, random.nextFloat() * 360.0F, 0.0F);
+		if (TowerSafety.touchesForecourt(plan, mob.getBoundingBox())) {
+			return false;
+		}
+		if (standsFree(tower, mob, feet)) {
+			if (arrivalProtected && hasLineOfSight(tower, mob, arrivalEye)) {
+				return false;
+			}
+			if (plan.isBiome() && attempt < HIDDEN_TRIES && seenFrom(tower, mob, eyes)) {
+				return false;
+			}
+			return true;
 		}
 		return false;
 	}
@@ -687,7 +857,10 @@ public final class TowerMobs {
 	}
 
 	private static void tick(final MinecraftServer server) {
-		if (server.getTickCount() % SPAWN_INTERVAL_TICKS != 0) {
+		int tickCount = server.getTickCount();
+		boolean normalTick = tickCount % SPAWN_INTERVAL_TICKS == 0;
+		boolean gladiatorTick = tickCount % GLADIATOR_SPAWN_INTERVAL_TICKS == 0;
+		if (!normalTick && !gladiatorTick) {
 			return;
 		}
 		ServerLevel tower = server.getLevel(TowerTravel.TOWER);
@@ -706,6 +879,9 @@ public final class TowerMobs {
 		byFloor.keySet().retainAll(occupied.keySet());
 		for (Map.Entry<Integer, List<ServerPlayer>> entry : occupied.entrySet()) {
 			int floor = entry.getKey();
+			if (isGladiatorArena(floor) ? !gladiatorTick : !normalTick) {
+				continue;
+			}
 			List<ServerPlayer> players = entry.getValue();
 			// The whole room is held loaded while it is occupied, so no mob in it goes uncounted.
 			TowerPlan plan = TowerPlan.at(tower, floor);

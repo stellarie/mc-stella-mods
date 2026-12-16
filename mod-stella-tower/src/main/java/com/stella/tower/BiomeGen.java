@@ -33,6 +33,44 @@ import net.minecraft.core.Direction;
 final class BiomeGen {
 	private static final long SALT = 0x42494F4DL;
 	private static final long FALLBACK_SALT = 0x504C4149L;
+	private static final long SKY_BRIDGE_SALT = 0x534B5942L;
+	private static final long MINI_PORTAL_SALT = 0x4D494E49L;
+	private static final int SKY_BRIDGE_Y = 8;
+
+	static {
+		TowerMiniPortals.register();
+	}
+
+	/** Returns true on ~15% of ordinary (non-boss) floors, deterministically from (seed, floor). */
+	public static boolean isSkyBridgeFloor(final long seed, final int floor) {
+		if (floor <= 0 || floor % TowerElites.BOSS_EVERY == 0) {
+			return false;
+		}
+		long h = TowerPlan.mix(seed ^ SKY_BRIDGE_SALT ^ (floor * 0x9E3779B97F4A7C15L));
+		return Math.floorMod((int) (h >>> 16), 100) < 15;
+	}
+
+	/** Returns true on ~20% of ordinary (non-boss) floors, deterministically from (seed, floor). */
+	public static boolean isTeleportRoomFloor(final long seed, final int floor) {
+		if (floor <= 0 || floor % TowerElites.BOSS_EVERY == 0) {
+			return false;
+		}
+		long h = TowerPlan.mix(seed ^ MINI_PORTAL_SALT ^ (floor * 0x9E3779B97F4A7C15L));
+		return Math.floorMod((int) (h >>> 16), 100) < 20;
+	}
+
+	/** Boss floor variation: 0 = Great Hall (10,40,70...), 1 = The Ascent (20,50,80...), 2 = Gladiator Arena (30,60,90...), -1 = non-boss. */
+	public static int bossVariation(final int floor) {
+		if (floor <= 0 || floor % TowerElites.BOSS_EVERY != 0) {
+			return -1;
+		}
+		return Math.floorMod(floor / TowerElites.BOSS_EVERY - 1, 3);
+	}
+
+	/** Returns true when {@code floor} is a Gladiator Arena boss floor (30, 60, 90...) for faster side-gate waves. */
+	public static boolean isGladiatorArena(final int floor) {
+		return bossVariation(floor) == 2;
+	}
 	/** Offsets of {@link Work#over}: the lowest block it holds, and how many it holds in a column. */
 	private static final int OLOW = TowerLayout.ROOM_LOW;
 	private static final int OSPAN = TowerLayout.ROOM_HEIGHT - OLOW + 1;
@@ -161,8 +199,11 @@ final class BiomeGen {
 		}
 		w.terrain(features);
 		w.prepare();
+		boolean skyBridge = features && biome != FloorBiome.GREAT_HALL && isSkyBridgeFloor(seed, floor);
 		if (features) {
-			if (biome.openRoof()) {
+			if (skyBridge) {
+				w.skyBridges();
+			} else if (biome.openRoof()) {
 				// Composed silhouette + aesthetic interior replaces chaotic random cover towers and prop scatter.
 				TowerComposedInterior.compose(w);
 			} else {
@@ -170,20 +211,29 @@ final class BiomeGen {
 					case BASALT_DELTAS -> w.basalt();
 					case AMETHYST_CAVE -> w.cave();
 					case SUNKEN_CATACOMBS -> w.catacombs();
-					case GREAT_HALL -> w.hall();
+					case GREAT_HALL -> {
+						switch (bossVariation(floor)) {
+							case 1 -> w.bossAscent();
+							case 2 -> w.bossGladiatorArena();
+							default -> w.hall();
+						}
+					}
 					default -> {
 					}
 				}
 			}
-			if (biome.openRoof() && w.rise() < MIN_RISE) {
+			if (biome.openRoof() && !skyBridge && w.rise() < MIN_RISE) {
 				// A draw with no hill left to climb is drawn again.
 				return null;
 			}
 		}
 		w.finishHub();
+		if (features && isTeleportRoomFloor(seed, floor)) {
+			w.placeMiniPortals();
+		}
 		w.nooks();
 		w.clearSpine();
-		if (!features || !biome.openRoof()) {
+		if (!features || (!biome.openRoof() && !skyBridge)) {
 			w.props();
 		}
 		TowerPlan first = w.assemble(attempt, w.draft());
@@ -300,6 +350,8 @@ final class BiomeGen {
 		/** How the floor is laid out, and the parts of a layout other than the standard, as {@link BiomeDraft#marks()} holds them. */
 		BiomeLayout layout = BiomeLayout.STANDARD;
 		final List<int[]> marks = new ArrayList<>();
+		/** Bidirectional mini-portal pairs on this floor, each row {ax, ay, az, bx, by, bz, axis}. */
+		final List<int[]> miniPortals = new ArrayList<>();
 
 		Work(final long seed, final int floor, final FloorBiome biome, final Random random, final TowerSizes.Size size) {
 			this.seed = seed;
@@ -2327,6 +2379,374 @@ final class BiomeGen {
 			enclose(solid, (x, z) -> 30 - Math.abs(z - 31) / 5, new byte[] {BiomeBlocks.DEEPSLATE_BRICKS, BiomeBlocks.CRACKED_DEEPSLATE});
 		}
 
+		/**
+		 * Boss Variation 1 (Floor 20, 50, 80...): The Ascent.
+		 * Closed entrance safe zone leading into a dramatic 3-tier climbing staircase rising ~16 blocks
+		 * up to a summit boss altar overlooking the chamber, with twin descending stairs to the portal dais.
+		 */
+		void bossAscent() {
+			boolean[][] open = new boolean[this.sx][this.sz];
+			for (int x = 3; x < this.sx - 3; x++) {
+				for (int z = 3; z < this.sz - 3; z++) {
+					open[x][z] = true;
+				}
+			}
+			boolean[][] solid = rock(open);
+			int dir = this.toward;
+			int startX = doorX() + dir * 3;
+			int midZ = this.pz;
+			// 3-tier climbing staircase: 0 -> 5 (Tier 1), 5 -> 10 (Tier 2), 10 -> 16 (Summit Boss Altar).
+			int curX = startX;
+			int curY = 0;
+			int[] tierHeights = {5, 10, 16};
+			int[] tierLandingLengths = {4, 4, 8};
+			for (int t = 0; t < tierHeights.length; t++) {
+				int targetY = tierHeights[t];
+				int halfW = 7 - t;
+				while (curY < targetY && curX > 5 && curX < this.sx - 6) {
+					curY++;
+					for (int z = midZ - halfW; z <= midZ + halfW; z++) {
+						if (in(curX, z, 3) && this.keep[curX][z] != HUB_KEEP && !this.daisBlock[curX][z]) {
+							for (int y = 0; y < curY; y++) {
+								put(curX, y, z, y == curY - 1 ? BiomeBlocks.STONE_BRICKS : BiomeBlocks.DEEPSLATE_BRICKS);
+							}
+							this.used[curX][z] = true;
+						}
+					}
+					// Balustrade on outer edges of each step.
+					for (int edgeZ : new int[] {midZ - halfW, midZ + halfW}) {
+						if (in(curX, edgeZ, 3) && this.keep[curX][edgeZ] != HUB_KEEP && !this.daisBlock[curX][edgeZ]) {
+							put(curX, curY, edgeZ, BiomeBlocks.COBBLE_WALL);
+						}
+					}
+					curX += dir;
+				}
+				// Tier landing / Summit boss altar.
+				int len = tierLandingLengths[t];
+				for (int step = 0; step < len && curX > 5 && curX < this.sx - 6; step++) {
+					for (int z = midZ - halfW - 1; z <= midZ + halfW + 1; z++) {
+						if (in(curX, z, 3) && this.keep[curX][z] != HUB_KEEP && !this.daisBlock[curX][z]) {
+							for (int y = 0; y < curY; y++) {
+								put(curX, y, z, y == curY - 1 ? BiomeBlocks.DEEPSLATE_BRICKS : BiomeBlocks.CRACKED_DEEPSLATE);
+							}
+							this.used[curX][z] = true;
+						}
+					}
+					if (step == 0 || step == len - 1) {
+						for (int edgeZ : new int[] {midZ - halfW - 1, midZ + halfW + 1}) {
+							if (in(curX, edgeZ, 3) && this.keep[curX][edgeZ] != HUB_KEEP && !this.daisBlock[curX][edgeZ]) {
+								put(curX, curY, edgeZ, BiomeBlocks.DEEPSLATE_BRICKS);
+								put(curX, curY + 1, edgeZ, t == 2 ? BiomeBlocks.SOUL_CAMPFIRE : BiomeBlocks.SOUL_LANTERN);
+							}
+						}
+					}
+					curX += dir;
+				}
+			}
+			// Side pillars flanking the ascent.
+			for (int x = 10; x < this.sx - 10; x += 8) {
+				for (int z : new int[] {12, this.sz - 13}) {
+					if (free(x, z, 1)) {
+						stack(x, z, BiomeBlocks.DEEPSLATE_BRICKS, 22);
+						put(x, 22, z, BiomeBlocks.SOUL_LANTERN);
+					}
+				}
+			}
+			enclose(solid, (x, z) -> 34 - Math.abs(z - 31) / 6, new byte[] {BiomeBlocks.DEEPSLATE_BRICKS, BiomeBlocks.CRACKED_DEEPSLATE});
+		}
+
+		/**
+		 * Boss Variation 2 (Floor 30, 60, 90...): Gladiator Arena.
+		 * Closed safe zone facing the center of a wide arena with the Boss staged at the center
+		 * and 4 side-gate alcoves for faster side-gate waves.
+		 */
+		void bossGladiatorArena() {
+			boolean[][] open = new boolean[this.sx][this.sz];
+			for (int x = 3; x < this.sx - 3; x++) {
+				for (int z = 3; z < this.sz - 3; z++) {
+					open[x][z] = true;
+				}
+			}
+			boolean[][] solid = rock(open);
+			int cx = this.sx / 2;
+			int cz = this.sz / 2;
+			int arenaR = Math.min(this.sx, this.sz) / 2 - 8;
+			// Central arena floor ring & tiered spectator perimeter.
+			for (int x = 4; x < this.sx - 4; x++) {
+				for (int z = 4; z < this.sz - 4; z++) {
+					if (this.keep[x][z] != 0 || this.daisBlock[x][z]) {
+						continue;
+					}
+					double dist = Math.hypot(x - cx, z - cz);
+					if (dist <= 6.5) {
+						this.surface[x][z] = dist <= 3.0 ? BiomeBlocks.POLISHED_ANDESITE : BiomeBlocks.DEEPSLATE_BRICKS;
+					} else if (dist > arenaR) {
+						int tier = Math.min(4, (int) ((dist - arenaR) / 2.0) + 1);
+						for (int y = 0; y < tier; y++) {
+							put(x, y, z, y == tier - 1 ? BiomeBlocks.STONE_BRICKS : BiomeBlocks.DEEPSLATE_BRICKS);
+						}
+						this.used[x][z] = true;
+					}
+				}
+			}
+			// 4 side-gate alcoves (North, South, and 2 flanking mid-sides) with portcullis bars and soul lanterns.
+			int[][] gates = {
+				{cx, 5, 1, 0},
+				{cx, this.sz - 6, 1, 0},
+				{cx - 10, 6, 1, 0},
+				{cx + 10, this.sz - 7, 1, 0}
+			};
+			for (int[] g : gates) {
+				int gx = g[0];
+				int gz = g[1];
+				for (int dx = -2; dx <= 2; dx++) {
+					int x = gx + dx;
+					if (!in(x, gz, 3) || this.keep[x][gz] != 0 || this.daisBlock[x][gz]) {
+						continue;
+					}
+					clearAbove(x, gz, 0, 5);
+					if (Math.abs(dx) == 2) {
+						for (int y = 0; y <= 4; y++) {
+							put(x, y, gz, BiomeBlocks.DEEPSLATE_BRICKS);
+						}
+						put(x, 5, gz, BiomeBlocks.SOUL_LANTERN);
+					} else {
+						put(x, 3, gz, BiomeBlocks.NETHER_BRICK_FENCE);
+						put(x, 4, gz, BiomeBlocks.DEEPSLATE_BRICKS);
+					}
+					this.used[x][gz] = true;
+				}
+			}
+			enclose(solid, (x, z) -> 30 - Math.abs(z - 31) / 5, new byte[] {BiomeBlocks.DEEPSLATE_BRICKS, BiomeBlocks.CRACKED_DEEPSLATE});
+		}
+
+		/**
+		 * Suspended Sky-Bridges over Lava (~15% of ordinary floors).
+		 * Elevated bridge network 8 blocks above an uneven, broken, lava-riddled lower floor (30-40% lava)
+		 * with alternating decorative parapets/iron bars, hanging chains, broken stairs down & return routes,
+		 * and 2-4 high-tier chests on isolated lower stone islands with concealed lighting underneath.
+		 */
+		void skyBridges() {
+			// 1. Uneven, broken, lava-riddled lower floor (30-40% lava).
+			for (int x = 2; x < this.sx - 2; x++) {
+				for (int z = 2; z < this.sz - 2; z++) {
+					if (this.keep[x][z] != 0 || this.daisBlock[x][z]) {
+						continue;
+					}
+					double n = fbm(this.seed ^ SKY_BRIDGE_SALT, x, z, 7.0);
+					if (n < 0.36) {
+						this.h[x][z] = 0;
+						this.lava[x][z] = true;
+						this.water[x][z] = false;
+						this.surface[x][z] = BiomeBlocks.BLACKSTONE;
+					} else {
+						int islandH = n > 0.72 ? 2 : (n > 0.54 ? 1 : 0);
+						this.h[x][z] = islandH;
+						this.lava[x][z] = false;
+						this.water[x][z] = false;
+						this.surface[x][z] = islandH >= 2 ? BiomeBlocks.DEEPSLATE_BRICKS : BiomeBlocks.STONE_BRICKS;
+					}
+				}
+			}
+
+			// 2. Elevated main bridge deck at y = SKY_BRIDGE_Y (8 blocks above lower floor) + cross-bridges.
+			int startX = this.hubbed ? doorX() + this.toward * 2 : this.ax;
+			int endX = this.foot;
+			int minX = Math.min(startX, endX);
+			int maxX = Math.max(startX, endX);
+			int bridgeZ = (this.az + this.pz) / 2;
+			int deckY = SKY_BRIDGE_Y;
+
+			// Ramp up from arrival side and down to portal side, plus elevated main span.
+			for (int x = minX; x <= maxX; x++) {
+				int distFromStart = Math.abs(x - startX);
+				int distFromEnd = Math.abs(x - endX);
+				int y = Math.min(deckY, Math.min(distFromStart, distFromEnd));
+				for (int dz = -2; dz <= 2; dz++) {
+					int z = bridgeZ + dz;
+					if (!in(x, z, 2) || this.keep[x][z] == HUB_KEEP || this.keep[x][z] == FORECOURT_KEEP || this.daisBlock[x][z]) {
+						continue;
+					}
+					boolean edge = Math.abs(dz) == 2;
+					put(x, y, z, edge ? BiomeBlocks.DEEPSLATE_BRICKS : BiomeBlocks.STONE_BRICKS);
+					clearAbove(x, z, y + 1, y + 4);
+					if (edge && y >= 2) {
+						// Alternating decorative parapets & bars.
+						byte parapet = (x & 1) == 0 ? BiomeBlocks.COBBLE_WALL : BiomeBlocks.NETHER_BRICK_FENCE;
+						put(x, y + 1, z, parapet);
+						if (x % 8 == 0 && y == deckY) {
+							put(x, y + 2, z, BiomeBlocks.SOUL_LANTERN);
+						}
+						// Hanging chains underneath the elevated bridge.
+						if (y == deckY && x % 5 == 0) {
+							for (int cy = y - 1; cy >= y - 3; cy--) {
+								put(x, cy, z, BiomeBlocks.CHAIN);
+							}
+							put(x, y - 4, z, BiomeBlocks.HANGING_LANTERN);
+						}
+					}
+					// Support piers every 10 blocks.
+					if (edge && y == deckY && x % 10 == 0) {
+						for (int py = 0; py < y; py++) {
+							put(x, py, z, BiomeBlocks.DEEPSLATE_BRICKS);
+						}
+					}
+					this.used[x][z] = true;
+				}
+			}
+
+			// 3. Two cross-bridges at y = deckY spanning along Z, with broken stairs down & return routes.
+			int spanX = maxX - minX;
+			int[] crossXs = {minX + spanX / 3, minX + (2 * spanX) / 3};
+			for (int cx : crossXs) {
+				if (cx <= 6 || cx >= this.sx - 7) {
+					continue;
+				}
+				int z0 = Math.max(6, bridgeZ - 14);
+				int z1 = Math.min(this.sz - 7, bridgeZ + 14);
+				for (int z = z0; z <= z1; z++) {
+					for (int dx = -1; dx <= 1; dx++) {
+						int x = cx + dx;
+						if (!in(x, z, 2) || this.keep[x][z] != 0 || this.daisBlock[x][z]) {
+							continue;
+						}
+						put(x, deckY, z, dx == 0 ? BiomeBlocks.STONE_BRICKS : BiomeBlocks.DEEPSLATE_BRICKS);
+						clearAbove(x, z, deckY + 1, deckY + 3);
+						if (Math.abs(dx) == 1 && Math.abs(z - bridgeZ) > 2) {
+							put(x, deckY + 1, z, (z & 1) == 0 ? BiomeBlocks.COBBLE_WALL : BiomeBlocks.NETHER_BRICK_FENCE);
+						}
+						this.used[x][z] = true;
+					}
+				}
+				// Broken stair down & return route from the south end of the cross-bridge to the lower floor.
+				int stairZ = z1 + 1;
+				for (int step = 0; step < deckY && stairZ + step < this.sz - 3; step++) {
+					int sy = deckY - 1 - step;
+					int szAt = stairZ + step;
+					if (in(cx, szAt, 2) && this.keep[cx][szAt] == 0 && !this.daisBlock[cx][szAt]) {
+						this.lava[cx][szAt] = false;
+						put(cx, sy, szAt, BiomeBlocks.STONE_BRICKS);
+						clearAbove(cx, szAt, sy + 1, sy + 3);
+						this.used[cx][szAt] = true;
+					}
+				}
+			}
+
+			// 4. 2-4 high-tier chests on isolated lower stone islands with concealed lighting underneath.
+			// At least one island is placed close to the main bridge so it is clearly visible from above.
+			int chestCount = 2 + this.random.nextInt(3);
+			int[][] islandTargets = {
+				{minX + spanX / 2, Math.min(this.sz - 7, bridgeZ + 6)},
+				{minX + spanX / 3, Math.max(6, bridgeZ - 8)},
+				{minX + (2 * spanX) / 3, Math.max(6, bridgeZ - 8)},
+				{minX + spanX / 2, Math.max(6, bridgeZ - 12)}
+			};
+			int placedChests = 0;
+			for (int i = 0; i < islandTargets.length && placedChests < chestCount; i++) {
+				int ix = islandTargets[i][0];
+				int iz = islandTargets[i][1];
+				if (!in(ix, iz, 4) || this.keep[ix][iz] != 0 || this.daisBlock[ix][iz]) {
+					continue;
+				}
+				// Carve a 5x5 isolated stone island surrounded by lava, with concealed Glowstone/Sea Lantern underneath.
+				for (int dx = -2; dx <= 2; dx++) {
+					for (int dz = -2; dz <= 2; dz++) {
+						int x = ix + dx;
+						int z = iz + dz;
+						if (!in(x, z, 2) || this.keep[x][z] != 0 || this.daisBlock[x][z]) {
+							continue;
+						}
+						boolean moat = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+						if (moat) {
+							this.lava[x][z] = true;
+							this.h[x][z] = 0;
+						} else {
+							this.lava[x][z] = false;
+							this.h[x][z] = 1;
+							this.surface[x][z] = (dx == 0 && dz == 0)
+								? (i % 2 == 0 ? BiomeBlocks.GLOWSTONE : BiomeBlocks.SEA_LANTERN)
+								: BiomeBlocks.DEEPSLATE_BRICKS;
+							clearAbove(x, z, 1, 4);
+						}
+						this.used[x][z] = true;
+					}
+				}
+				put(ix, 1, iz, BiomeBlocks.SECRET_CHEST_MARKER);
+				placedChests++;
+			}
+		}
+
+		/**
+		 * Places 2-3 bidirectional pairs of mini-portal footprints (4x5 frame, 2x3 opening, 3x3 clear landing)
+		 * linking distant chambers on the same floor. {@link TowerMiniPortals} materializes the crying-obsidian frames.
+		 */
+		void placeMiniPortals() {
+			int targetPairs = 2 + this.random.nextInt(2);
+			int minDistSq = 20 * 20;
+			for (int p = 0; p < targetPairs; p++) {
+				int[] a = findMiniPortalSpot(null, 0);
+				if (a == null) {
+					break;
+				}
+				int[] b = findMiniPortalSpot(a, minDistSq);
+				if (b == null) {
+					continue;
+				}
+				int axis = this.random.nextBoolean() ? 0 : 1;
+				reserveMiniPortal(a[0], a[1], a[2], axis);
+				reserveMiniPortal(b[0], b[1], b[2], axis);
+				this.miniPortals.add(new int[] {a[0], a[1], a[2], b[0], b[1], b[2], axis});
+			}
+		}
+
+		private int[] findMiniPortalSpot(final int[] other, final int minDistSq) {
+			for (int tries = 0; tries < 120; tries++) {
+				int x = 6 + this.random.nextInt(Math.max(1, this.sx - 12));
+				int z = 6 + this.random.nextInt(Math.max(1, this.sz - 12));
+				if (!free(x, z, 3) || this.daisBlock[x][z]) {
+					continue;
+				}
+				if (other != null) {
+					int dx = x - other[0];
+					int dz = z - other[2];
+					if (dx * dx + dz * dz < minDistSq) {
+						continue;
+					}
+				}
+				boolean tooClose = false;
+				for (int[] existing : this.miniPortals) {
+					if (Math.abs(x - existing[0]) < 8 && Math.abs(z - existing[2]) < 8
+						|| Math.abs(x - existing[3]) < 8 && Math.abs(z - existing[5]) < 8) {
+						tooClose = true;
+						break;
+					}
+				}
+				if (tooClose) {
+					continue;
+				}
+				int y = Math.max(0, this.h[x][z]);
+				return new int[] {x, y, z};
+			}
+			return null;
+		}
+
+		private void reserveMiniPortal(final int px, final int py, final int pz, final int axis) {
+			for (int a = -2; a <= 2; a++) {
+				for (int b = -2; b <= 3; b++) {
+					int x = axis == 0 ? px + a : px + b;
+					int z = axis == 0 ? pz + b : pz + a;
+					if (in(x, z, 2)) {
+						this.h[x][z] = py;
+						this.water[x][z] = false;
+						this.lava[x][z] = false;
+						this.keep[x][z] = 4;
+						this.used[x][z] = true;
+						clearAbove(x, z, py, py + 4);
+					}
+				}
+			}
+		}
+
 		// ---- the things the dead left
 
 		/** Scatters the floor's props and the walls', clear of the road, the stair, the pad, the nooks and the water. */
@@ -2758,7 +3178,7 @@ final class BiomeGen {
 				}
 			}
 			return new BiomeDraft(this.biome, feet, surface, water, lava, fragile, this.ceil == null ? null : ceiling, this.ceil == null ? null : ceilCodes, placed, null, this.steps,
-				this.cover.toArray(new int[0][]), this.sx, this.sz, this.layout, this.marks.toArray(new int[0][]));
+				this.cover.toArray(new int[0][]), this.sx, this.sz, this.layout, this.marks.toArray(new int[0][]), this.miniPortals.toArray(new int[0][]));
 		}
 
 		TowerPlan assemble(final int attempt, final BiomeDraft draft) {

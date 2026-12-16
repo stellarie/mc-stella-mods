@@ -31,7 +31,14 @@ public class VoidKeyItem extends Item {
 		if (!(player instanceof ServerPlayer traveller)) {
 			return InteractionResult.SUCCESS;
 		}
-		return returnHome(traveller) ? InteractionResult.SUCCESS : InteractionResult.FAIL;
+		if (traveller.isShiftKeyDown()) {
+			return returnHome(traveller) ? InteractionResult.SUCCESS : InteractionResult.FAIL;
+		}
+		if (!TowerReturnPortal.open(traveller)) {
+			return InteractionResult.FAIL;
+		}
+		traveller.getCooldowns().addCooldown(new ItemStack(TowerItems.VOID_KEY), COOLDOWN_TICKS);
+		return InteractionResult.SUCCESS;
 	}
 
 	/** Sends the player back to where they entered; with no record, to the overworld's spawn. */
