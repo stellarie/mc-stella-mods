@@ -31,6 +31,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Blaze;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -258,16 +259,15 @@ public final class BlazeSovereign {
 		}
 		RaidMode mode = state.mode();
 		if (!state.sovereignRisen()) {
-			BlockPos fortress = RaidInstance.site(server, mode).fortress();
+			BlockPos arrival = RaidInstance.arrival(server, mode);
+			BlockPos throne = NetherRaidStructure.sovereignSpawnPos(arrival);
+			AABB castle = NetherRaidStructure.ruinedCastleBounds(arrival);
 			for (ServerPlayer player : RaidInstance.playersOf(raid, mode)) {
-				double dx = player.getX() - fortress.getX();
-				double dz = player.getZ() - fortress.getZ();
-				if (dx * dx + dz * dz <= WAKE_RANGE * WAKE_RANGE && raid.isLoaded(fortress)) {
-					BlockPos ground = openGround(raid, fortress);
-					if (ground != null) {
-						rise(raid, Vec3.atBottomCenterOf(ground));
+				if (castle.contains(player.position()) || player.blockPosition().distSqr(throne) <= (WAKE_RANGE * 2.5) * (WAKE_RANGE * 2.5)) {
+					if (raid.isLoaded(throne)) {
+						rise(raid, Vec3.atBottomCenterOf(throne));
+						break;
 					}
-					break;
 				}
 			}
 			return;
@@ -309,6 +309,70 @@ public final class BlazeSovereign {
 		SovereignBurst.forget(sovereign);
 	}
 
+	/** The Ruined Throne Castle 3D encounter volume for a raid mode's current run. */
+	public static AABB ruinedCastleBounds(final ServerLevel raid, final RaidMode mode) {
+		return NetherRaidStructure.ruinedCastleBounds(RaidInstance.arrival(raid.getServer(), mode));
+	}
+
+	/** Whether an entity is currently inside the Ruined Castle encounter volume. */
+	public static boolean isInsideEncounterZone(final AABB zone, final @Nullable Entity entity) {
+		return entity != null && zone.contains(entity.position());
+	}
+
+	/**
+	 * Enforces Ruined Castle zone aggro on the Blaze Sovereign:
+	 *   - Rejects targets outside {@code zone} or allied raid mobs.
+	 *   - Keeps the Sovereign inside {@code zone}.
+	 *   - If all valid players leave {@code zone}, clears aggro, cancels attacks, resets encounter state/health, and returns to {@code homePos}.
+	 * @return true if at least one valid player is inside {@code zone} and combat may proceed.
+	 */
+	public static boolean enforceZoneAggro(final ServerLevel level, final Blaze blaze, final AABB zone, final Vec3 homePos) {
+		// Reject any target outside the encounter volume or any allied raid mob.
+		LivingEntity current = blaze.getTarget();
+		if (current != null && (!current.isAlive() || !zone.contains(current.position()) || RaidSpawns.isRaidAlly(current))) {
+			blaze.setTarget(null);
+		}
+		// Keep the Sovereign inside the Ruined Castle boundary.
+		if (!zone.contains(blaze.position())) {
+			double cx = Math.max(zone.minX + 1.5, Math.min(zone.maxX - 1.5, blaze.getX()));
+			double cy = Math.max(zone.minY + 1.0, Math.min(zone.maxY - 2.0, blaze.getY()));
+			double cz = Math.max(zone.minZ + 1.5, Math.min(zone.maxZ - 1.5, blaze.getZ()));
+			blaze.setDeltaMovement(Vec3.ZERO);
+			blaze.setPos(cx, cy, cz);
+		}
+		// Find the nearest valid player inside the Ruined Castle volume.
+		ServerPlayer nearest = null;
+		double nearestDist = Double.MAX_VALUE;
+		for (ServerPlayer player : level.players()) {
+			if (!player.isAlive() || player.isCreative() || player.isSpectator()) {
+				continue;
+			}
+			if (zone.contains(player.position())) {
+				double dist = player.distanceToSqr(blaze);
+				if (dist < nearestDist) {
+					nearestDist = dist;
+					nearest = player;
+				}
+			}
+		}
+		if (nearest == null) {
+			// All players left the Ruined Castle: reset aggro, cancel active attacks, restore health, return to staging spot.
+			blaze.setTarget(null);
+			SovereignBurst.cancel(blaze);
+			if (blaze.getHealth() < blaze.getMaxHealth() || blaze.position().distanceToSqr(homePos) > 9.0) {
+				resetEncounter(blaze.getUUID());
+				blaze.setHealth(blaze.getMaxHealth());
+				blaze.setDeltaMovement(Vec3.ZERO);
+				blaze.snapTo(homePos.x, homePos.y, homePos.z, 180.0F, 0.0F);
+			}
+			return false;
+		}
+		if (blaze.getTarget() == null) {
+			blaze.setTarget(nearest);
+		}
+		return true;
+	}
+
 	/** One tick of a Sovereign's own behaviour; shared by the raid's Sovereign and a free one. */
 	static void tickSovereign(final ServerLevel level, final Blaze blaze, final @Nullable ServerBossEvent bossBar, final int serverTick) {
 		if (!blaze.isAlive() || blaze.isRemoved()) {
@@ -317,6 +381,17 @@ public final class BlazeSovereign {
 		}
 		// Again each tick: a Sovereign loaded from disk, or given the mobs mod's attack on load, gets its burst back.
 		SovereignBurst.install(blaze);
+
+		// Enforce Ruined Castle zone aggro for raid Sovereigns.
+		Integer run = blaze.getAttached(SOVEREIGN);
+		boolean inCombat = true;
+		if (level.dimension().equals(RaidTravel.RAID) && run != null && run != FREE_RUN) {
+			RaidMode mode = RaidInstance.modeAt(blaze.blockPosition());
+			BlockPos arrival = RaidInstance.arrival(level.getServer(), mode);
+			AABB zone = NetherRaidStructure.ruinedCastleBounds(arrival);
+			Vec3 home = Vec3.atBottomCenterOf(NetherRaidStructure.sovereignSpawnPos(arrival));
+			inCombat = enforceZoneAggro(level, blaze, zone, home);
+		}
 
 		// Evaluate phase transitions before selecting the next attack.
 		Encounter encounter = encounter(blaze);
@@ -329,30 +404,34 @@ public final class BlazeSovereign {
 			}
 		}
 
-		// Stagger and active telegraphs take priority; charge, burst and specials never overlap.
-		if (SovereignCharge.staggered(blaze)) {
-			SovereignBurst.cancel(blaze);
-			SovereignCharge.tick(level, blaze);
-		} else if (SovereignSpecials.shielded(blaze)) {
-			SovereignBurst.cancel(blaze);
-			SovereignSpecials.tick(level, blaze);
-		} else if (SovereignCharge.running(blaze)) {
-			SovereignBurst.cancel(blaze);
-			SovereignCharge.tick(level, blaze);
-		} else if (SovereignSpecials.casting(blaze)) {
-			SovereignBurst.cancel(blaze);
-			SovereignSpecials.tick(level, blaze);
-		} else if (!SovereignBurst.active(blaze)) {
-			if (SovereignCharge.tick(level, blaze)) {
+		if (inCombat) {
+			// Stagger and active telegraphs take priority; charge, burst and specials never overlap.
+			if (SovereignCharge.staggered(blaze)) {
 				SovereignBurst.cancel(blaze);
-			} else {
+				SovereignCharge.tick(level, blaze);
+			} else if (SovereignSpecials.shielded(blaze)) {
+				SovereignBurst.cancel(blaze);
 				SovereignSpecials.tick(level, blaze);
-				if (SovereignSpecials.casting(blaze)) {
+			} else if (SovereignCharge.running(blaze)) {
+				SovereignBurst.cancel(blaze);
+				SovereignCharge.tick(level, blaze);
+			} else if (SovereignSpecials.casting(blaze)) {
+				SovereignBurst.cancel(blaze);
+				SovereignSpecials.tick(level, blaze);
+			} else if (!SovereignBurst.active(blaze)) {
+				if (SovereignCharge.tick(level, blaze)) {
 					SovereignBurst.cancel(blaze);
+				} else {
+					SovereignSpecials.tick(level, blaze);
+					if (SovereignSpecials.casting(blaze)) {
+						SovereignBurst.cancel(blaze);
+					}
 				}
 			}
+			encounter.owner = resolveAttackOwner(blaze);
+		} else {
+			encounter.owner = AttackOwner.NONE;
 		}
-		encounter.owner = resolveAttackOwner(blaze);
 
 		if (!SovereignSpecials.airborne(blaze) && !SovereignCharge.charging(blaze) && !SovereignSpecials.shielded(blaze)) {
 			keepNearGround(level, blaze);
@@ -483,6 +562,7 @@ public final class BlazeSovereign {
 		Blaze blaze = EntityTypes.BLAZE.create(level, EntitySpawnReason.EVENT);
 		blaze.addTag(StellaMobs.NO_SPAWN_ROLL_TAG);
 		blaze.addTag(StellaMobs.SELF_SCALED_TAG);
+		blaze.addTag(RaidSpawns.RAID_ALLY_TAG);
 		blaze.setAttached(SOVEREIGN, run);
 		blaze.setAttached(ThreatState.TYPE, new ThreatState(threat, 0));
 		double total = BASE_HEALTH * SpawnScaling.healthMultiplier(threat);
