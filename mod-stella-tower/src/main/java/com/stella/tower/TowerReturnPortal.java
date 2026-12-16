@@ -4,6 +4,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.ChatFormatting;
@@ -16,9 +17,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -26,9 +24,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Temporary 15-second Void Return Portal opened by right-clicking the Void Key.
- * Spawns 5 blocks ahead of the owner, renders cyan/soul-fire ring particles with a
- * floating countdown label, and teleports any player within 1.6 blocks to the owner's
- * last completed Void floor.
+ * Spawns 5 blocks ahead of the owner, renders cyan/soul-fire ring particles,
+ * and teleports any player within 1.6 blocks to the owner's last completed Void floor.
  */
 public final class TowerReturnPortal {
 	public static final int DURATION_TICKS = 300;
@@ -47,24 +44,19 @@ public final class TowerReturnPortal {
 		final Vec3 center;
 		final int targetFloor;
 		int ticksRemaining;
-		@Nullable UUID labelId;
-		int lastDisplayedSeconds;
 
 		ActivePortal(
 			final UUID ownerId,
 			final ResourceKey<Level> dimension,
 			final Vec3 center,
 			final int targetFloor,
-			final int ticksRemaining,
-			final @Nullable UUID labelId
+			final int ticksRemaining
 		) {
 			this.ownerId = ownerId;
 			this.dimension = dimension;
 			this.center = center;
 			this.targetFloor = targetFloor;
 			this.ticksRemaining = ticksRemaining;
-			this.labelId = labelId;
-			this.lastDisplayedSeconds = (ticksRemaining + 19) / 20;
 		}
 	}
 
@@ -74,6 +66,14 @@ public final class TowerReturnPortal {
 	public static void register() {
 		ServerTickEvents.END_SERVER_TICK.register(TowerReturnPortal::tick);
 		ServerLifecycleEvents.SERVER_STOPPED.register(TowerReturnPortal::clearAll);
+		ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+			if (entity instanceof ArmorStand stand) {
+				Component name = stand.getCustomName();
+				if (name != null && name.getString().startsWith("RETURN TO VOID")) {
+					stand.discard();
+				}
+			}
+		});
 	}
 
 	/**
@@ -101,21 +101,21 @@ public final class TowerReturnPortal {
 			return false;
 		}
 
-		// Enforce 1 active portal per owner: clean up any previous portal first.
-		ActivePortal previous = ACTIVE.remove(owner.getUUID());
-		if (previous != null) {
-			discardLabel(level.getServer(), previous);
-		}
+		// Enforce 1 active portal per owner: replace any previous portal.
+		ACTIVE.remove(owner.getUUID());
 
 		int targetFloor = TowerTravel.lastCompletedFloor(owner);
 		Vec3 center = new Vec3(rawTarget.x, safePos.getY(), rawTarget.z);
-		UUID labelId = spawnLabel(level, center, targetFloor, DURATION_TICKS / 20);
 
 		ActivePortal portal = new ActivePortal(
-			owner.getUUID(), level.dimension(), center, targetFloor, DURATION_TICKS, labelId
+			owner.getUUID(), level.dimension(), center, targetFloor, DURATION_TICKS
 		);
 		ACTIVE.put(owner.getUUID(), portal);
 
+		owner.sendOverlayMessage(
+			Component.literal("Void Portal opened to Floor " + targetFloor + " (" + (DURATION_TICKS / 20) + "s)")
+				.withStyle(ChatFormatting.AQUA)
+		);
 		level.playSound(null, safePos, SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.85F, 1.2F);
 		spawnRingParticles(level, center, 0);
 		return true;
@@ -138,37 +138,6 @@ public final class TowerReturnPortal {
 			}
 		}
 		return null;
-	}
-
-	private static @Nullable UUID spawnLabel(
-		final ServerLevel level, final Vec3 center, final int targetFloor, final int seconds
-	) {
-		ArmorStand label = EntityTypes.ARMOR_STAND.create(level, EntitySpawnReason.EVENT);
-		if (label == null) {
-			return null;
-		}
-		label.setPos(center.x, center.y + 2.2, center.z);
-		label.setInvisible(true);
-		label.setNoGravity(true);
-		label.setSilent(true);
-		label.setCustomNameVisible(true);
-		label.setCustomName(formatLabel(targetFloor, seconds));
-		label.needsSync = true;
-		level.addFreshEntity(label);
-		return label.getUUID();
-	}
-
-	private static Component formatLabel(final int targetFloor, final int seconds) {
-		ChatFormatting color;
-		if (seconds <= 3) {
-			color = ChatFormatting.GOLD;
-		} else if (seconds <= 5) {
-			color = ChatFormatting.YELLOW;
-		} else {
-			color = ChatFormatting.AQUA;
-		}
-		return Component.literal("RETURN TO VOID - Floor " + targetFloor + " - " + seconds + "s")
-			.withStyle(color);
 	}
 
 	private static void tick(final MinecraftServer server) {
@@ -195,15 +164,8 @@ public final class TowerReturnPortal {
 					0.9F,
 					0.5F
 				);
-				discardLabel(server, portal);
 				it.remove();
 				continue;
-			}
-
-			int seconds = (portal.ticksRemaining + 19) / 20;
-			if (seconds != portal.lastDisplayedSeconds) {
-				portal.lastDisplayedSeconds = seconds;
-				updateLabel(level, portal, seconds);
 			}
 
 			if (portal.ticksRemaining % PARTICLE_INTERVAL_TICKS == 0) {
@@ -211,17 +173,6 @@ public final class TowerReturnPortal {
 			}
 
 			teleportNearbyPlayers(level, portal);
-		}
-	}
-
-	private static void updateLabel(final ServerLevel level, final ActivePortal portal, final int seconds) {
-		if (portal.labelId == null) {
-			return;
-		}
-		Entity entity = level.getEntity(portal.labelId);
-		if (entity instanceof ArmorStand label && !label.isRemoved()) {
-			label.setCustomName(formatLabel(portal.targetFloor, seconds));
-			label.needsSync = true;
 		}
 	}
 
@@ -266,24 +217,7 @@ public final class TowerReturnPortal {
 		}
 	}
 
-	private static void discardLabel(final MinecraftServer server, final ActivePortal portal) {
-		if (portal.labelId == null) {
-			return;
-		}
-		ServerLevel level = server.getLevel(portal.dimension);
-		if (level != null) {
-			Entity entity = level.getEntity(portal.labelId);
-			if (entity != null) {
-				entity.discard();
-			}
-		}
-		portal.labelId = null;
-	}
-
 	private static void clearAll(final MinecraftServer server) {
-		for (ActivePortal portal : ACTIVE.values()) {
-			discardLabel(server, portal);
-		}
 		ACTIVE.clear();
 		RECENT_TELEPORT.clear();
 	}
