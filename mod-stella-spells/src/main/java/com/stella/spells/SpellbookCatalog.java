@@ -59,7 +59,7 @@ public final class SpellbookCatalog {
 		definition("soul_vulcan", Items.SOUL_SAND, 120, 3786454, TargetMode.SELF, SoulVulcan::apply),
 		definition("spell_writer", Items.WRITABLE_BOOK, 2400, 3119978, TargetMode.SELF, SpellWriter::apply),
 		definition("silent_zone", Items.SCULK_SHRIEKER, 600, 0x7A8BFF, TargetMode.BLOCK, MoreSpells::applySilentZone),
-		definition("negative_field", Items.AMETHYST_SHARD, 600, 0x5CE1E6, TargetMode.BLOCK, MoreSpells::applyNegativeField),
+		definition("negative_field", Items.AMETHYST_SHARD, 600, 0x5CE1E6, TargetMode.SELF, MoreSpells::applyNegativeField),
 		// 12 Archmage Tier-2 Exclusive Spells (MAGE)
 		definition("astral_singularity", Items.ENDER_EYE, 320, 0x5B2EFF, TargetMode.BLOCK, Tier2ArcaneSpells::applyAstralSingularity),
 		definition("prismatic_ray", Items.AMETHYST_CLUSTER, 240, 0xFF5CE6, TargetMode.SELF, Tier2ArcaneSpells::applyPrismaticRay),

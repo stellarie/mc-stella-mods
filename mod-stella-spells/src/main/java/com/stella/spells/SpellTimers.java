@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.particles.ParticleTypes;
@@ -24,6 +25,7 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -43,6 +45,9 @@ public final class SpellTimers {
 	public static final Identifier GRAVITY_MODIFIER_ID = Identifier.fromNamespaceAndPath(Spellbooks.MOD_ID, "gravity");
 	public static final float NEGATIVE_FIELD_OUTGOING_MULTIPLIER = 1.25F;
 	public static final float NEGATIVE_FIELD_INCOMING_MULTIPLIER = 0.75F;
+	public static final double ELDER_GUARDIAN_NEGATIVE_FIELD_RADIUS = 12.0;
+	private static final int ELDER_GUARDIAN_FIELD_REFRESH_TICKS = 40;
+	private static final int ELDER_GUARDIAN_FIELD_VISUAL_DURATION = 45;
 
 	record Aura(int endsAt, int nextPulse, double radius, float damage, int burnTicks, CastHits.PendingCredit credit) {
 	}
@@ -66,12 +71,31 @@ public final class SpellTimers {
 	/** Each grounded mob, and the tick its jump comes back. The modifier is transient, so a reload clears it too. */
 	private static final Map<Mob, Integer> GROUNDED = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> VEILED = new ConcurrentHashMap<>();
+	private static final Map<UUID, Mob> ELDER_GUARDIANS = new ConcurrentHashMap<>();
+	private static final Map<UUID, Integer> ELDER_GUARDIAN_NEXT_VISUAL = new ConcurrentHashMap<>();
 
 	private SpellTimers() {
 	}
 
 	static void register() {
 		ServerTickEvents.END_SERVER_TICK.register(SpellTimers::tick);
+		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+			if (entity instanceof Mob mob && mob.getType() == net.minecraft.world.entity.EntityTypes.ELDER_GUARDIAN && mob.isAlive()) {
+				ELDER_GUARDIANS.put(mob.getUUID(), mob);
+			}
+		});
+		ServerEntityEvents.ENTITY_UNLOAD.register((entity, level) -> {
+			if (entity.getType() == net.minecraft.world.entity.EntityTypes.ELDER_GUARDIAN) {
+				ELDER_GUARDIANS.remove(entity.getUUID());
+				ELDER_GUARDIAN_NEXT_VISUAL.remove(entity.getUUID());
+			}
+		});
+		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+			if (entity.getType() == net.minecraft.world.entity.EntityTypes.ELDER_GUARDIAN) {
+				ELDER_GUARDIANS.remove(entity.getUUID());
+				ELDER_GUARDIAN_NEXT_VISUAL.remove(entity.getUUID());
+			}
+		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			AURAS.clear();
 			ZONES.clear();
@@ -79,6 +103,8 @@ public final class SpellTimers {
 			NEGATIVE_FIELDS.clear();
 			GROUNDED.clear();
 			VEILED.clear();
+			ELDER_GUARDIANS.clear();
+			ELDER_GUARDIAN_NEXT_VISUAL.clear();
 		});
 		ServerLivingEntityEvents.AFTER_DAMAGE.register(SpellTimers::afterDamage);
 	}
@@ -182,6 +208,7 @@ public final class SpellTimers {
 		tickZones(server, now);
 		tickSilentZones(server, now);
 		NEGATIVE_FIELDS.removeIf(zone -> now >= zone.expiresAtTick());
+		tickElderGuardians(now);
 
 		for (Iterator<Map.Entry<Mob, Integer>> it = GROUNDED.entrySet().iterator(); it.hasNext(); ) {
 			Map.Entry<Mob, Integer> entry = it.next();
@@ -295,9 +322,31 @@ public final class SpellTimers {
 		}
 	}
 
+	private static void tickElderGuardians(final int now) {
+		for (Iterator<Map.Entry<UUID, Mob>> it = ELDER_GUARDIANS.entrySet().iterator(); it.hasNext(); ) {
+			Map.Entry<UUID, Mob> entry = it.next();
+			Mob guardian = entry.getValue();
+			if (guardian.isRemoved() || !guardian.isAlive() || !(guardian.level() instanceof ServerLevel level)) {
+				it.remove();
+				ELDER_GUARDIAN_NEXT_VISUAL.remove(entry.getKey());
+				continue;
+			}
+			Integer nextVisual = ELDER_GUARDIAN_NEXT_VISUAL.get(entry.getKey());
+			if (nextVisual == null || now >= nextVisual) {
+				ELDER_GUARDIAN_NEXT_VISUAL.put(entry.getKey(), now + ELDER_GUARDIAN_FIELD_REFRESH_TICKS);
+				Vec3 pos = guardian.position();
+				SpellEffectPayload.sendToNearby(
+					level, SpellEffectPayload.KIND_NEGATIVE_FIELD, "negative_field",
+					pos, pos, (float) ELDER_GUARDIAN_NEGATIVE_FIELD_RADIUS, 0x5CE1E6,
+					ELDER_GUARDIAN_FIELD_VISUAL_DURATION, level.getRandom().nextInt()
+				);
+			}
+		}
+	}
+
 	public static float modifyNegativeFieldDamage(final LivingEntity victim, final ServerLevel level,
 		final DamageSource source, final float amount) {
-		if (amount <= 0.0F || NEGATIVE_FIELDS.isEmpty() || !isNonPhysical(source)) {
+		if (amount <= 0.0F || (NEGATIVE_FIELDS.isEmpty() && ELDER_GUARDIANS.isEmpty()) || !isNonPhysical(source)) {
 			return amount;
 		}
 		Entity attacker = source.getEntity();
@@ -324,6 +373,30 @@ public final class SpellTimers {
 			}
 			if (boosted && reduced) {
 				break;
+			}
+		}
+		if ((!boosted || !reduced) && !ELDER_GUARDIANS.isEmpty()) {
+			double radiusSqr = ELDER_GUARDIAN_NEGATIVE_FIELD_RADIUS * ELDER_GUARDIAN_NEGATIVE_FIELD_RADIUS;
+			for (Mob guardian : ELDER_GUARDIANS.values()) {
+				if (guardian.isRemoved() || !guardian.isAlive() || !guardian.level().dimension().equals(level.dimension())) {
+					continue;
+				}
+				Vec3 center = guardian.position();
+				if (!boosted && attacker != null && attacker.getUUID().equals(guardian.getUUID())
+					&& attacker.position().distanceToSqr(center) <= radiusSqr) {
+					modified *= NEGATIVE_FIELD_OUTGOING_MULTIPLIER;
+					boosted = true;
+				}
+				if (!reduced && victim.getUUID().equals(guardian.getUUID())
+					&& victim.position().distanceToSqr(center) <= radiusSqr) {
+					modified *= NEGATIVE_FIELD_INCOMING_MULTIPLIER;
+					reduced = true;
+					level.sendParticles(ParticleTypes.ELECTRIC_SPARK, victim.getX(), victim.getY(0.5), victim.getZ(), 5, 0.25, 0.35, 0.25, 0.04);
+					level.sendParticles(ParticleTypes.ENCHANT, victim.getX(), victim.getY(0.5), victim.getZ(), 5, 0.25, 0.35, 0.25, 0.04);
+				}
+				if (boosted && reduced) {
+					break;
+				}
 			}
 		}
 		return modified;
