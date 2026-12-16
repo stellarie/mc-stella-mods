@@ -33,7 +33,8 @@ public final class TowerRunes {
 	public static final double SAME = 0.5;
 	public static final double OWN_ELEMENT_BASE = 0.05;
 	public static final double OWN_ELEMENT_CAP = 0.80;
-	public static final double DROP_CHANCE = 0.005;
+	public static final double DROP_CHANCE = 0.002;
+	public static final double ORDINARY_GEAR_RUNE_SCALE = 0.40;
 
 	static final EquipmentSlot[] ARMOR_SLOTS ={EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
@@ -53,6 +54,12 @@ public final class TowerRunes {
 			for (RuneData rune : runes) {
 				DescriptionLines.add(lines, Component.translatable("item.mod-stella-tower.runed", Component.literal(rune.element().label()).withStyle(rune.element().color()), rune.floor())
 					.withStyle(ChatFormatting.BLUE));
+			}
+			net.minecraft.resources.Identifier modelId = components.get(DataComponents.ITEM_MODEL);
+			boolean runecraft = modelId != null && (modelId.getPath().startsWith("runecraft_") || modelId.getPath().startsWith("trirealm_"));
+			if (!runecraft && !runes.isEmpty()) {
+				DescriptionLines.add(lines, Component.literal("[40% power on ordinary gear - forge at Runesmith's Table for full power]")
+					.withStyle(ChatFormatting.YELLOW));
 			}
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
@@ -114,9 +121,23 @@ public final class TowerRunes {
 		return r <= 100 ? r : 100.0 + 10.0 * Math.sqrt(r - 100.0);
 	}
 
+	/** Whether this item is Runecraft or Tri-Realm forged gear that carries runes at full power. */
+	public static boolean isRunecraft(final ItemStack stack) {
+		if (stack.isEmpty()) {
+			return false;
+		}
+		String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		return path.startsWith("runecraft_") || path.startsWith("trirealm_");
+	}
+
+	/** Rune power scale for a piece of gear: 1.0 on Runecraft/Tri-Realm gear, 0.40 on ordinary gear. */
+	public static double gearRuneScale(final ItemStack stack) {
+		return isRunecraft(stack) ? 1.0 : ORDINARY_GEAR_RUNE_SCALE;
+	}
+
 	/** A rune's power as the piece of gear it is set into carries it: half as much again on void gear. */
 	public static double power(final ItemStack gear, final RuneData rune) {
-		return VoidGear.power(gear, power(rune.floor()));
+		return VoidGear.power(gear, power(rune.floor())) * gearRuneScale(gear);
 	}
 
 	public static double weaponMultiplier(final int floor) {
@@ -203,7 +224,8 @@ public final class TowerRunes {
 			return amount;
 		}
 		TowerMobs.State state = TowerMobs.stateOf(victim);
-		double runePower = source.getEntity() instanceof Player player ? TowerMerchantEffects.runePowerMultiplier(player) : 1.0;
+		double runePower = (source.getEntity() instanceof Player player ? TowerMerchantEffects.runePowerMultiplier(player) : 1.0)
+			* gearRuneScale(weapon);
 		double added = 0.0;
 		float result = amount;
 		for (RuneData rune : runesOf(weapon)) {
@@ -264,7 +286,8 @@ public final class TowerRunes {
 			ItemStack piece = victim.getItemBySlot(slot);
 			RuneData rune = slotOf(piece) == Slot.ARMOR ? runeOf(piece) : null;
 			if (rune != null) {
-				divisor *= armorDivisor(rune.floor());
+				double pieceDivisor = armorDivisor(rune.floor());
+				divisor *= 1.0 + (pieceDivisor - 1.0) * gearRuneScale(piece);
 				if (rune.element() == element) {
 					own += (OWN_ELEMENT_BASE + power(piece, rune) / 1000.0) * (VoidGear.isVoid(piece) ? VoidGear.OWN_ELEMENT_FACTOR : 1.0);
 				}

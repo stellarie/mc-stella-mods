@@ -51,22 +51,6 @@ public final class MerchantGoods {
 	public static final Good PHANTOM_ARROWS_GOOD = register(Good.fixed(StellaTower.id("phantom_arrow"), 32,
 		() -> new ItemStack(MerchantItems.PHANTOM_ARROW, PHANTOM_ARROWS)));
 	public static final Good GHOST_LANTERN = register(Good.fixed(StellaTower.id("ghost_lantern"), 128, () -> new ItemStack(MerchantItems.GHOST_LANTERN)));
-	/** A rune of a random element, of the floor the buyer has climbed to. */
-	public static final Good TOWER_RUNE = register(new Good(StellaTower.id("tower_rune"), 128, () -> new ItemStack(TowerItems.RUNE),
-		sale -> TowerRunes.rune(TowerElement.values()[sale.random().nextInt(TowerElement.values().length)], TowerMerchants.bestFloor(sale.buyer())),
-		() -> true));
-	/** An overleveled rune of a random element, five to twelve floors above the buyer's best. */
-	public static final Good ANY_FLOOR_RUNE_OVERLEVEL = register(new Good(StellaTower.id("any_floor_rune_overlevel"), 320,
-		() -> new ItemStack(TowerItems.RUNE),
-		sale -> TowerRunes.rune(TowerElement.values()[sale.random().nextInt(TowerElement.values().length)],
-			TowerMerchants.bestFloor(sale.buyer()) + 5 + sale.random().nextInt(8)),
-		() -> true));
-	/** A surge rune of a random element, thirteen to twenty floors above the buyer's best. */
-	public static final Good ANY_FLOOR_RUNE_SURGE = register(new Good(StellaTower.id("any_floor_rune_surge"), 512,
-		() -> new ItemStack(TowerItems.RUNE),
-		sale -> TowerRunes.rune(TowerElement.values()[sale.random().nextInt(TowerElement.values().length)],
-			TowerMerchants.bestFloor(sale.buyer()) + 13 + sale.random().nextInt(8)),
-		() -> true));
 	/** A key to a floor from one to {@value #KEY_REACH} above the buyer's best. */
 	public static final Good FLOOR_KEY = register(new Good(StellaTower.id("floor_key"), 96, () -> new ItemStack(TowerItems.FLOOR_KEY),
 		sale -> FloorKeyItem.forFloor(TowerMerchants.bestFloor(sale.buyer()) + 1 + sale.random().nextInt(KEY_REACH)), () -> true));
@@ -142,7 +126,7 @@ public final class MerchantGoods {
 	public static final Identifier TOME_OF_KNOWLEDGE_ID = Identifier.fromNamespaceAndPath("mod-stella-spells", "tome_of_knowledge");
 	public static final Good TOME_OF_KNOWLEDGE = register(ofItem(StellaTower.id("tome_of_knowledge"), TOME_OF_KNOWLEDGE_ID, 384));
 	/** Utility goods guaranteed to have at least one slot in every merchant roll. */
-	public static final List<Good> UTILITY_GOODS = List.of(TOWER_WHETSTONE, FLOOR_KEY, TOWER_RUNE);
+	public static final List<Good> UTILITY_GOODS = List.of(TOWER_WHETSTONE, FLOOR_KEY);
 	/** The mobs mod's block, by id: a merchant offers it only where that mod is present. */
 	public static final Good SHIELD_GENERATOR = register(ofItem(StellaTower.id("shield_generator"), SHIELD_GENERATOR_ID, 384));
 	/** The equips mod's Arcane Shortsword: a weapon of one damage per hit and 100 MATK, so it costs far less than the six. */

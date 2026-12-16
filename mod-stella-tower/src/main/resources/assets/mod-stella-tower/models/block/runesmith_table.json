@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "mod-stella-tower:block/runesmith_table_front",
+    "north": "mod-stella-tower:block/runesmith_table_front",
+    "south": "mod-stella-tower:block/runesmith_table_side",
+    "east": "mod-stella-tower:block/runesmith_table_side",
+    "west": "mod-stella-tower:block/runesmith_table_side",
+    "up": "mod-stella-tower:block/runesmith_table_top",
+    "down": "mod-stella-tower:block/runesmith_table_bottom"
+  }
+}
