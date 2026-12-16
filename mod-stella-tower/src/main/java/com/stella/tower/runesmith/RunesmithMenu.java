@@ -507,6 +507,14 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 			return applyRunes(upgraded, runes);
 		}
 
+		// 3b. Runecraft Offhand Relics: 2+ Runes + relic materials (+optional Aetherial Catalyst)
+		Item relicTarget = matchOffhandRelic();
+		if (relicTarget != null) {
+			ItemStack forged = new ItemStack(relicTarget);
+			RunecraftData.applyToStack(forged, grade, RunecraftData.STAGE_NONE);
+			return applyRunes(forged, runes);
+		}
+
 		// 4. Fresh Runecraft Gear: 2+ Runes + core materials
 		Item freshTarget = matchFreshRunecraft();
 		if (freshTarget != null) {
@@ -649,6 +657,54 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		return true;
 	}
 
+	private Item matchOffhandRelic() {
+		int shields = 0;
+		int books = 0;
+		int arcaneGems = 0;
+		int feathers = 0;
+		int emeralds = 0;
+		int lanternCores = 0;
+		int glowstoneDust = 0;
+		for (int i = 0; i < 9; i++) {
+			ItemStack stack = this.grid.getItem(i);
+			if (stack.isEmpty() || isTowerRune(stack) || isAetherialCatalyst(stack)) {
+				continue;
+			}
+			if (stack.is(Items.SHIELD)) {
+				shields++;
+			} else if (stack.is(Items.BOOK)) {
+				books++;
+			} else if (stack.is(Items.AMETHYST_SHARD) || stack.is(Items.LAPIS_LAZULI)) {
+				arcaneGems++;
+			} else if (stack.is(Items.FEATHER)) {
+				feathers++;
+			} else if (stack.is(Items.EMERALD)) {
+				emeralds++;
+			} else if (stack.is(Items.LANTERN) || stack.is(Items.SOUL_LANTERN) || stack.is(Items.DIAMOND)) {
+				lanternCores++;
+			} else if (stack.is(Items.GLOWSTONE_DUST)) {
+				glowstoneDust++;
+			} else {
+				return null;
+			}
+		}
+
+		int total = shields + books + arcaneGems + feathers + emeralds + lanternCores + glowstoneDust;
+		if (shields == 1 && total == 1) {
+			return RunesmithItems.RUNECRAFT_AEGIS_CREST;
+		}
+		if (books == 1 && arcaneGems == 1 && total == 2) {
+			return RunesmithItems.RUNECRAFT_GRIMOIRE_FOCUS;
+		}
+		if (feathers == 1 && emeralds == 1 && total == 2) {
+			return RunesmithItems.RUNECRAFT_QUIVER_CHARM;
+		}
+		if (lanternCores == 1 && glowstoneDust == 1 && total == 2) {
+			return RunesmithItems.RUNECRAFT_PROSPECTOR_LANTERN;
+		}
+		return null;
+	}
+
 	private Item matchFreshRunecraft() {
 		int ingots = 0;
 		int sticks = 0;
@@ -768,8 +824,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 	}
 
 	private static boolean isAscendableGear(final ItemStack stack) {
-		return RunesmithItems.isRunecraft(stack)
-			|| RunesmithItems.isTriRealm(stack)
+		return RunesmithItems.isAscendable(stack)
 			|| stack.has(RunecraftData.TYPE);
 	}
 

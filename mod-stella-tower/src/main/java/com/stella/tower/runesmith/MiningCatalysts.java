@@ -1,13 +1,18 @@
 package com.stella.tower.runesmith;
 
 import java.lang.reflect.Method;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -41,6 +46,35 @@ public final class MiningCatalysts {
 
 	public static void register() {
 		PlayerBlockBreakEvents.AFTER.register(MiningCatalysts::onBlockBreak);
+		ServerTickEvents.END_SERVER_TICK.register(MiningCatalysts::onServerTick);
+	}
+
+	private static void onServerTick(final MinecraftServer server) {
+		if (server.getTickCount() % 40 != 0) {
+			return;
+		}
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			ItemStack offhand = player.getOffhandItem();
+			if (offhand.isEmpty()) {
+				continue;
+			}
+			if (offhand.is(RunesmithItems.RUNECRAFT_PROSPECTOR_LANTERN)) {
+				RunecraftData data = offhand.get(RunecraftData.TYPE);
+				RunecraftGrade grade = data != null ? data.grade() : RunecraftGrade.LOW;
+				int refine = RunecraftData.getRefineLevel(offhand);
+				int hasteAmp = (grade.ordinal() >= RunecraftGrade.HIGH.ordinal() || refine >= 15) ? 1 : 0;
+				player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 240, 0, true, false, true));
+				player.addEffect(new MobEffectInstance(MobEffects.HASTE, 100, hasteAmp, true, false, true));
+			} else if (offhand.is(RunesmithItems.RUNECRAFT_AEGIS_CREST)) {
+				if (!player.hasEffect(MobEffects.ABSORPTION)) {
+					RunecraftData data = offhand.get(RunecraftData.TYPE);
+					RunecraftGrade grade = data != null ? data.grade() : RunecraftGrade.LOW;
+					int refine = RunecraftData.getRefineLevel(offhand);
+					int absAmp = (grade == RunecraftGrade.MYTH || refine >= 15) ? 1 : 0;
+					player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 120, absAmp, true, false, true));
+				}
+			}
+		}
 	}
 
 	private static void onBlockBreak(
@@ -54,6 +88,8 @@ public final class MiningCatalysts {
 			return;
 		}
 		ItemStack tool = player.getMainHandItem();
+		boolean hasProspector = player.getOffhandItem().is(RunesmithItems.RUNECRAFT_PROSPECTOR_LANTERN);
+		double dropMultiplier = hasProspector ? 2.0 : 1.0;
 		RandomSource random = serverLevel.getRandom();
 
 		if (RunesmithItems.isPickaxe(tool) && isDustEligibleBlock(state)) {
@@ -61,12 +97,13 @@ public final class MiningCatalysts {
 			if (getRefineLevel(tool) >= 20) {
 				chance = Math.max(chance, DUST_REFINED_20_CHANCE);
 			}
+			chance *= dropMultiplier;
 			if (random.nextDouble() < chance) {
 				Block.popResource(serverLevel, pos, new ItemStack(RunesmithItems.RUNE_DUST));
 			}
 		}
 
-		double catalystChance = catalystDropChance(state);
+		double catalystChance = catalystDropChance(state) * dropMultiplier;
 		if (catalystChance > 0.0 && !hasSilkTouch(serverLevel, tool)) {
 			if (random.nextDouble() < catalystChance) {
 				Item catalyst = CATALYSTS[random.nextInt(CATALYSTS.length)];

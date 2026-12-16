@@ -99,6 +99,16 @@ public final class RunesmithItems {
 	public static final Item RUNECRAFT_HOE = registerItem("runecraft_hoe", props -> new Item(
 		props.hoe(RUNECRAFT_TOOL, -4.0F, 0.0F).durability(RUNECRAFT_BASE_DURABILITY).repairable(RUNES_TAG).rarity(Rarity.RARE)));
 
+	// 4 Runecraft Offhand Relics (grade-scaling + +11..+20 ascendable)
+	public static final Item RUNECRAFT_AEGIS_CREST = registerItem("runecraft_aegis_crest", props -> new Item(
+		props.stacksTo(1).rarity(Rarity.RARE)));
+	public static final Item RUNECRAFT_GRIMOIRE_FOCUS = registerItem("runecraft_grimoire_focus", props -> new Item(
+		props.stacksTo(1).rarity(Rarity.RARE)));
+	public static final Item RUNECRAFT_QUIVER_CHARM = registerItem("runecraft_quiver_charm", props -> new Item(
+		props.stacksTo(1).rarity(Rarity.RARE)));
+	public static final Item RUNECRAFT_PROSPECTOR_LANTERN = registerItem("runecraft_prospector_lantern", props -> new Item(
+		props.stacksTo(1).rarity(Rarity.RARE)));
+
 	// Rune Dust (capped at 99 per stack to satisfy vanilla MAX_STACK_SIZE 1..99 codec)
 	public static final Item RUNE_DUST = registerItem("rune_dust", props -> new Item(
 		props.stacksTo(99).rarity(Rarity.UNCOMMON).component(DataComponents.LORE, new ItemLore(List.of(
@@ -164,8 +174,15 @@ public final class RunesmithItems {
 			|| stack.is(STARFORGE_CATALYST);
 	}
 
+	public static boolean isOffhandRelic(final ItemStack stack) {
+		return stack.is(RUNECRAFT_AEGIS_CREST)
+			|| stack.is(RUNECRAFT_GRIMOIRE_FOCUS)
+			|| stack.is(RUNECRAFT_QUIVER_CHARM)
+			|| stack.is(RUNECRAFT_PROSPECTOR_LANTERN);
+	}
+
 	public static boolean isAscendable(final ItemStack stack) {
-		return isRunecraft(stack) || isRuneforgedTool(stack) || isTriRealm(stack);
+		return isRunecraft(stack) || isRuneforgedTool(stack) || isTriRealm(stack) || isOffhandRelic(stack);
 	}
 
 	public static void register() {

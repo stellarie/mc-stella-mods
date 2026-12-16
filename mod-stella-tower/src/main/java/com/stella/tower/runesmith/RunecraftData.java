@@ -47,8 +47,15 @@ public record RunecraftData(int gradeOrdinal, int convergenceStage) {
 
 	public static final Identifier ASCENSION_WEAPON_MOD_ID = StellaTower.id("ascension_weapon");
 	public static final Identifier ASCENSION_ARMOR_MOD_ID = StellaTower.id("ascension_armor");
+	public static final Identifier RELIC_ARMOR_MOD_ID = StellaTower.id("relic_offhand_armor");
+	public static final Identifier RELIC_HEALTH_MOD_ID = StellaTower.id("relic_offhand_health");
+	public static final Identifier RELIC_ATTACK_MOD_ID = StellaTower.id("relic_offhand_attack");
+	public static final Identifier RELIC_MOVE_SPEED_MOD_ID = StellaTower.id("relic_offhand_move_speed");
+	public static final Identifier RELIC_ATTACK_SPEED_MOD_ID = StellaTower.id("relic_offhand_attack_speed");
+	public static final Identifier RELIC_LUCK_MOD_ID = StellaTower.id("relic_offhand_luck");
 	private static final String SOVEREIGN_LORE = "[+20 SOVEREIGN MASTERY]";
 	private static final String ASCENSION_LORE_PREFIX = "[+";
+	private static final String PROSPECTOR_LORE = "[2x Rune Dust & Catalyst Drops + Night Vision/Haste]";
 
 	public static final Codec<RunecraftData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
 		Codec.INT.fieldOf("grade").forGetter(RunecraftData::gradeOrdinal),
@@ -86,6 +93,10 @@ public record RunecraftData(int gradeOrdinal, int convergenceStage) {
 	public static void applyToStack(final ItemStack stack, final RunecraftGrade grade, final int convergenceStage) {
 		int clampedStage = Math.max(STAGE_NONE, Math.min(convergenceStage, STAGE_ASCENDANT));
 		stack.set(TYPE, new RunecraftData(grade.ordinal(), clampedStage));
+		if (RunesmithItems.isOffhandRelic(stack)) {
+			applyOffhandRelicStats(stack, grade, getRefineLevel(stack));
+			return;
+		}
 		int targetDurability = RunesmithItems.isTriRealm(stack)
 			? Math.max(12000, grade.durability())
 			: grade.durability();
@@ -93,6 +104,111 @@ public record RunecraftData(int gradeOrdinal, int convergenceStage) {
 		int currentDamage = stack.getDamageValue();
 		if (currentDamage >= targetDurability) {
 			stack.setDamageValue(Math.max(0, targetDurability - 1));
+		}
+	}
+
+	private static void applyOffhandRelicStats(
+		final ItemStack stack,
+		final RunecraftGrade grade,
+		final int refineLevel
+	) {
+		int idx = grade.ordinal();
+		int steps = Math.max(0, refineLevel - ASCENSION_MIN_LEVEL);
+		boolean sovereign = refineLevel >= ASCENSION_MAX_LEVEL;
+		double scale = sovereign ? 1.40 : (1.0 + 0.03 * steps);
+
+		ItemAttributeModifiers current = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+		ItemAttributeModifiers.Builder builder = ItemAttributeModifiers.builder();
+		for (ItemAttributeModifiers.Entry entry : current.modifiers()) {
+			Identifier id = entry.modifier().id();
+			if (id.equals(RELIC_ARMOR_MOD_ID)
+				|| id.equals(RELIC_HEALTH_MOD_ID)
+				|| id.equals(RELIC_ATTACK_MOD_ID)
+				|| id.equals(RELIC_MOVE_SPEED_MOD_ID)
+				|| id.equals(RELIC_ATTACK_SPEED_MOD_ID)
+				|| id.equals(RELIC_LUCK_MOD_ID)
+				|| id.equals(ASCENSION_WEAPON_MOD_ID)
+				|| id.equals(ASCENSION_ARMOR_MOD_ID)) {
+				continue;
+			}
+			builder.add(entry.attribute(), entry.modifier(), entry.slot());
+		}
+
+		String relicLore = null;
+		ChatFormatting relicLoreColor = ChatFormatting.AQUA;
+		if (stack.is(RunesmithItems.RUNECRAFT_AEGIS_CREST)) {
+			double armor = new double[] {4.0, 6.0, 8.0, 11.0}[idx] * scale;
+			double health = new double[] {4.0, 6.0, 10.0, 16.0}[idx] * scale;
+			builder.add(
+				Attributes.ARMOR,
+				new AttributeModifier(RELIC_ARMOR_MOD_ID, armor, AttributeModifier.Operation.ADD_VALUE),
+				EquipmentSlotGroup.OFFHAND
+			);
+			builder.add(
+				Attributes.MAX_HEALTH,
+				new AttributeModifier(RELIC_HEALTH_MOD_ID, health, AttributeModifier.Operation.ADD_VALUE),
+				EquipmentSlotGroup.OFFHAND
+			);
+		} else if (stack.is(RunesmithItems.RUNECRAFT_GRIMOIRE_FOCUS)) {
+			double attack = new double[] {2.0, 3.0, 4.5, 6.0}[idx] * scale;
+			double health = new double[] {2.0, 3.0, 4.0, 6.0}[idx] * scale;
+			double armor = new double[] {1.0, 2.0, 3.0, 4.0}[idx] * scale;
+			builder.add(
+				Attributes.ATTACK_DAMAGE,
+				new AttributeModifier(RELIC_ATTACK_MOD_ID, attack, AttributeModifier.Operation.ADD_VALUE),
+				EquipmentSlotGroup.OFFHAND
+			);
+			builder.add(
+				Attributes.MAX_HEALTH,
+				new AttributeModifier(RELIC_HEALTH_MOD_ID, health, AttributeModifier.Operation.ADD_VALUE),
+				EquipmentSlotGroup.OFFHAND
+			);
+			builder.add(
+				Attributes.ARMOR,
+				new AttributeModifier(RELIC_ARMOR_MOD_ID, armor, AttributeModifier.Operation.ADD_VALUE),
+				EquipmentSlotGroup.OFFHAND
+			);
+			int baseSpellPct = new int[] {12, 20, 28, 35}[idx];
+			int spellPct = sovereign ? 50 : Math.min(49, baseSpellPct + steps);
+			relicLore = "[+" + spellPct + "% Spell Power]";
+			relicLoreColor = ChatFormatting.LIGHT_PURPLE;
+		} else if (stack.is(RunesmithItems.RUNECRAFT_QUIVER_CHARM)) {
+			double moveSpeed = new double[] {0.06, 0.10, 0.14, 0.18}[idx] * scale;
+			double attackSpeed = new double[] {0.10, 0.16, 0.22, 0.30}[idx] * scale;
+			builder.add(
+				Attributes.MOVEMENT_SPEED,
+				new AttributeModifier(RELIC_MOVE_SPEED_MOD_ID, moveSpeed, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+				EquipmentSlotGroup.OFFHAND
+			);
+			builder.add(
+				Attributes.ATTACK_SPEED,
+				new AttributeModifier(RELIC_ATTACK_SPEED_MOD_ID, attackSpeed, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+				EquipmentSlotGroup.OFFHAND
+			);
+		} else if (stack.is(RunesmithItems.RUNECRAFT_PROSPECTOR_LANTERN)) {
+			double luck = new double[] {1.0, 2.0, 3.0, 5.0}[idx] * scale;
+			builder.add(
+				Attributes.LUCK,
+				new AttributeModifier(RELIC_LUCK_MOD_ID, luck, AttributeModifier.Operation.ADD_VALUE),
+				EquipmentSlotGroup.OFFHAND
+			);
+			relicLore = PROSPECTOR_LORE;
+			relicLoreColor = ChatFormatting.GOLD;
+		}
+		stack.set(DataComponents.ATTRIBUTE_MODIFIERS, builder.build());
+
+		if (relicLore != null) {
+			ItemLore existingLore = stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY);
+			List<Component> newLines = new ArrayList<>();
+			for (Component line : existingLore.lines()) {
+				String text = line.getString();
+				if (text.equals(PROSPECTOR_LORE) || (text.startsWith("[+") && text.endsWith("% Spell Power]"))) {
+					continue;
+				}
+				newLines.add(line);
+			}
+			newLines.add(0, Component.literal(relicLore).withStyle(relicLoreColor));
+			stack.set(DataComponents.LORE, new ItemLore(newLines));
 		}
 	}
 
@@ -137,43 +253,49 @@ public record RunecraftData(int gradeOrdinal, int convergenceStage) {
 		double armorBonus = sovereign ? 0.40 : 0.03 * steps;
 		double toolSpeedBonus = sovereign ? 0.50 : 0.04 * steps;
 
-		// Attribute scaling for weapons and armor
-		ItemAttributeModifiers current = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
-		ItemAttributeModifiers.Builder builder = ItemAttributeModifiers.builder();
-		boolean hasBaseAttack = false;
-		boolean hasBaseArmor = false;
-		for (ItemAttributeModifiers.Entry entry : current.modifiers()) {
-			Identifier id = entry.modifier().id();
-			if (id.equals(ASCENSION_WEAPON_MOD_ID) || id.equals(ASCENSION_ARMOR_MOD_ID)) {
-				continue;
+		if (RunesmithItems.isOffhandRelic(stack)) {
+			RunecraftData data = stack.get(TYPE);
+			RunecraftGrade grade = data != null ? data.grade() : RunecraftGrade.LOW;
+			applyOffhandRelicStats(stack, grade, clamped);
+		} else {
+			// Attribute scaling for weapons and armor
+			ItemAttributeModifiers current = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
+			ItemAttributeModifiers.Builder builder = ItemAttributeModifiers.builder();
+			boolean hasBaseAttack = false;
+			boolean hasBaseArmor = false;
+			for (ItemAttributeModifiers.Entry entry : current.modifiers()) {
+				Identifier id = entry.modifier().id();
+				if (id.equals(ASCENSION_WEAPON_MOD_ID) || id.equals(ASCENSION_ARMOR_MOD_ID)) {
+					continue;
+				}
+				builder.add(entry.attribute(), entry.modifier(), entry.slot());
+				if (entry.attribute().equals(Attributes.ATTACK_DAMAGE) && id.equals(Item.BASE_ATTACK_DAMAGE_ID)) {
+					hasBaseAttack = true;
+				}
+				if (entry.attribute().equals(Attributes.ARMOR) && entry.modifier().amount() > 0.0) {
+					hasBaseArmor = true;
+				}
 			}
-			builder.add(entry.attribute(), entry.modifier(), entry.slot());
-			if (entry.attribute().equals(Attributes.ATTACK_DAMAGE) && id.equals(Item.BASE_ATTACK_DAMAGE_ID)) {
-				hasBaseAttack = true;
+			if (hasBaseAttack) {
+				builder.add(
+					Attributes.ATTACK_DAMAGE,
+					new AttributeModifier(ASCENSION_WEAPON_MOD_ID, weaponBonus, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+					EquipmentSlotGroup.MAINHAND
+				);
 			}
-			if (entry.attribute().equals(Attributes.ARMOR) && entry.modifier().amount() > 0.0) {
-				hasBaseArmor = true;
+			if (hasBaseArmor) {
+				Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+				EquipmentSlotGroup slotGroup = equippable != null
+					? EquipmentSlotGroup.bySlot(equippable.slot())
+					: EquipmentSlotGroup.ARMOR;
+				builder.add(
+					Attributes.ARMOR,
+					new AttributeModifier(ASCENSION_ARMOR_MOD_ID, armorBonus, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
+					slotGroup
+				);
 			}
+			stack.set(DataComponents.ATTRIBUTE_MODIFIERS, builder.build());
 		}
-		if (hasBaseAttack) {
-			builder.add(
-				Attributes.ATTACK_DAMAGE,
-				new AttributeModifier(ASCENSION_WEAPON_MOD_ID, weaponBonus, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-				EquipmentSlotGroup.MAINHAND
-			);
-		}
-		if (hasBaseArmor) {
-			Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
-			EquipmentSlotGroup slotGroup = equippable != null
-				? EquipmentSlotGroup.bySlot(equippable.slot())
-				: EquipmentSlotGroup.ARMOR;
-			builder.add(
-				Attributes.ARMOR,
-				new AttributeModifier(ASCENSION_ARMOR_MOD_ID, armorBonus, AttributeModifier.Operation.ADD_MULTIPLIED_BASE),
-				slotGroup
-			);
-		}
-		stack.set(DataComponents.ATTRIBUTE_MODIFIERS, builder.build());
 
 		// Tool mining speed scaling (derived from default component so repeated ascensions do not compound)
 		Tool baseTool = stack.getItem().components().get(DataComponents.TOOL);
