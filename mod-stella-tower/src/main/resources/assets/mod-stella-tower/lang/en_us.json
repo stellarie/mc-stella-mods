@@ -254,5 +254,12 @@
   "item.mod-stella-tower.rune_dust": "Rune Dust",
   "item.mod-stella-tower.aetherial_catalyst": "Aetherial Catalyst",
   "item.mod-stella-tower.deepstone_catalyst": "Deepstone Catalyst",
-  "item.mod-stella-tower.starforge_catalyst": "Starforge Catalyst"
+  "item.mod-stella-tower.starforge_catalyst": "Starforge Catalyst",
+  "block.mod-stella-tower.runic_quarry": "Runic Quarry",
+  "block.mod-stella-tower.runic_harvester": "Runic Harvester",
+  "block.mod-stella-tower.void_item_relay": "Void Item Relay",
+  "block.mod-stella-tower.runic_essence_collector": "Runic Essence Collector",
+  "block.mod-stella-tower.runic_logic_gate": "Runic Logic Gate",
+  "block.mod-stella-tower.runic_wireless_switch": "Runic Wireless Switch",
+  "block.mod-stella-tower.runic_redstone_router": "Runic Redstone Router"
 }

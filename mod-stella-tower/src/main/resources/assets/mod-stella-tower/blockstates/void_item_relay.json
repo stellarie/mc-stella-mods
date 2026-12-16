@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "mod-stella-tower:block/void_item_relay"
+    }
+  }
+}

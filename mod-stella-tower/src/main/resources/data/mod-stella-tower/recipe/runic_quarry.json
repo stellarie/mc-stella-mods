@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ODO",
+    "DRD",
+    "ORO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "D": "minecraft:diamond",
+    "R": "#mod-stella-tower:runes"
+  },
+  "result": {
+    "id": "mod-stella-tower:runic_quarry",
+    "count": 1
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ORO",
+    "DRD",
+    "OEO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "E": "minecraft:redstone",
+    "D": "minecraft:diamond",
+    "R": "#mod-stella-tower:runes"
+  },
+  "result": {
+    "id": "mod-stella-tower:runic_harvester",
+    "count": 1
+  }
+}

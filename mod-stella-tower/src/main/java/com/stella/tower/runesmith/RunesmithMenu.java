@@ -309,6 +309,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		boolean hasWhetstone = false;
 		boolean hasDeepstone = false;
 		boolean hasStarforge = false;
+		boolean hasDiamondBlock = false;
 
 		for (int i = 0; i < 9; i++) {
 			ItemStack stack = this.grid.getItem(i);
@@ -324,6 +325,8 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 				hasDeepstone = true;
 			} else if (isStarforgeCatalyst(stack)) {
 				hasStarforge = true;
+			} else if (stack.is(Items.DIAMOND_BLOCK)) {
+				hasDiamondBlock = true;
 			} else if (isAscendableGear(stack)) {
 				if (gearSlot != -1) {
 					return null;
@@ -356,6 +359,9 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		}
 		if (hasStarforge) {
 			chance += 0.10;
+		}
+		if (hasDiamondBlock) {
+			chance += 0.08;
 		}
 		chance = Math.max(0.0, Math.min(1.0, chance));
 		boolean protectDurability = hasWhetstone || hasStarforge;
@@ -398,7 +404,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 			// Consume 1 of each booster item in the grid
 			for (int i = 0; i < 9; i++) {
 				ItemStack stack = this.grid.getItem(i);
-				if (isWhetstone(stack) || isDeepstoneCatalyst(stack) || isStarforgeCatalyst(stack)) {
+				if (isWhetstone(stack) || isDeepstoneCatalyst(stack) || isStarforgeCatalyst(stack) || stack.is(Items.DIAMOND_BLOCK)) {
 					stack.shrink(1);
 					if (stack.isEmpty()) {
 						this.grid.setItem(i, ItemStack.EMPTY);
@@ -475,6 +481,11 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 			if (!upgraded.isEmpty()) {
 				return upgraded;
 			}
+		}
+
+		// 1b. Diamond-Cut Rune Dust Synthesis: 4 Diamond + 1 Tower Rune -> 16 Rune Dust
+		if (runes.size() == 1 && isDiamondCutDustRecipe()) {
+			return new ItemStack(RunesmithItems.RUNE_DUST, 16);
 		}
 
 		// All other recipes require at least 2 Tower Runes.
@@ -604,6 +615,25 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 			}
 		}
 		return overworld && nether && end;
+	}
+
+	private boolean isDiamondCutDustRecipe() {
+		int diamonds = 0;
+		int runeSlots = 0;
+		for (int i = 0; i < 9; i++) {
+			ItemStack stack = this.grid.getItem(i);
+			if (stack.isEmpty()) {
+				continue;
+			}
+			if (stack.is(Items.DIAMOND)) {
+				diamonds++;
+			} else if (isTowerRune(stack)) {
+				runeSlots++;
+			} else {
+				return false;
+			}
+		}
+		return diamonds == 4 && runeSlots == 1;
 	}
 
 	private boolean onlyRunesOutsideCenter() {

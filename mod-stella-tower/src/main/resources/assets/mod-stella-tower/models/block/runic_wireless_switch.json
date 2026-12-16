@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable_with_bottom",
+  "textures": {
+    "top": "mod-stella-tower:block/runic_wireless_switch_top",
+    "bottom": "mod-stella-tower:block/runesmith_table_bottom",
+    "front": "mod-stella-tower:block/runic_wireless_switch_front",
+    "side": "mod-stella-tower:block/runic_wireless_switch_side"
+  }
+}
