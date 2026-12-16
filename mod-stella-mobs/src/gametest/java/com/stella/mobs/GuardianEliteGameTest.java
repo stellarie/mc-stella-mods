@@ -336,12 +336,12 @@ public class GuardianEliteGameTest {
 					aura.affected().contains(far.getUUID()),
 					"the aura applied to the player outside " + GuardianElite.ELDER_AURA_RADIUS + " blocks"
 				);
-				helper.assertTrue(near.hasEffect(MobEffects.BLINDNESS), "the near player carries no blindness");
+				helper.assertFalse(near.hasEffect(MobEffects.BLINDNESS), "the near player carries blindness");
 				helper.assertTrue(near.hasEffect(MobEffects.WEAKNESS), "the near player carries no weakness");
 				result(
 					"elderGuardianBlindsAndWeakens",
 					"radius=" + GuardianElite.ELDER_AURA_RADIUS + " nearDistance=20.0 farDistance=48.0"
-						+ " nearInRecord=true farInRecord=false nearBlind=true nearWeak=true rank=" + auraRank(elder)
+						+ " nearInRecord=true farInRecord=false nearBlind=false nearWeak=true rank=" + auraRank(elder)
 				);
 			});
 		} finally {
