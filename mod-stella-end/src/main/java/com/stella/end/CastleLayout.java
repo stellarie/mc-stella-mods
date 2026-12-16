@@ -578,9 +578,9 @@ public final class CastleLayout {
 
 	// -- What a player sees on coming in ---------------------------------------------------------------------------------
 
-	/** Where a player from the End portal lands on floor 1: the north-west corner room. */
-	public static final int PORTAL_LANDING_X = 3;
-	public static final int PORTAL_LANDING_Z = 3;
+	/** Where a player from the End portal lands on floor 1: the south-central Castle Courtyard plaza. */
+	public static final int PORTAL_LANDING_X = 15;
+	public static final int PORTAL_LANDING_Z = 20;
 	/** How far apart the sight lines to one step cell are, in cells; the extra lines run through its corners. */
 	private static final double SIGHT_SPREAD = 0.35;
 	private static final double SIGHT_STEP = 0.05;

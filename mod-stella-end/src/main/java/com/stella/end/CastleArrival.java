@@ -4,10 +4,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
-/** Where a player lands when the End portal sends them: inside floor 1, in place of the obsidian platform. */
+/** Where a player lands when the End portal sends them: in the Castle Courtyard on floor 1, facing the stepped citadel entrance. */
 public final class CastleArrival {
-	/** Facing into the castle from the north-west corner. */
-	private static final float YAW = -45.0F;
+	/** Facing north across the courtyard toward the stepped citadel entrance. */
+	private static final float YAW = 180.0F;
 
 	private CastleArrival() {
 	}

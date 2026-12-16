@@ -29,7 +29,13 @@ final class CastleCourtyard {
 		for (int x = YARD.x0(); x <= YARD.x1(); x++) {
 			for (int z = YARD.z0(); z <= YARD.z1(); z++) {
 				boolean path = x == 15 || x == 16 || z == 15 || z == 16;
-				site.put(x, ground, z, path && random.nextInt(4) > 0 ? CastleBlocks.COARSE : random.nextInt(8) == 0 ? CastleBlocks.COARSE : CastleBlocks.GRASS);
+				BlockState floorState;
+				if (path) {
+					floorState = (x + z) % 3 == 0 ? CastleBlocks.TUFF_BRICKS : CastleBlocks.POLISHED_BLACKSTONE;
+				} else {
+					floorState = random.nextInt(8) == 0 ? CastleBlocks.COARSE : CastleBlocks.GRASS;
+				}
+				site.put(x, ground, z, floorState);
 				boolean basin = x >= BASIN_FROM && x <= BASIN_TO && z >= BASIN_FROM && z <= BASIN_TO;
 				if (!basin && !path) {
 					int roll = random.nextInt(10);
@@ -48,26 +54,28 @@ final class CastleCourtyard {
 		upperArches(site);
 	}
 
-	/** A ring of brick one block high, water inside, and a pillar in the middle with two candles on the rim. */
+	/** A ring of blackstone masonry one block high, water inside, and a basalt pillar in the middle with soul lanterns on the rim. */
 	private static void fountain(final CastleSite site, final int ground) {
 		int y = ground + 1;
 		for (int x = BASIN_FROM; x <= BASIN_TO; x++) {
 			for (int z = BASIN_FROM; z <= BASIN_TO; z++) {
 				boolean rim = x == BASIN_FROM || x == BASIN_TO || z == BASIN_FROM || z == BASIN_TO;
-				site.put(x, ground, z, CastleBlocks.BRICKS);
-				site.put(x, y, z, rim ? CastleBlocks.BRICKS : CastleBlocks.WATER);
+				site.put(x, ground, z, CastleBlocks.BLACKSTONE_BRICKS);
+				site.put(x, y, z, rim ? CastleBlocks.masonry(x, y, z) : CastleBlocks.WATER);
 			}
 		}
 		for (int x = 15; x <= 16; x++) {
 			for (int z = 15; z <= 16; z++) {
 				for (int up = 0; up < 3; up++) {
-					site.put(x, y + up, z, CastleBlocks.PILLAR);
+					site.put(x, y + up, z, up == 1 ? CastleBlocks.GILDED_BLACKSTONE : CastleBlocks.BASALT_PILLAR);
 				}
-				site.put(x, y + 3, z, CastleBlocks.slab(Blocks.PURPUR_SLAB, SlabType.BOTTOM));
+				site.put(x, y + 3, z, CastleBlocks.slab(Blocks.POLISHED_BLACKSTONE_BRICK_SLAB, SlabType.BOTTOM));
 			}
 		}
-		site.put(BASIN_FROM, y + 1, BASIN_FROM, CastleBlocks.candle(2));
-		site.put(BASIN_TO, y + 1, BASIN_TO, CastleBlocks.candle(3));
+		site.put(BASIN_FROM, y + 1, BASIN_FROM, CastleBlocks.SOUL_LANTERN);
+		site.put(BASIN_TO, y + 1, BASIN_TO, CastleBlocks.SOUL_LANTERN);
+		site.put(BASIN_FROM, y + 1, BASIN_TO, CastleBlocks.amethystCluster(Direction.UP));
+		site.put(BASIN_TO, y + 1, BASIN_FROM, CastleBlocks.amethystCluster(Direction.UP));
 	}
 
 	/** An oak that never decays: a trunk and a rounded crown. Leaves leave the walls and the doorways alone. */

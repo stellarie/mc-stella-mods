@@ -11,6 +11,8 @@ public final class EndLevels {
 	public static final int SOVEREIGN = 120;
 	/** The two Wither Knights that rise with the Sovereign hold its level. */
 	public static final int KNIGHT = 120;
+	/** Courtyard vanguard Wither Knights that patrol the arrival plaza at Lv. 100+. */
+	public static final int COURTYARD_KNIGHT = 105;
 	public static final int UNDEAD_BLAZE = 115;
 	public static final int DRAGON = 150;
 	public static final int WYVERN = 130;
