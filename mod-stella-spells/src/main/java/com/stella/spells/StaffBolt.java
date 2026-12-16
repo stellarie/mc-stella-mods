@@ -97,7 +97,7 @@ public final class StaffBolt {
 		boolean full = isFull(charge);
 		ItemStack staff = player.getMainHandItem();
 		SpellImbue.onStaffHit(player, staff, target, full, false);
-		Memorize.tryProc(player, target);
+		Memorize.tryProc(player, target, full);
 		SoulVulcan.follow(player, staff, target, amount, full, false);
 		return target;
 	}

@@ -106,8 +106,8 @@ public record SpellNumbers(
 	public static final SpellNumbers TAILWIND = builder("tailwind").radius(8.0).duration(BUFF_TICKS, Scale.FIXED).amplifier(1).build();
 	public static final SpellNumbers BATTLE_HYMN = builder("battle_hymn").radius(8.0).duration(BUFF_TICKS, Scale.FIXED).build();
 	public static final SpellNumbers SUMMON_SKELETON = builder("summon_skeleton").duration(SummonSkeleton.DURATION_TICKS, Scale.FIXED).build();
-	/** Memorize: 5-minute self-buff granting a 25% chance on any attack to cast a random imbued spell at full power. */
-	public static final SpellNumbers MEMORIZE = builder("memorize").duration(6000, Scale.FIXED).build();
+	/** Memorize: 2-minute self-buff loading 6 charges; charged attacks spend 1 charge (1s ICD) to fire all imbued spells at full power. */
+	public static final SpellNumbers MEMORIZE = builder("memorize").duration(Memorize.DURATION_TICKS, Scale.FIXED).targets(Memorize.MAX_CHARGES).build();
 	/** Soul Vulcan: a minute, the cast does not stretch it; its targets are the extra bolts per staff attack. */
 	public static final SpellNumbers SOUL_VULCAN = builder("soul_vulcan").damage(0.45f).duration(1200, Scale.FIXED).targets(5).build();
 	/** Spell Writer: its targets are the scrolls one cast writes. */

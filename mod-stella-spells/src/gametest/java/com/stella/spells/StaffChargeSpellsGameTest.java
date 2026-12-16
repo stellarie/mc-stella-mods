@@ -60,21 +60,39 @@ public class StaffChargeSpellsGameTest {
 				SpellImbue.setLukSource((holder, key) -> 0.0);
 				// 0.99 never beats the 20 percent staff chance, so only Memorize can cast.
 				SpellImbue.setProcRoll(() -> 0.99);
-				Memorize.setProcRoll(() -> 0.0);
 				helper.assertTrue(cast("memorize", caster), "Memorize did not cast");
 				helper.assertTrue(Memorize.active(caster), "Memorize buff not active");
-				// Even an uncharged staff swing procs Memorize at full power.
+				helper.assertTrue(Memorize.charges(caster) == Memorize.MAX_CHARGES,
+					"Memorize did not load " + Memorize.MAX_CHARGES + " charges: " + Memorize.charges(caster));
+				// An uncharged staff swing does not spend a Memorize charge.
 				StaffBolt.fire(caster, 0.5F);
-				helper.assertTrue(casts.size() == 1, "uncharged swing with Memorize cast " + casts.size() + " spells, not 1");
-				helper.assertTrue(SpellImbue.lastCastPower >= 1.0, "Memorize cast power was " + SpellImbue.lastCastPower);
-				// A roll above 0.25 does not proc Memorize.
-				Memorize.setProcRoll(() -> 0.5);
+				helper.assertTrue(casts.isEmpty(), "uncharged swing with Memorize cast " + casts.size() + " spells, not 0");
+				helper.assertTrue(Memorize.charges(caster) == Memorize.MAX_CHARGES,
+					"uncharged swing spent a Memorize charge: " + Memorize.charges(caster));
+				// A full-charge swing spends 1 charge and fires ALL imbued spells at full power.
 				zombie.damageCooldownTime = 0;
 				zombie.setHealth(HEALTH);
-				StaffBolt.fire(caster, 0.5F);
-				helper.assertTrue(casts.size() == 1, "failed Memorize roll still cast: " + casts.size());
+				StaffBolt.fire(caster, 1.0F);
+				helper.assertTrue(casts.size() == 2, "full swing with Memorize cast " + casts.size() + " spells, not 2");
+				helper.assertTrue(SpellImbue.lastCastPower >= 1.0, "Memorize cast power was " + SpellImbue.lastCastPower);
+				helper.assertTrue(Memorize.charges(caster) == Memorize.MAX_CHARGES - 1,
+					"Memorize charges after 1 shot was " + Memorize.charges(caster));
+				// A second full swing immediately within the 1s ICD does not proc.
+				zombie.damageCooldownTime = 0;
+				zombie.setHealth(HEALTH);
+				StaffBolt.fire(caster, 1.0F);
+				helper.assertTrue(casts.size() == 2, "Memorize procced inside ICD: " + casts.size());
+				// Spending the remaining 5 charges removes the Memorize buff immediately.
+				for (int i = 0; i < Memorize.MAX_CHARGES - 1; i++) {
+					Memorize.clearIcd(caster.getUUID());
+					zombie.damageCooldownTime = 0;
+					zombie.setHealth(HEALTH);
+					StaffBolt.fire(caster, 1.0F);
+				}
+				helper.assertTrue(Memorize.charges(caster) == 0, "Memorize charges not depleted: " + Memorize.charges(caster));
+				helper.assertTrue(!Memorize.active(caster), "Memorize buff still active after 6th charge");
 			} finally {
-				Memorize.setProcRoll(null);
+				Memorize.clearIcd(caster.getUUID());
 				SpellImbue.setProcRoll(() -> 0.0);
 				SpellImbue.setLukSource(null);
 			}

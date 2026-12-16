@@ -539,14 +539,14 @@ public final class SpellImbue {
 			if (isWeapon(focus)) {
 				castSharedProc(player, focus, victim, PROC_BASE_CHANCE, IMBUE_POWER);
 			}
-			Memorize.tryProc(player, victim);
+			Memorize.tryProc(player, victim, Memorize.isMeleeCharged(player));
 		} else if (source.getDirectEntity() instanceof AbstractArrow arrow) {
 			ItemStack focus = arrow.getPickupItemStackOrigin();
 			castFromBow(player, arrow, victim);
 			for (Identifier spell : spellsOf(focus)) {
 				cast(player, spell, victim, focus, IMBUE_POWER, false);
 			}
-			Memorize.tryProc(player, victim);
+			Memorize.tryProc(player, victim, true);
 		}
 	}
 

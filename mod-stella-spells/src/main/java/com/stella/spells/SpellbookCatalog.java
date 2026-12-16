@@ -55,7 +55,7 @@ public final class SpellbookCatalog {
 		definition("tailwind", Items.RABBIT_FOOT, 300, 12_251_895, TargetMode.SELF, MoreSpells::applyTailwind),
 		definition("battle_hymn", Items.GLOWSTONE_DUST, 400, 14_423_100, TargetMode.SELF, MoreSpells::applyBattleHymn),
 		definition("summon_skeleton", Items.BONE, SummonSkeleton.COOLDOWN_TICKS, 14_540_253, TargetMode.SELF, SummonSkeleton::apply),
-		definition("memorize", Items.INK_SAC, 600, 10190816, TargetMode.SELF, Memorize::apply),
+		definition("memorize", Items.INK_SAC, 900, 10190816, TargetMode.SELF, Memorize::apply),
 		definition("soul_vulcan", Items.SOUL_SAND, 120, 3786454, TargetMode.SELF, SoulVulcan::apply),
 		definition("spell_writer", Items.WRITABLE_BOOK, 2400, 3119978, TargetMode.SELF, SpellWriter::apply),
 		definition("silent_zone", Items.SCULK_SHRIEKER, 600, 0x7A8BFF, TargetMode.BLOCK, MoreSpells::applySilentZone),
