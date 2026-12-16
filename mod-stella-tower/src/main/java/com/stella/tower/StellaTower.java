@@ -63,6 +63,8 @@ public final class StellaTower implements ModInitializer {
 		com.stella.tower.runesmith.RunesmithItems.register();
 		com.stella.tower.runesmith.RunesmithTableBlock.register();
 		com.stella.tower.runesmith.MiningCatalysts.register();
+		com.stella.tower.automation.RunicMachines.register();
+		com.stella.tower.automation.RunicRedstoneBlocks.register();
 		LOGGER.info("Endless Tower ready: floors from {} by {} to {} by {} blocks, {} high", TowerLayout.SIZE, TowerLayout.SIZE,
 			TowerLayout.MAX_SIZE, TowerLayout.MAX_SIZE, TowerLayout.ROOM_HEIGHT);
 	}

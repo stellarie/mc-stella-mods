@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "OEO",
+    "EDE",
+    "ORO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "E": "minecraft:redstone",
+    "D": "minecraft:diamond",
+    "R": "#mod-stella-tower:runes"
+  },
+  "result": {
+    "id": "mod-stella-tower:runic_redstone_router",
+    "count": 1
+  }
+}

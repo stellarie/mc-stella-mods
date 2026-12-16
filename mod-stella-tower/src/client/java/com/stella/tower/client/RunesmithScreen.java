@@ -57,7 +57,9 @@ public final class RunesmithScreen extends AbstractContainerScreen<RunesmithMenu
 		new RecipeEntry("Gear Upgrade", "Center: Diamond/Netherite Gear/Tool + 2+ Runes (+Aetherial Catalyst)", Tab.SPECIAL),
 		new RecipeEntry("Tri-Realm Forge", "Overworld + Nether + End mats + Core + 2+ Runes", Tab.SPECIAL),
 		new RecipeEntry("Tri-Realm Converge", "Center: Tri-Realm Gear + Realm mats + Floor 50+/90+ Rune", Tab.SPECIAL),
-		new RecipeEntry("Ascension +11..+20", "+10..+19 Gear + Rune Dust (+Whetstone/Deepstone/Starforge)", Tab.SPECIAL)
+		new RecipeEntry("Ascension +11..+20", "+10..+19 Gear + Rune Dust (+Whetstone/Deepstone/Starforge)", Tab.SPECIAL),
+		new RecipeEntry("Diamond-Cut Dust", "4 Diamond + 1 Rune -> 16 Dust", Tab.SPECIAL),
+		new RecipeEntry("Diamond Block", "+8% Ascension", Tab.SPECIAL)
 	);
 
 	private boolean bookOpen = true;

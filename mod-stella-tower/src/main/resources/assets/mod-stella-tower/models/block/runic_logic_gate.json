@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable_with_bottom",
+  "textures": {
+    "top": "mod-stella-tower:block/runic_logic_gate_top",
+    "bottom": "mod-stella-tower:block/runesmith_table_bottom",
+    "front": "mod-stella-tower:block/runic_logic_gate_front",
+    "side": "mod-stella-tower:block/runic_logic_gate_side"
+  }
+}

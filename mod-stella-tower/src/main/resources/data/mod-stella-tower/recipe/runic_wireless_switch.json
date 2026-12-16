@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "EDE",
+    "ORO",
+    "OEO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "E": "minecraft:redstone",
+    "D": "minecraft:diamond",
+    "R": "#mod-stella-tower:runes"
+  },
+  "result": {
+    "id": "mod-stella-tower:runic_wireless_switch",
+    "count": 1
+  }
+}
