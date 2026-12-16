@@ -248,7 +248,7 @@ public final class TowerReturnPortal {
 	private static void teleportNearbyPlayers(final ServerLevel level, final ActivePortal portal) {
 		double radiusSq = TRIGGER_RADIUS * TRIGGER_RADIUS;
 		long now = level.getGameTime();
-		for (ServerPlayer player : level.players()) {
+		for (ServerPlayer player : java.util.List.copyOf(level.players())) {
 			if (player.isSpectator()) {
 				continue;
 			}
