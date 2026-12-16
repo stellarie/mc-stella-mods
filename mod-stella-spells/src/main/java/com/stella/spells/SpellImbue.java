@@ -45,8 +45,10 @@ import net.minecraft.world.phys.EntityHitResult;
 public final class SpellImbue {
 	/** The first imbue's price, and the base each held spell multiplies; with the equips mod's anvil it reads as emeralds. */
 	public static final int IMBUE_XP_COST = 5;
-	/** XP level cost to extract an imbued spell back into a spellbook using a plain book. */
-	public static final int EXTRACT_XP_COST = 5;
+	/** Emerald cost to extract an imbued spell back into a spellbook using a plain book (0 XP levels). */
+	public static final int EXTRACT_EMERALD_COST = 64;
+	private static final String EMERALD_COUNT_SHARE = "mod-stella-equips-enchants:emerald-count";
+	private static final String EMERALD_SPEND_SHARE = "mod-stella-equips-enchants:emerald-spend";
 	/** Keeps the price inside an int however many spells a Compendium holds. */
 	private static final int MAX_COST = 1_000_000_000;
 	public static final double IMBUE_POWER = 0.5;
@@ -424,6 +426,80 @@ public final class SpellImbue {
 			book.set(Awakening.AWAKENED, net.minecraft.util.Unit.INSTANCE);
 		}
 		return book;
+	}
+
+	/** Counts the player's available emeralds (via equips mod purse if loaded, else loose inventory emeralds). */
+	@SuppressWarnings("unchecked")
+	public static int countEmeralds(final Player player) {
+		if (player == null) {
+			return 0;
+		}
+		Object shared = net.fabricmc.loader.api.FabricLoader.getInstance()
+			.getObjectShare()
+			.get(EMERALD_COUNT_SHARE);
+		if (shared instanceof java.util.function.Function<?, ?> fn) {
+			Object result = ((java.util.function.Function<Player, Integer>) fn).apply(player);
+			if (result instanceof Integer count) {
+				return count;
+			}
+		}
+		int total = 0;
+		net.minecraft.world.entity.player.Inventory inv = player.getInventory();
+		for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+			ItemStack stack = inv.getItem(slot);
+			if (stack.is(net.minecraft.world.item.Items.EMERALD)) {
+				total += stack.getCount();
+			}
+		}
+		return total;
+	}
+
+	/** True when the player can afford the given emerald cost (creative mode always succeeds). */
+	public static boolean hasEmeralds(final Player player, final int amount) {
+		if (amount <= 0) {
+			return true;
+		}
+		if (player == null) {
+			return false;
+		}
+		return player.hasInfiniteMaterials() || countEmeralds(player) >= amount;
+	}
+
+	/** Deducts the given emerald cost from the player's purse or inventory; returns false if unaffordable. */
+	@SuppressWarnings("unchecked")
+	public static boolean spendEmeralds(final Player player, final int amount) {
+		if (amount <= 0) {
+			return true;
+		}
+		if (player == null) {
+			return false;
+		}
+		if (player.hasInfiniteMaterials()) {
+			return true;
+		}
+		Object shared = net.fabricmc.loader.api.FabricLoader.getInstance()
+			.getObjectShare()
+			.get(EMERALD_SPEND_SHARE);
+		if (shared instanceof java.util.function.BiFunction<?, ?, ?> fn) {
+			Object result = ((java.util.function.BiFunction<Player, Integer, Boolean>) fn).apply(player, amount);
+			if (result instanceof Boolean ok) {
+				return ok;
+			}
+		}
+		if (countEmeralds(player) < amount) {
+			return false;
+		}
+		int remaining = amount;
+		net.minecraft.world.entity.player.Inventory inv = player.getInventory();
+		for (int slot = 0; slot < inv.getContainerSize() && remaining > 0; slot++) {
+			ItemStack stack = inv.getItem(slot);
+			if (stack.is(net.minecraft.world.item.Items.EMERALD)) {
+				int take = Math.min(remaining, stack.getCount());
+				stack.shrink(take);
+				remaining -= take;
+			}
+		}
+		return remaining == 0;
 	}
 
 	// Swords, axes and maces: a trident or a spear is thrown or charged with its use, which a cooldown would block.

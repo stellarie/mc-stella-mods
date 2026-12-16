@@ -8,9 +8,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.DataSlot;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -18,6 +20,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * A weapon or a Compendium on the left and a spellbook on the right make the imbued piece; the book is used up whole.
@@ -67,6 +70,22 @@ public abstract class SpellImbueAnvilMixin {
 			return;
 		}
 
+		Player player = this.modStellaSpells$player(menu);
+		if (player != null && !SpellImbue.hasEmeralds(player, SpellImbue.EXTRACT_EMERALD_COST)) {
+			menu.getSlot(AnvilMenu.RESULT_SLOT).set(ItemStack.EMPTY);
+			this.modStellaSpells$setRepairItemCountCost(0);
+			this.modStellaSpells$imbueCost().set(0);
+			if (player instanceof ServerPlayer serverPlayer) {
+				serverPlayer.sendSystemMessage(
+					Component.literal("Need " + SpellImbue.EXTRACT_EMERALD_COST + " Emeralds to extract imbue.")
+						.withStyle(ChatFormatting.RED),
+					true
+				);
+			}
+			ci.cancel();
+			return;
+		}
+
 		ItemStack resultGear = SpellImbue.extractGear(gear);
 		ItemStack extractedBook = SpellImbue.extractBook(gear);
 		if (resultGear.isEmpty() || extractedBook.isEmpty()) {
@@ -75,10 +94,31 @@ public abstract class SpellImbueAnvilMixin {
 
 		menu.getSlot(AnvilMenu.RESULT_SLOT).set(resultGear);
 		this.modStellaSpells$setRepairItemCountCost(1);
-		this.modStellaSpells$imbueCost().set(SpellImbue.EXTRACT_XP_COST);
+		this.modStellaSpells$imbueCost().set(0);
 		this.modStellaSpells$pendingExtractedBook = extractedBook;
 		this.modStellaSpells$pendingExtractedItemName = gear.getHoverName().getString();
 		ci.cancel();
+	}
+
+	@Inject(method = "mayPickup", at = @At("HEAD"), cancellable = true)
+	private void modStellaSpells$allowExtractPickup(
+		final Player player,
+		final boolean hasItem,
+		final CallbackInfoReturnable<Boolean> cir
+	) {
+		if (!this.modStellaSpells$pendingExtractedBook.isEmpty()) {
+			cir.setReturnValue(hasItem && SpellImbue.hasEmeralds(player, SpellImbue.EXTRACT_EMERALD_COST));
+		}
+	}
+
+	@Unique
+	private Player modStellaSpells$player(final AnvilMenu menu) {
+		for (Slot slot : menu.slots) {
+			if (slot.container instanceof Inventory inv) {
+				return inv.player;
+			}
+		}
+		return null;
 	}
 
 	@Inject(method = "createResult", at = @At("HEAD"), cancellable = true)
@@ -114,6 +154,9 @@ public abstract class SpellImbueAnvilMixin {
 		if (!(player instanceof ServerPlayer serverPlayer)) {
 			return;
 		}
+		if (!SpellImbue.spendEmeralds(serverPlayer, SpellImbue.EXTRACT_EMERALD_COST)) {
+			return;
+		}
 
 		if (!serverPlayer.getInventory().add(bookToGive) && !bookToGive.isEmpty()) {
 			serverPlayer.spawnAtLocation(serverPlayer.level(), bookToGive);
@@ -127,7 +170,7 @@ public abstract class SpellImbueAnvilMixin {
 			1.0F
 		);
 		serverPlayer.sendSystemMessage(
-			Component.literal("Extracted " + spellName + " from " + itemName + "!")
+			Component.literal("Extracted " + spellName + " from " + itemName + "! (-" + SpellImbue.EXTRACT_EMERALD_COST + " Emeralds)")
 				.withStyle(ChatFormatting.AQUA),
 			true
 		);
