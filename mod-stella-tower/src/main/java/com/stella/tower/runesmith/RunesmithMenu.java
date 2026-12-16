@@ -6,9 +6,13 @@ import com.stella.tower.TowerItems;
 import com.stella.tower.TowerRunes;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Prediction;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
@@ -38,6 +42,17 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 	private static final int INVENTORY_END = 46;
 
 	private static final Identifier BLAZE_CORE_ID = Identifier.parse("mod-stella-nether:blaze_core");
+	private static final Identifier RUNE_DUST_ID = StellaTower.id("rune_dust");
+	private static final Identifier AETHERIAL_CATALYST_ID = StellaTower.id("aetherial_catalyst");
+	private static final Identifier DEEPSTONE_CATALYST_ID = StellaTower.id("deepstone_catalyst");
+	private static final Identifier STARFORGE_CATALYST_ID = StellaTower.id("starforge_catalyst");
+	private static final String EQUIPS_NAMESPACE = "mod-stella-equips-enchants";
+
+	private static final int DATA_PREDICTED_GRADE = 0;
+	private static final int DATA_ASCENSION_LEVEL = 1;
+	private static final int DATA_ASCENSION_CHANCE = 2;
+	private static final int DATA_ASCENSION_COST = 3;
+	private static final int DATA_COUNT = 4;
 
 	public static final MenuType<RunesmithMenu> TYPE = Registry.register(
 		BuiltInRegistries.MENU,
@@ -46,17 +61,18 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 	);
 
 	private final ContainerLevelAccess access;
+	private final Inventory playerInventory;
 	private final SimpleContainer grid;
 	private final SimpleContainer result = new SimpleContainer(1);
 	private final ContainerData data;
 	private boolean updating;
 
 	public RunesmithMenu(final int containerId, final Inventory inventory) {
-		this(containerId, inventory, ContainerLevelAccess.NULL, new SimpleContainerData(1));
+		this(containerId, inventory, ContainerLevelAccess.NULL, new SimpleContainerData(DATA_COUNT));
 	}
 
 	public RunesmithMenu(final int containerId, final Inventory inventory, final ContainerLevelAccess access) {
-		this(containerId, inventory, access, new SimpleContainerData(1));
+		this(containerId, inventory, access, new SimpleContainerData(DATA_COUNT));
 	}
 
 	private RunesmithMenu(
@@ -67,6 +83,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 	) {
 		super(TYPE, containerId);
 		this.access = access;
+		this.playerInventory = inventory;
 		this.data = data;
 		this.grid = new SimpleContainer(9) {
 			@Override
@@ -93,7 +110,11 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 
 			@Override
 			public void onTake(final Player player, final ItemStack stack) {
-				RunesmithMenu.this.consumeInputs();
+				if (RunesmithMenu.this.isAscensionMode()) {
+					RunesmithMenu.this.performAscension(player, stack);
+				} else {
+					RunesmithMenu.this.consumeInputs();
+				}
 				super.onTake(player, stack);
 			}
 		});
@@ -108,11 +129,31 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 
 	/** Synced predicted grade code: 0 = none, 1 = LOW, 2 = MID, 3 = HIGH, 4 = MYTH. */
 	public int predictedGradeCode() {
-		return this.data.get(0);
+		return this.data.get(DATA_PREDICTED_GRADE);
 	}
 
 	public RunecraftGrade predictedGrade() {
-		return RunecraftGrade.fromSyncedCode(this.data.get(0));
+		return RunecraftGrade.fromSyncedCode(this.data.get(DATA_PREDICTED_GRADE));
+	}
+
+	/** True when the 3x3 grid is configured for +11..+20 Ascension Refinement. */
+	public boolean isAscensionMode() {
+		return this.data.get(DATA_ASCENSION_LEVEL) >= RunecraftData.ASCENSION_MIN_LEVEL;
+	}
+
+	/** Current refine level (10..19) of the item being ascended, or 0 if not in Ascension mode. */
+	public int ascensionCurrentLevel() {
+		return this.data.get(DATA_ASCENSION_LEVEL);
+	}
+
+	/** Synced Ascension success chance percentage (0..100). */
+	public int ascensionChancePercent() {
+		return this.data.get(DATA_ASCENSION_CHANCE);
+	}
+
+	/** Synced Ascension Rune Dust cost. */
+	public int ascensionDustCost() {
+		return this.data.get(DATA_ASCENSION_COST);
 	}
 
 	@Override
@@ -148,6 +189,9 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		ItemStack stack = slot.getItem();
 		ItemStack original = stack.copy();
 		if (slotIndex == RESULT_SLOT) {
+			if (this.isAscensionMode()) {
+				return ItemStack.EMPTY;
+			}
 			if (!this.moveItemStackTo(stack, INVENTORY_START, INVENTORY_END, true)) {
 				return ItemStack.EMPTY;
 			}
@@ -193,8 +237,30 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 	}
 
 	private void updateResult() {
+		// Check +11..+20 Ascension mode first
+		AscensionPlan plan = detectAscension();
+		if (plan != null) {
+			this.data.set(DATA_PREDICTED_GRADE, 0);
+			this.data.set(DATA_ASCENSION_LEVEL, plan.currentLevel());
+			this.data.set(DATA_ASCENSION_CHANCE, (int) Math.round(plan.chance() * 100.0));
+			this.data.set(DATA_ASCENSION_COST, plan.dustCost());
+			if (plan.availableDust() >= plan.dustCost()) {
+				ItemStack preview = this.grid.getItem(plan.gearSlot()).copyWithCount(1);
+				RunecraftData.applyAscension(preview, plan.targetLevel());
+				this.result.setItem(0, preview);
+			} else {
+				this.result.setItem(0, ItemStack.EMPTY);
+			}
+			return;
+		}
+
+		this.data.set(DATA_ASCENSION_LEVEL, 0);
+		this.data.set(DATA_ASCENSION_CHANCE, 0);
+		this.data.set(DATA_ASCENSION_COST, 0);
+
 		List<RuneData> runes = new ArrayList<>();
 		int totalFloor = 0;
+		boolean hasAetherialCatalyst = false;
 		for (int i = 0; i < 9; i++) {
 			ItemStack stack = this.grid.getItem(i);
 			if (isTowerRune(stack)) {
@@ -203,21 +269,201 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 					runes.add(rune);
 					totalFloor += Math.max(1, rune.floor());
 				}
+			} else if (isAetherialCatalyst(stack)) {
+				hasAetherialCatalyst = true;
 			}
 		}
 
 		if (runes.isEmpty()) {
-			this.data.set(0, 0);
+			this.data.set(DATA_PREDICTED_GRADE, 0);
 			this.result.setItem(0, ItemStack.EMPTY);
 			return;
 		}
 
 		double avgFloor = (double) totalFloor / runes.size();
+		if (hasAetherialCatalyst) {
+			avgFloor += 15.0;
+		}
 		RunecraftGrade grade = RunecraftGrade.fromAverageFloor(avgFloor);
-		this.data.set(0, grade.syncedCode());
+		this.data.set(DATA_PREDICTED_GRADE, grade.syncedCode());
 
 		ItemStack output = evaluateRecipe(runes, grade);
 		this.result.setItem(0, output);
+	}
+
+	private record AscensionPlan(
+		int gearSlot,
+		int currentLevel,
+		int targetLevel,
+		int dustCost,
+		int availableDust,
+		double chance,
+		boolean protectDurability
+	) {
+	}
+
+	private AscensionPlan detectAscension() {
+		int gearSlot = -1;
+		boolean hasGridDust = false;
+		int gridDust = 0;
+		boolean hasWhetstone = false;
+		boolean hasDeepstone = false;
+		boolean hasStarforge = false;
+
+		for (int i = 0; i < 9; i++) {
+			ItemStack stack = this.grid.getItem(i);
+			if (stack.isEmpty()) {
+				continue;
+			}
+			if (isRuneDust(stack)) {
+				hasGridDust = true;
+				gridDust += stack.getCount();
+			} else if (isWhetstone(stack)) {
+				hasWhetstone = true;
+			} else if (isDeepstoneCatalyst(stack)) {
+				hasDeepstone = true;
+			} else if (isStarforgeCatalyst(stack)) {
+				hasStarforge = true;
+			} else if (isAscendableGear(stack)) {
+				if (gearSlot != -1) {
+					return null;
+				}
+				gearSlot = i;
+			} else {
+				return null;
+			}
+		}
+
+		if (gearSlot == -1 || !hasGridDust) {
+			return null;
+		}
+
+		ItemStack gear = this.grid.getItem(gearSlot);
+		int currentLevel = RunecraftData.getRefineLevel(gear);
+		if (currentLevel < RunecraftData.ASCENSION_MIN_LEVEL || currentLevel >= RunecraftData.ASCENSION_MAX_LEVEL) {
+			return null;
+		}
+
+		int targetLevel = currentLevel + 1;
+		int dustCost = RunecraftData.ascensionDustCost(targetLevel);
+		int invDust = countInventoryRuneDust();
+		double chance = RunecraftData.ascensionBaseChance(targetLevel);
+		if (hasWhetstone) {
+			chance += targetLevel == RunecraftData.ASCENSION_MAX_LEVEL ? 0.10 : 0.25;
+		}
+		if (hasDeepstone) {
+			chance += 0.15;
+		}
+		if (hasStarforge) {
+			chance += 0.10;
+		}
+		chance = Math.max(0.0, Math.min(1.0, chance));
+		boolean protectDurability = hasWhetstone || hasStarforge;
+
+		return new AscensionPlan(gearSlot, currentLevel, targetLevel, dustCost, gridDust + invDust, chance, protectDurability);
+	}
+
+	private void performAscension(final Player player, final ItemStack takenStack) {
+		AscensionPlan plan = detectAscension();
+		if (plan == null || plan.availableDust() < plan.dustCost()) {
+			takenStack.setCount(0);
+			this.updateResult();
+			return;
+		}
+
+		this.updating = true;
+		try {
+			// Consume required Rune Dust from grid first, then player inventory
+			int remaining = plan.dustCost();
+			for (int i = 0; i < 9 && remaining > 0; i++) {
+				ItemStack stack = this.grid.getItem(i);
+				if (isRuneDust(stack)) {
+					int take = Math.min(remaining, stack.getCount());
+					stack.shrink(take);
+					remaining -= take;
+					if (stack.isEmpty()) {
+						this.grid.setItem(i, ItemStack.EMPTY);
+					}
+				}
+			}
+			for (int i = 0; i < this.playerInventory.getContainerSize() && remaining > 0; i++) {
+				ItemStack stack = this.playerInventory.getItem(i);
+				if (isRuneDust(stack)) {
+					int take = Math.min(remaining, stack.getCount());
+					stack.shrink(take);
+					remaining -= take;
+				}
+			}
+
+			// Consume 1 of each booster item in the grid
+			for (int i = 0; i < 9; i++) {
+				ItemStack stack = this.grid.getItem(i);
+				if (isWhetstone(stack) || isDeepstoneCatalyst(stack) || isStarforgeCatalyst(stack)) {
+					stack.shrink(1);
+					if (stack.isEmpty()) {
+						this.grid.setItem(i, ItemStack.EMPTY);
+					}
+				}
+			}
+
+			if (!player.level().isClientSide()) {
+				boolean succeeded = player.getRandom().nextDouble() < plan.chance();
+				if (succeeded) {
+					this.grid.setItem(plan.gearSlot(), ItemStack.EMPTY);
+					RunecraftData.applyAscension(takenStack, plan.targetLevel());
+					player.level().playSound(
+						null,
+						player.blockPosition(),
+						SoundEvents.PLAYER_LEVELUP,
+						SoundSource.PLAYERS,
+						0.8F,
+						1.2F
+					);
+					String msg = "[Ascension] Success! Gear ascended to +" + plan.targetLevel()
+						+ (plan.targetLevel() == RunecraftData.ASCENSION_MAX_LEVEL ? " [SOVEREIGN MASTERY]" : "");
+					if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
+						sp.sendSystemMessage(Component.literal(msg).withStyle(ChatFormatting.GOLD), true);
+					}
+				} else {
+					// Keep item in grid at current refine level; apply 15% durability damage unless protected
+					ItemStack source = this.grid.getItem(plan.gearSlot());
+					if (!plan.protectDurability() && source.isDamageableItem()) {
+						int maxDamage = source.getMaxDamage();
+						int penalty = Math.max(1, (int) Math.round(maxDamage * 0.15));
+						int nextDamage = Math.min(maxDamage - 1, source.getDamageValue() + penalty);
+						source.setDamageValue(nextDamage);
+					}
+					takenStack.setCount(0);
+					player.level().playSound(
+						null,
+						player.blockPosition(),
+						SoundEvents.ANVIL_LAND,
+						SoundSource.PLAYERS,
+						0.7F,
+						0.8F
+					);
+					String msg = "[Ascension] Failed +" + plan.currentLevel() + "->+" + plan.targetLevel()
+						+ (plan.protectDurability() ? " (Durability Protected)" : " (-15% Durability)");
+					if (player instanceof net.minecraft.server.level.ServerPlayer sp) {
+						sp.sendSystemMessage(Component.literal(msg).withStyle(ChatFormatting.RED), true);
+					}
+				}
+			}
+		} finally {
+			this.updating = false;
+		}
+		this.updateResult();
+	}
+
+	private int countInventoryRuneDust() {
+		int total = 0;
+		for (int i = 0; i < this.playerInventory.getContainerSize(); i++) {
+			ItemStack stack = this.playerInventory.getItem(i);
+			if (isRuneDust(stack)) {
+				total += stack.getCount();
+			}
+		}
+		return total;
 	}
 
 	private ItemStack evaluateRecipe(final List<RuneData> runes, final RunecraftGrade grade) {
@@ -304,7 +550,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		boolean hasIngot = false;
 		for (int i = 0; i < 9; i++) {
 			ItemStack stack = this.grid.getItem(i);
-			if (stack.isEmpty() || isTowerRune(stack)) {
+			if (stack.isEmpty() || isTowerRune(stack) || isAetherialCatalyst(stack)) {
 				continue;
 			}
 			if (stack.is(Items.NETHERITE_SWORD) || stack.is(Items.DIAMOND_SWORD)
@@ -346,7 +592,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 				continue;
 			}
 			ItemStack stack = this.grid.getItem(i);
-			if (stack.isEmpty() || isTowerRune(stack)) {
+			if (stack.isEmpty() || isTowerRune(stack) || isAetherialCatalyst(stack)) {
 				continue;
 			}
 			if (isOverworldMat(stack)) {
@@ -366,7 +612,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 				continue;
 			}
 			ItemStack stack = this.grid.getItem(i);
-			if (!stack.isEmpty() && !isTowerRune(stack)) {
+			if (!stack.isEmpty() && !isTowerRune(stack) && !isAetherialCatalyst(stack)) {
 				return false;
 			}
 		}
@@ -381,7 +627,7 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		int magicCores = 0;
 		for (int i = 0; i < 9; i++) {
 			ItemStack stack = this.grid.getItem(i);
-			if (stack.isEmpty() || isTowerRune(stack)) {
+			if (stack.isEmpty() || isTowerRune(stack) || isAetherialCatalyst(stack)) {
 				continue;
 			}
 			if (stack.is(Items.DIAMOND) || stack.is(Items.NETHERITE_INGOT)) {
@@ -399,18 +645,34 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 			}
 		}
 
-		// Weapons & Staff
+		// Weapons, Staff & Runeforged Tools
 		if (magicCores >= 1 && sticks >= 1 && ingots == 0 && strings == 0 && leather == 0) {
 			return RunesmithItems.RUNECRAFT_STAFF;
 		}
 		if (strings >= 1 && sticks >= 1 && ingots == 0 && leather == 0 && magicCores == 0) {
 			return RunesmithItems.RUNECRAFT_BOW;
 		}
-		if (ingots == 1 && sticks >= 1 && strings == 0 && leather == 0 && magicCores == 0) {
-			return RunesmithItems.RUNECRAFT_SWORD;
+		if (sticks == 1 && strings == 0 && leather == 0 && magicCores == 0) {
+			if (ingots == 1) {
+				return RunesmithItems.RUNECRAFT_SWORD;
+			}
+			if (ingots >= 2) {
+				return RunesmithItems.RUNECRAFT_GREATSWORD;
+			}
 		}
-		if (ingots >= 2 && sticks >= 1 && strings == 0 && leather == 0 && magicCores == 0) {
-			return RunesmithItems.RUNECRAFT_GREATSWORD;
+		if (sticks >= 2 && strings == 0 && leather == 0 && magicCores == 0) {
+			if (ingots == 1) {
+				return RunesmithItems.RUNECRAFT_SHOVEL;
+			}
+			if (ingots == 2) {
+				return RunesmithItems.RUNECRAFT_HOE;
+			}
+			if (ingots == 3) {
+				return RunesmithItems.RUNECRAFT_PICKAXE;
+			}
+			if (ingots >= 4) {
+				return RunesmithItems.RUNECRAFT_AXE;
+			}
 		}
 
 		// Armor (1+ ingot + leather count selects piece)
@@ -430,8 +692,17 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 		if (center.is(Items.DIAMOND_SWORD) || center.is(Items.NETHERITE_SWORD)) {
 			return RunesmithItems.RUNECRAFT_SWORD;
 		}
+		if (center.is(Items.DIAMOND_PICKAXE) || center.is(Items.NETHERITE_PICKAXE)) {
+			return RunesmithItems.RUNECRAFT_PICKAXE;
+		}
 		if (center.is(Items.DIAMOND_AXE) || center.is(Items.NETHERITE_AXE)) {
-			return RunesmithItems.RUNECRAFT_GREATSWORD;
+			return RunesmithItems.RUNECRAFT_AXE;
+		}
+		if (center.is(Items.DIAMOND_SHOVEL) || center.is(Items.NETHERITE_SHOVEL)) {
+			return RunesmithItems.RUNECRAFT_SHOVEL;
+		}
+		if (center.is(Items.DIAMOND_HOE) || center.is(Items.NETHERITE_HOE)) {
+			return RunesmithItems.RUNECRAFT_HOE;
 		}
 		if (center.is(Items.BOW)) {
 			return RunesmithItems.RUNECRAFT_BOW;
@@ -464,6 +735,37 @@ public final class RunesmithMenu extends AbstractContainerMenu {
 
 	private static boolean isTowerRune(final ItemStack stack) {
 		return stack.is(TowerItems.RUNE) || stack.is(RunesmithItems.RUNES_TAG);
+	}
+
+	private static boolean isAscendableGear(final ItemStack stack) {
+		return RunesmithItems.isRunecraft(stack)
+			|| RunesmithItems.isTriRealm(stack)
+			|| stack.has(RunecraftData.TYPE);
+	}
+
+	private static boolean isRuneDust(final ItemStack stack) {
+		return !stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(RUNE_DUST_ID);
+	}
+
+	private static boolean isAetherialCatalyst(final ItemStack stack) {
+		return !stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(AETHERIAL_CATALYST_ID);
+	}
+
+	private static boolean isDeepstoneCatalyst(final ItemStack stack) {
+		return !stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(DEEPSTONE_CATALYST_ID);
+	}
+
+	private static boolean isStarforgeCatalyst(final ItemStack stack) {
+		return !stack.isEmpty() && BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(STARFORGE_CATALYST_ID);
+	}
+
+	private static boolean isWhetstone(final ItemStack stack) {
+		if (stack.isEmpty()) {
+			return false;
+		}
+		Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+		return id.getNamespace().equals(EQUIPS_NAMESPACE)
+			&& (id.getPath().contains("whetstone") || id.getPath().contains("refine_catalyst"));
 	}
 
 	private static boolean isOverworldMat(final ItemStack stack) {

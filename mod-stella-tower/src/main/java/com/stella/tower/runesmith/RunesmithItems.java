@@ -1,10 +1,14 @@
 package com.stella.tower.runesmith;
 
 import com.stella.tower.StellaTower;
+import java.util.List;
 import java.util.Map;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
@@ -15,6 +19,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.ToolMaterial;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.equipment.ArmorMaterial;
 import net.minecraft.world.item.equipment.ArmorType;
 import net.minecraft.world.item.equipment.EquipmentAssets;
@@ -84,6 +89,37 @@ public final class RunesmithItems {
 	public static final Item TRIREALM_CROWN = registerItem("trirealm_crown", props -> new Item(
 		props.humanoidArmor(TRIREALM_ARMOR, ArmorType.HELMET).durability(TRIREALM_DURABILITY).repairable(RUNES_TAG).rarity(Rarity.EPIC)));
 
+	// 4 Runeforged Tools (durability 3500-12000 by grade, Netherite-tier mining, repairable by Runes)
+	public static final Item RUNECRAFT_PICKAXE = registerItem("runecraft_pickaxe", props -> new Item(
+		props.pickaxe(RUNECRAFT_TOOL, 1.0F, -2.8F).durability(RUNECRAFT_BASE_DURABILITY).repairable(RUNES_TAG).rarity(Rarity.RARE)));
+	public static final Item RUNECRAFT_AXE = registerItem("runecraft_axe", props -> new Item(
+		props.axe(RUNECRAFT_TOOL, 5.0F, -3.0F).durability(RUNECRAFT_BASE_DURABILITY).repairable(RUNES_TAG).rarity(Rarity.RARE)));
+	public static final Item RUNECRAFT_SHOVEL = registerItem("runecraft_shovel", props -> new Item(
+		props.shovel(RUNECRAFT_TOOL, 1.5F, -3.0F).durability(RUNECRAFT_BASE_DURABILITY).repairable(RUNES_TAG).rarity(Rarity.RARE)));
+	public static final Item RUNECRAFT_HOE = registerItem("runecraft_hoe", props -> new Item(
+		props.hoe(RUNECRAFT_TOOL, -4.0F, 0.0F).durability(RUNECRAFT_BASE_DURABILITY).repairable(RUNES_TAG).rarity(Rarity.RARE)));
+
+	// Rune Dust (capped at 99 per stack to satisfy vanilla MAX_STACK_SIZE 1..99 codec)
+	public static final Item RUNE_DUST = registerItem("rune_dust", props -> new Item(
+		props.stacksTo(99).rarity(Rarity.UNCOMMON).component(DataComponents.LORE, new ItemLore(List.of(
+			Component.literal("Powers +11 to +20 Ascension at the Runesmith's Table.").withStyle(ChatFormatting.AQUA),
+			Component.literal("The table pulls dust across stacks/inventory up to 9,999.").withStyle(ChatFormatting.GRAY)
+		)))));
+
+	// 3 Mining Catalysts
+	public static final Item AETHERIAL_CATALYST = registerItem("aetherial_catalyst", props -> new Item(
+		props.stacksTo(64).rarity(Rarity.RARE).component(DataComponents.LORE, new ItemLore(List.of(
+			Component.literal("+15 Forging Grade Score in the Runesmith's Table.").withStyle(ChatFormatting.LIGHT_PURPLE)
+		)))));
+	public static final Item DEEPSTONE_CATALYST = registerItem("deepstone_catalyst", props -> new Item(
+		props.stacksTo(64).rarity(Rarity.RARE).component(DataComponents.LORE, new ItemLore(List.of(
+			Component.literal("+15% Ascension success rate at the Runesmith's Table.").withStyle(ChatFormatting.AQUA)
+		)))));
+	public static final Item STARFORGE_CATALYST = registerItem("starforge_catalyst", props -> new Item(
+		props.stacksTo(64).rarity(Rarity.EPIC).component(DataComponents.LORE, new ItemLore(List.of(
+			Component.literal("+10% Ascension success rate & protects durability on failure.").withStyle(ChatFormatting.GOLD)
+		)))));
+
 	private RunesmithItems() {
 	}
 
@@ -109,6 +145,27 @@ public final class RunesmithItems {
 			|| stack.is(RUNECRAFT_CHESTPLATE)
 			|| stack.is(RUNECRAFT_LEGGINGS)
 			|| stack.is(RUNECRAFT_BOOTS);
+	}
+
+	public static boolean isRuneforgedTool(final ItemStack stack) {
+		return stack.is(RUNECRAFT_PICKAXE)
+			|| stack.is(RUNECRAFT_AXE)
+			|| stack.is(RUNECRAFT_SHOVEL)
+			|| stack.is(RUNECRAFT_HOE);
+	}
+
+	public static boolean isPickaxe(final ItemStack stack) {
+		return stack.is(RUNECRAFT_PICKAXE);
+	}
+
+	public static boolean isCatalyst(final ItemStack stack) {
+		return stack.is(AETHERIAL_CATALYST)
+			|| stack.is(DEEPSTONE_CATALYST)
+			|| stack.is(STARFORGE_CATALYST);
+	}
+
+	public static boolean isAscendable(final ItemStack stack) {
+		return isRunecraft(stack) || isRuneforgedTool(stack) || isTriRealm(stack);
 	}
 
 	public static void register() {
