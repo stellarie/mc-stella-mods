@@ -58,6 +58,11 @@ public final class TowerTravel {
 		StellaTower.id("last_floor"), builder -> builder.persistent(Codec.INT).copyOnDeath()
 	);
 
+	/** The highest floor a player has completed or advanced past in the tower; absent until recorded. */
+	public static final AttachmentType<Integer> LAST_COMPLETED_FLOOR = AttachmentRegistry.create(
+		StellaTower.id("last_completed_floor"), builder -> builder.persistent(Codec.INT).copyOnDeath()
+	);
+
 	/** Players whose way back a portal has just written; their teleport keeps it. */
 	private static final Set<UUID> RECORDED = ConcurrentHashMap.newKeySet();
 
@@ -86,6 +91,9 @@ public final class TowerTravel {
 			int floor = TowerLayout.floorAt(player.blockPosition());
 			if (floor > 0 && !player.isSpectator() && TowerFloors.isBuilt(tower, floor)) {
 				remember(player, floor);
+				if (TowerFloorRewards.paid(floor)) {
+					recordCompletedFloor(player, floor);
+				}
 			}
 		}
 	}
@@ -94,6 +102,9 @@ public final class TowerTravel {
 		if (floor > lastFloor(player)) {
 			player.setAttached(LAST_FLOOR, floor);
 			TowerFloorRewards.reached(player, floor);
+		}
+		if (floor > 1) {
+			recordCompletedFloor(player, floor - 1);
 		}
 	}
 
@@ -109,6 +120,23 @@ public final class TowerTravel {
 
 	public static int lastFloor(final ServerPlayer player) {
 		return player.getAttachedOrElse(LAST_FLOOR, 0);
+	}
+
+	/** Records that a player has completed or advanced past the given tower floor. */
+	public static void recordCompletedFloor(final ServerPlayer player, final int floor) {
+		if (floor > player.getAttachedOrElse(LAST_COMPLETED_FLOOR, 0)) {
+			player.setAttached(LAST_COMPLETED_FLOOR, floor);
+		}
+	}
+
+	/** The player's last completed floor, defaulting to their highest visited floor or 1 if none yet. */
+	public static int lastCompletedFloor(final ServerPlayer player) {
+		int completed = player.getAttachedOrElse(LAST_COMPLETED_FLOOR, 0);
+		if (completed > 0) {
+			return completed;
+		}
+		int visited = lastFloor(player);
+		return visited > 0 ? visited : 1;
 	}
 
 	/** Gives a Void Key unless the player holds one, or keeps one in the ender chest. */
@@ -199,6 +227,14 @@ public final class TowerTravel {
 				|| entity.hasPassenger(rider -> rider instanceof ServerPlayer);
 			if (here < 1 || !carriesPlayer) {
 				return null;
+			}
+			if (entity instanceof ServerPlayer player) {
+				recordCompletedFloor(player, here);
+			}
+			for (Entity rider : entity.getIndirectPassengers()) {
+				if (rider instanceof ServerPlayer player) {
+					recordCompletedFloor(player, here);
+				}
 			}
 			floor = here + 1;
 		} else {

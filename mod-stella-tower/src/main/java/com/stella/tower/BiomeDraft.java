@@ -25,9 +25,10 @@ import org.jspecify.annotations.Nullable;
  * @param depth the room's depth along z, in blocks
  * @param layout how the floor is laid out ({@link BiomeLayout})
  * @param marks the parts of a layout other than the standard, one row each like a cover row; empty for the standard layout
+ * @param miniPortals bidirectional mini-portal pairs on this floor, each row `{ax, ay, az, bx, by, bz, axis}`; empty when none
  */
 public record BiomeDraft(FloorBiome biome, short[][] feet, byte[][] surface, boolean[][] water, boolean[][] lava, boolean[][] fragile, short @Nullable [][] ceiling, byte @Nullable [][] ceilCode, int[] placed, short @Nullable [][] stand, int steps, int[][] cover,
-	int width, int depth, BiomeLayout layout, int[][] marks) {
+	int width, int depth, BiomeLayout layout, int[][] marks, int[][] miniPortals) {
 	/** A column where no body stands. */
 	public static final short NONE = -99;
 	/** The columns of a {@link #cover()} row. */
@@ -63,7 +64,7 @@ public record BiomeDraft(FloorBiome biome, short[][] feet, byte[][] surface, boo
 
 	BiomeDraft withStand(final short[][] read) {
 		return new BiomeDraft(this.biome, this.feet, this.surface, this.water, this.lava, this.fragile, this.ceiling, this.ceilCode, this.placed, read, this.steps, this.cover,
-			this.width, this.depth, this.layout, this.marks);
+			this.width, this.depth, this.layout, this.marks, this.miniPortals);
 	}
 
 	/** Whether the column is one the portal's stair, platform or backdrop covers, or the apron at its foot. */

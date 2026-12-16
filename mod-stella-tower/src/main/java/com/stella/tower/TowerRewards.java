@@ -18,6 +18,7 @@ public final class TowerRewards {
 	public static final double EXPERIENCE_PER_FLOOR = 0.01;
 	public static final int MOB_EMERALDS_MIN = 6;
 	public static final int MOB_EMERALDS_MAX = 8;
+	public static final double FLOOR_KEY_DROP_CHANCE = 0.005;
 
 	private TowerRewards() {
 	}
@@ -32,9 +33,21 @@ public final class TowerRewards {
 					scale(drops, dropFactor(state.floor()), context.getRandom());
 					int emeralds = MOB_EMERALDS_MIN + mob.getRandom().nextInt(MOB_EMERALDS_MAX - MOB_EMERALDS_MIN + 1);
 					drops.add(new ItemStack(Items.EMERALD, emeralds));
+					ItemStack floorKey = rollFloorKey(state.floor(), context.getRandom());
+					if (!floorKey.isEmpty()) {
+						drops.add(floorKey);
+					}
 				}
 			}
 		});
+	}
+
+	/** Rolls the 0.5% chance for a slain tower mob to drop a Floor Key stamped for its floor. */
+	public static ItemStack rollFloorKey(final int floor, final RandomSource random) {
+		if (floor >= 1 && random.nextDouble() < FLOOR_KEY_DROP_CHANCE) {
+			return FloorKeyItem.forFloor(floor);
+		}
+		return ItemStack.EMPTY;
 	}
 
 	public static final int BOSS_EMERALDS = 128;
