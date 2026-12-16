@@ -60,24 +60,21 @@ public class StaffChargeSpellsGameTest {
 				SpellImbue.setLukSource((holder, key) -> 0.0);
 				// 0.99 never beats the 20 percent staff chance, so only Memorize can cast.
 				SpellImbue.setProcRoll(() -> 0.99);
+				Memorize.setProcRoll(() -> 0.0);
 				helper.assertTrue(cast("memorize", caster), "Memorize did not cast");
-				helper.assertTrue(Memorize.left(caster.getUUID()) == Memorize.CHARGES, "Memorize holds " + Memorize.left(caster.getUUID()));
+				helper.assertTrue(Memorize.active(caster), "Memorize buff not active");
+				// Even an uncharged staff swing procs Memorize at full power.
 				StaffBolt.fire(caster, 0.5F);
-				helper.assertTrue(casts.isEmpty() && Memorize.left(caster.getUUID()) == Memorize.CHARGES,
-					"a half charge cast " + casts.size() + " or spent a Memorize charge");
-				for (int swing = 1; swing <= Memorize.CHARGES; swing++) {
-					SpellImbue.clearCooldowns(caster.getUUID());
-					zombie.damageCooldownTime = 0;
-					zombie.setHealth(HEALTH);
-					zombie.removeAllEffects();
-					StaffBolt.fire(caster, 1.0F);
-					helper.assertTrue(casts.size() == 2 * swing, "full swing " + swing + " left " + casts.size() + " casts, not " + 2 * swing);
-				}
-				helper.assertTrue(Memorize.left(caster.getUUID()) == 0, "Memorize still holds " + Memorize.left(caster.getUUID()));
+				helper.assertTrue(casts.size() == 1, "uncharged swing with Memorize cast " + casts.size() + " spells, not 1");
+				helper.assertTrue(SpellImbue.lastCastPower >= 1.0, "Memorize cast power was " + SpellImbue.lastCastPower);
+				// A roll above 0.25 does not proc Memorize.
+				Memorize.setProcRoll(() -> 0.5);
 				zombie.damageCooldownTime = 0;
-				StaffBolt.fire(caster, 1.0F);
-				helper.assertTrue(casts.size() == 2 * Memorize.CHARGES, "an eleventh swing still cast: " + casts.size());
+				zombie.setHealth(HEALTH);
+				StaffBolt.fire(caster, 0.5F);
+				helper.assertTrue(casts.size() == 1, "failed Memorize roll still cast: " + casts.size());
 			} finally {
+				Memorize.setProcRoll(null);
 				SpellImbue.setProcRoll(() -> 0.0);
 				SpellImbue.setLukSource(null);
 			}

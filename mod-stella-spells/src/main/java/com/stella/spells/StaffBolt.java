@@ -95,10 +95,10 @@ public final class StaffBolt {
 			applyWeaponEnchants(level, player, player.getMainHandItem(), target);
 		}
 		boolean full = isFull(charge);
-		boolean certain = full && Memorize.spend(player);
 		ItemStack staff = player.getMainHandItem();
-		SpellImbue.onStaffHit(player, staff, target, full, certain);
-		SoulVulcan.follow(player, staff, target, amount, full, certain);
+		SpellImbue.onStaffHit(player, staff, target, full, false);
+		Memorize.tryProc(player, target);
+		SoulVulcan.follow(player, staff, target, amount, full, false);
 		return target;
 	}
 

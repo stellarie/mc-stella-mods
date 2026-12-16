@@ -534,27 +534,19 @@ public final class SpellImbue {
 			return;
 		}
 		// A melee hit rolls the spells of the hand that struck; an arrow casts the spells of the arrow itself.
-		ItemStack focus;
-		boolean rolled;
 		if (source.getDirectEntity() == player) {
-			focus = player.getMainHandItem();
-			if (!isWeapon(focus)) {
-				return;
+			ItemStack focus = player.getMainHandItem();
+			if (isWeapon(focus)) {
+				castSharedProc(player, focus, victim, PROC_BASE_CHANCE, IMBUE_POWER);
 			}
-			rolled = true;
+			Memorize.tryProc(player, victim);
 		} else if (source.getDirectEntity() instanceof AbstractArrow arrow) {
-			focus = arrow.getPickupItemStackOrigin();
+			ItemStack focus = arrow.getPickupItemStackOrigin();
 			castFromBow(player, arrow, victim);
-			rolled = false;
-		} else {
-			return;
-		}
-		if (!rolled) {
 			for (Identifier spell : spellsOf(focus)) {
 				cast(player, spell, victim, focus, IMBUE_POWER, false);
 			}
-		} else {
-			castSharedProc(player, focus, victim, PROC_BASE_CHANCE, IMBUE_POWER);
+			Memorize.tryProc(player, victim);
 		}
 	}
 
@@ -614,6 +606,21 @@ public final class SpellImbue {
 			eligible.add(definition);
 		}
 		return eligible;
+	}
+
+	static boolean isPlayerCasting() {
+		return PLAYER_CASTING.get() != null;
+	}
+
+	static boolean canMemorizeCast(final ServerPlayer player, final Identifier spell, final LivingEntity victim) {
+		SpellDefinition definition = SpellbookCatalog.find(spell);
+		return definition != null && hasValidTarget(player, definition, victim);
+	}
+
+	static boolean castFullPowerProc(
+		final ServerPlayer player, final Identifier spell, final LivingEntity victim, final ItemStack piece
+	) {
+		return cast(player, spell, victim, piece, 1.0, true);
 	}
 
 	private static boolean hasValidTarget(final ServerPlayer player, final SpellDefinition definition, final LivingEntity victim) {
