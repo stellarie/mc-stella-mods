@@ -265,5 +265,6 @@
   "block.mod-stella-tower.runic_essence_collector": "Runic Essence Collector",
   "block.mod-stella-tower.runic_logic_gate": "Runic Logic Gate",
   "block.mod-stella-tower.runic_wireless_switch": "Runic Wireless Switch",
-  "block.mod-stella-tower.runic_redstone_router": "Runic Redstone Router"
+  "block.mod-stella-tower.runic_redstone_router": "Runic Redstone Router",
+  "block.mod-stella-tower.runic_compressor": "Runic Compressor"
 }
