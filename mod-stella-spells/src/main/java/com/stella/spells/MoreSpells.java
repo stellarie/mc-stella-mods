@@ -458,19 +458,17 @@ public final class MoreSpells {
 		return true;
 	}
 
-	// Lingering 12s (240t) field at point: +25% outgoing and -25% incoming non-physical damage for its caster inside.
+	// Lingering 12s (240t) field centered on the caster: +25% outgoing and -25% incoming non-physical damage for its caster inside.
 	static boolean applyNegativeField(final ServerPlayer caster, final Mob target, final Vec3 point, final SpellModifiers.CastModifiers modifiers) {
-		if (point == null) {
-			return false;
-		}
 		ServerLevel level = caster.level();
+		Vec3 center = caster.position();
 		double radius = NEGATIVE_FIELD_RADIUS * modifiers.radiusMultiplier();
 		int duration = SpellNumbers.NEGATIVE_FIELD.durationTicks(modifiers);
-		SpellTimers.negativeField(level, caster.getUUID(), point, radius, true, duration);
+		SpellTimers.negativeField(level, caster.getUUID(), center, radius, true, duration);
 		int seed = level.getRandom().nextInt();
 		SpellEffectPayload.sendToNearby(
 			level, SpellEffectPayload.KIND_NEGATIVE_FIELD, "negative_field",
-			point, point, (float) radius, 0x5CE1E6, duration, seed
+			center, center, (float) radius, 0x5CE1E6, duration, seed
 		);
 		return true;
 	}
