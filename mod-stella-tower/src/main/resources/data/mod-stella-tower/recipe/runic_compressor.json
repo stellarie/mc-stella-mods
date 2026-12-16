@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "OPO",
+    "DRD",
+    "OEO"
+  ],
+  "key": {
+    "O": "minecraft:obsidian",
+    "P": "minecraft:piston",
+    "D": "minecraft:diamond",
+    "R": "#mod-stella-tower:runes",
+    "E": "minecraft:redstone"
+  },
+  "result": {
+    "id": "mod-stella-tower:runic_compressor",
+    "count": 1
+  }
+}

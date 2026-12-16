@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -17,15 +18,24 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.Containers;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.WorldlyContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -88,6 +98,12 @@ public final class RunicMachines {
 	public static final BlockEntityType<EssenceCollectorBlockEntity> RUNIC_ESSENCE_COLLECTOR_ENTITY = registerEntity(
 		"runic_essence_collector", EssenceCollectorBlockEntity::new, RUNIC_ESSENCE_COLLECTOR_BLOCK);
 
+	public static final MachineBlock RUNIC_COMPRESSOR = registerBlock("runic_compressor", MapColor.DIAMOND,
+		RunicCompressorBlockEntity::new);
+	public static final Item RUNIC_COMPRESSOR_ITEM = registerBlockItem("runic_compressor", RUNIC_COMPRESSOR);
+	public static final BlockEntityType<RunicCompressorBlockEntity> RUNIC_COMPRESSOR_BE = registerEntity(
+		"runic_compressor", RunicCompressorBlockEntity::new, RUNIC_COMPRESSOR);
+
 	private RunicMachines() {
 	}
 
@@ -97,6 +113,7 @@ public final class RunicMachines {
 			output.accept(RUNIC_HARVESTER_ITEM);
 			output.accept(VOID_ITEM_RELAY_ITEM);
 			output.accept(RUNIC_ESSENCE_COLLECTOR_ITEM);
+			output.accept(RUNIC_COMPRESSOR_ITEM);
 		});
 	}
 
@@ -650,6 +667,178 @@ public final class RunicMachines {
 		protected void loadAdditional(final ValueInput input) {
 			super.loadAdditional(input);
 			this.xpCycle = input.getIntOr("XpCycle", 0);
+		}
+	}
+
+	public static final class RunicCompressorBlockEntity extends AbstractMachineBlockEntity implements WorldlyContainer, MenuProvider {
+		public static final int INPUT_SLOT_COUNT = 8;
+		public static final int OUTPUT_SLOT = 8;
+		public static final int TICKS_PER_ITEM = 320;
+		public static final double DIAMOND_CHANCE = 0.0005;
+		private static final int[] INPUT_SLOTS = {0, 1, 2, 3, 4, 5, 6, 7};
+		private static final int[] OUTPUT_SLOTS = {OUTPUT_SLOT};
+
+		private final NonNullList<ItemStack> items = NonNullList.withSize(9, ItemStack.EMPTY);
+		private int progress;
+
+		public RunicCompressorBlockEntity(final BlockPos pos, final BlockState state) {
+			super(RUNIC_COMPRESSOR_BE, pos, state);
+		}
+
+		@Override
+		protected int diamondFuel() {
+			return 0;
+		}
+
+		@Override
+		protected int diamondBlockFuel() {
+			return 0;
+		}
+
+		@Override
+		protected String statusLine() {
+			return "Runic Compressor";
+		}
+
+		@Override
+		protected InteractionResult onInteract(final ServerPlayer player, final ItemStack stack) {
+			player.openMenu(this);
+			return InteractionResult.SUCCESS;
+		}
+
+		@Override
+		public Component getDisplayName() {
+			return Component.literal("Runic Compressor");
+		}
+
+		@Override
+		public AbstractContainerMenu createMenu(final int syncId, final Inventory playerInv, final Player player) {
+			return new ChestMenu(net.minecraft.world.inventory.MenuType.GENERIC_9x1, syncId, playerInv, this, 1);
+		}
+
+		private int firstNonEmptyInputSlot() {
+			for (int i = 0; i < INPUT_SLOT_COUNT; i++) {
+				if (!this.items.get(i).isEmpty()) {
+					return i;
+				}
+			}
+			return -1;
+		}
+
+		@Override
+		protected void serverTick(final ServerLevel level) {
+			int inputSlot = firstNonEmptyInputSlot();
+			boolean active = level.hasNeighborSignal(this.worldPosition) && inputSlot >= 0;
+			setChunkLoaded(level, active);
+			if (!active) {
+				return;
+			}
+			this.progress++;
+			if (this.progress < TICKS_PER_ITEM) {
+				return;
+			}
+			this.progress = 0;
+			this.items.get(inputSlot).shrink(1);
+			if (level.getRandom().nextDouble() < DIAMOND_CHANCE) {
+				ItemStack out = this.items.get(OUTPUT_SLOT);
+				if (out.isEmpty()) {
+					this.items.set(OUTPUT_SLOT, new ItemStack(Items.DIAMOND));
+				} else if (out.is(Items.DIAMOND) && out.getCount() < out.getMaxStackSize()) {
+					out.grow(1);
+				} else {
+					Block.popResource(level, this.worldPosition.above(), new ItemStack(Items.DIAMOND));
+				}
+				level.playSound(null, this.worldPosition, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 1.0F, 1.2F);
+			}
+			setChanged();
+		}
+
+		@Override
+		public void preRemoveSideEffects(final BlockPos pos, final BlockState state) {
+			if (this.level != null) {
+				Containers.dropContents(this.level, pos, this);
+			}
+		}
+
+		@Override
+		protected void saveAdditional(final ValueOutput output) {
+			super.saveAdditional(output);
+			output.putInt("Progress", this.progress);
+			ContainerHelper.saveAllItems(output, this.items);
+		}
+
+		@Override
+		protected void loadAdditional(final ValueInput input) {
+			super.loadAdditional(input);
+			this.progress = input.getIntOr("Progress", 0);
+			this.items.clear();
+			ContainerHelper.loadAllItems(input, this.items);
+		}
+
+		@Override
+		public int[] getSlotsForFace(final Direction side) {
+			return side == Direction.DOWN ? OUTPUT_SLOTS : INPUT_SLOTS;
+		}
+
+		@Override
+		public boolean canPlaceItemThroughFace(final int slot, final ItemStack stack, @Nullable final Direction dir) {
+			return slot < INPUT_SLOT_COUNT && dir != Direction.DOWN;
+		}
+
+		@Override
+		public boolean canTakeItemThroughFace(final int slot, final ItemStack stack, final Direction dir) {
+			return slot == OUTPUT_SLOT && dir == Direction.DOWN;
+		}
+
+		@Override
+		public int getContainerSize() {
+			return this.items.size();
+		}
+
+		@Override
+		public boolean isEmpty() {
+			for (ItemStack stack : this.items) {
+				if (!stack.isEmpty()) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		@Override
+		public ItemStack getItem(final int slot) {
+			return this.items.get(slot);
+		}
+
+		@Override
+		public ItemStack removeItem(final int slot, final int amount) {
+			ItemStack result = ContainerHelper.removeItem(this.items, slot, amount);
+			if (!result.isEmpty()) {
+				setChanged();
+			}
+			return result;
+		}
+
+		@Override
+		public ItemStack removeItemNoUpdate(final int slot) {
+			return ContainerHelper.takeItem(this.items, slot);
+		}
+
+		@Override
+		public void setItem(final int slot, final ItemStack stack) {
+			this.items.set(slot, stack);
+			stack.limitSize(getMaxStackSize(stack));
+			setChanged();
+		}
+
+		@Override
+		public boolean stillValid(final Player player) {
+			return Container.stillValidBlockEntity(this, player);
+		}
+
+		@Override
+		public void clearContent() {
+			this.items.clear();
 		}
 	}
 }
